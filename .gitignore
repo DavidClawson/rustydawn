@@ -1,0 +1,12 @@
+/target
+# Read-only reference sources (EA's C++, OpenConquer, Vanilla-Conquer). Cloned locally, never committed.
+/reference/
+# Game data must never be committed. Keep local copies out of the tree, or in /data/.
+/data/
+*.MIX
+*.mix
+*.MEG
+*.meg
+*.VQA
+*.AUD
+*.SHP

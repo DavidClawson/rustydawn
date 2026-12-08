@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# td-game pulls in Bevy, which needs system audio/input/window libraries on Linux
+# (see README). Plain `cargo build` / `cargo test` cover everything else;
+# use `cargo run -p td-game` or `--workspace` to include it.
+default-members = [
+    "crates/td-formats",
+    "crates/td-data",
+    "crates/td-sim",
+    "crates/td-headless",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+td-formats = { path = "crates/td-formats" }
+td-data = { path = "crates/td-data" }
+td-sim = { path = "crates/td-sim" }
+thiserror = "2"
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+
+[profile.dev.package."*"]
+# Dependencies (Bevy especially) are much faster optimized; our code stays debuggable.
+opt-level = 2

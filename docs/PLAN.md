@@ -1,0 +1,205 @@
+# rustydawn: plan (draft 1)
+
+A Rust + Bevy port of the 1995 Westwood RTS *Tiberian Dawn*, built from EA's
+GPLv3 source release. It's the successor to OpenConquer (Swift + SDL2, macOS).
+GPLv3. **No game assets in the repo, ever.** The player supplies their own
+Remastered Collection (Steam) or the freeware 1995 discs. Like OpenConquer, the
+public name avoids EA's trademarks.
+
+## Reference sources (`reference/`, gitignored, read-only)
+
+| Path | What it is |
+|---|---|
+| `CnC_Remastered_Collection/TIBERIANDAWN/` | ~208k lines of C++. The game logic EA shipped as the Remaster's DLL. `DLLInterface.cpp` is already a headless API over the sim. |
+| `CnC_Tiberian_Dawn/` | The original DOS/Win95 source (2025 release). Useful for the front end, VQA, menus, and anything the Remaster DLL stubbed out. |
+| `OpenConquer/` | Our Swift port. Its file-format parsers, docs/PARITY.md, and test list are a spec we already paid for. |
+| *(to add)* `Vanilla-Conquer/` | A portable C++ build of the same code that runs on Linux. This is the **oracle** for differential testing (see below). |
+
+## What OpenConquer taught us (the decisions this plan is built on)
+
+1. **Reimplementing and then chasing fidelity is expensive.** OpenConquer's
+   CLAUDE.md is a long log of determinism digests that changed each time a
+   behaviour was "ported to classic fidelity" after the fact (targeting,
+   reinforcements, hovercraft, triggers, ...).
+   → **rustydawn ports the simulation's semantics directly from the C++ from
+   the start**: the same data layout ideas, the same tick order, the same RNG,
+   and the same integer math.
+2. **`Double` math blocked multiplayer** (Mac↔Linux drift, ROADMAP Phase 6).
+   → **The sim uses integers and fixed point only**, as the original does:
+   `COORDINATE` = 32-bit cell+lepton (256 leptons per cell), 64×64 map,
+   15 ticks/s, the `Sim_Random` table RNG (RAND.CPP), and integer facing tables.
+   Lockstep multiplayer and cross-platform determinism then come for free.
+3. **The best rule was "Core never imports SDL"**, with commands as data
+   (`PlayerCommand` queue + log → exact replay) and a headless harness.
+   → Carry all three over, and have the compiler enforce them through crate
+   boundaries.
+4. **Asset-free self-tests in CI** caught most regressions.
+   → Same approach, plus a stronger one that OpenConquer never had (next section).
+
+## Fidelity model: a verified baseline, then opt-in layers
+
+Goal: play anywhere (Mac, Linux, Windows) **and** always know exactly how
+much of the game is still the original. OpenConquer mixed fixes into the
+engine as it went, which made that hard to answer. rustydawn keeps three
+layers apart:
+
+**Layer 1: the gameplay baseline ("Original 1995").** A 1:1 port of the
+rules code. It's proven by three kinds of test, from smallest to largest:
+- *Function parity tests.* Pure C++ helpers (coordinate math, facing,
+  distance, the RNG, damage modifiers, LCW decode, ...) are compiled from the
+  reference source into a test-only library (`cc` crate). Property tests
+  then compare the Rust port and the C++ on thousands of random inputs.
+- *Behaviour tests.* Small scenarios built in code (a tank crushes infantry,
+  a harvester docks, a trigger fires) with the expected results written down.
+  They need no game assets, so they run in CI.
+- *Oracle diffing.* Whole missions are run in lockstep with the original
+  engine (next section), and the state is compared every tick.
+Every ported function carries a `// port: TECHNO.CPP TechnoClass::Fire_At`
+tag. A tool reads the tags and generates `docs/PARITY.md`, a ledger listing
+each C++ function as *not started / ported / unit-tested / oracle-verified*.
+The ledger is generated, so it can't go stale.
+
+**Layer 2: the presentation baseline.** Decoders are checked against golden
+images and sounds (a SHP frame must match the reference pixels byte for byte),
+and the renderer against screenshot tests at a given tick. Presentation
+changes never touch the sim, so things like a resizable window, zoom, HD art,
+modern cursors and the modern sidebar are always safe, even under Original
+1995 gameplay. The one exception is visible area, since more vision is an
+advantage. It gets a "classic viewport" option so purists can keep 1995 sight
+lines.
+
+**Layer 3: enhancements.** Each enhancement is a named, documented `Feature`
+(rally points, patrols, queued waypoints, smarter pathfinding, AI anti-exploit
+fixes, veterancy, ...). The rules for features:
+- The sim gets an immutable `Rules { features: FeatureSet, .. }` when a game
+  starts. A gameplay feature is part of the game's identity: it's recorded in
+  saves and replays, and in multiplayer every player must agree on it.
+- Code branches only through `rules.has(Feature::RallyPoints)`, so a single
+  grep finds every place a feature touches.
+- **CI rule: with every feature off, the oracle digests must not change.**
+  So no enhancement can quietly alter the original game.
+- Each feature has its own tests that pin down what it changes when it's on.
+- Settings screen: presets (**Original 1995**, **Enhanced**, **Custom**) and a
+  per-feature toggle list, with a one-line description of each and a badge
+  that says whether it's presentation-only or changes gameplay.
+
+## The big new idea: differential testing against the original
+
+Vanilla-Conquer compiles the original TD logic on Linux. We add a small
+instrumentation patch that dumps a per-tick **state digest** (objects, positions,
+health, missions, RNG index, credits), then run the same scenario + seed +
+command log through both engines and diff tick by tick. Fidelity stops being a
+judgement call: the first tick where the digests differ points straight at the
+bug. Feasibility check: step 2.4.
+
+## Architecture
+
+```
+crates/
+  td-formats   pure parsers: MIX, PAL, SHP, ICN/TMP, CPS, WSA, FNT, AUD, VQA,
+               INI, BIN maps; later Remastered MEG/TGA/DDS/XML. No deps on the
+               rest. Fuzzable.
+  td-data      type tables (UDATA/IDATA/BDATA/AADATA/CDATA/weapons/warheads),
+               ported from the C++ *DATA.CPP files, with rule overrides from
+               INI/RON for modding.
+  td-sim       the deterministic simulation. NO Bevy, NO floats, NO HashMap
+               iteration in tick paths, NO system RNG. Plain Rust: object
+               arenas with stable indices (like the original's HEAP/TARGET
+               handles), a single `tick(&mut World, &[Command])`.
+  td-headless  CLI: run N ticks → digest, replay, determinism check, the
+               differential harness, and asset dump tools (mix ls, shp→png).
+  td-game      the Bevy app: renders sim state, input → Command, sidebar/UI,
+               audio, movies, menus. Steps the sim from FixedUpdate at 15 Hz
+               and interpolates the render between ticks.
+```
+
+**Why the sim isn't written in Bevy ECS.** The original is ordered OOP
+(`ObjectClass → TechnoClass → FootClass → UnitClass`), and its behaviour depends
+on iteration order: RNG draws happen in object-list order. Bevy's scheduling and
+query order aren't built to preserve that. Keeping the sim as a plain crate gets
+us exact ordering, trivial headless runs, and differential testing. Bevy does
+what it's good at: rendering, input, audio, UI, asset hot-reload, and windowing
+(mac/linux/windows, and possibly WASM later). Each tick, a sync system mirrors
+sim objects to Bevy entities (spawn, despawn, transform, sprite frame).
+
+The class hierarchy maps to Rust as: one `Object` struct with a
+`kind: ObjectKind { Unit(..), Infantry(..), Building(..), Aircraft(..), Bullet(..), Anim(..) }`
+enum, with the shared Techno/Foot fields kept in embedded structs. Virtual
+dispatch becomes a `match`. Raw pointers between objects become typed indices
+(`ObjId` + generation), which also makes save/load straightforward.
+
+## Phases (each one ends in something you can see or run)
+
+**Phase 0: skeleton** *(first session)*
+- `git init`, a cargo workspace with the five crates, GPLv3, and a `.gitignore`
+  that excludes `reference/` and any asset folders.
+- Data-dir discovery (env var → config → platform default), plus a locator for
+  the Remastered install (native Steam, Proton prefix, or a manual path).
+- CI: fmt, clippy, and asset-free tests.
+
+**Phase 1: assets in, pixels out**
+- 1.1 MIX reader (TD MIX headers are unencrypted; the ID is the Westwood CRC of
+  the filename) and `td-headless mix ls/extract`.
+- 1.2 PAL + SHP (LCW/XOR-delta codecs) → PNG dump. Golden-image tests against
+  OpenConquer's output.
+- 1.3 ICN/TMP terrain templates, theater palettes, scenario INI + BIN map.
+- 1.4 **Milestone:** a Bevy window that shows SCG01EA's terrain, overlay, and
+  placed structures and units (static), with pan/zoom.
+
+**Phase 2: the sim's spine**
+- 2.1 Fixed-point coordinates, facing/direction tables, RNG, cell map, and the
+  object arena, ported from COORD.CPP/CELL.CPP/RAND.CPP/CONST.CPP.
+- 2.2 Type tables in `td-data`.
+- 2.3 Tick loop in original order (the `Main_Loop` / `Logic.AI()` / layer
+  order), state digest, `--determinism`, and command log replay.
+- 2.4 **Oracle spike:** build Vanilla-Conquer headless, add the digest dump, and
+  diff an empty map's first ticks. This decides how much the plan can lean on
+  differential testing.
+
+**Phase 3: things move**
+- Movement and pathing (DRIVE/FOOT/FINDPATH/INFANTRY subcells), selection, move
+  orders, the cursor. The Bevy render interpolates between 15 Hz ticks.
+
+**Phase 4: things fight and get built**
+- Combat (TECHNO/BULLET/COMBAT, warheads), economy (harvesting, refinery,
+  silos), production (FACTORY/QUEUE), and the sidebar.
+
+**Phase 5: a real mission**
+- Triggers, teams, team types, reinforcements, house AI, win/lose.
+- **Milestone:** SCG01EA is playable start to finish and matches the oracle's
+  digest for N ticks.
+
+**Phase 6: the campaign and its presentation**
+- Audio (AUD), music, voices, VQA movies, briefing, score screen, map select,
+  save/load, then the Remastered HD sprites as an optional layer.
+
+**Later:** lockstep multiplayer (cheap, because the sim is deterministic from day
+one), skirmish, a mission editor, and a web build where the user picks their
+own asset files.
+
+**Phase 7: enhancements**, one feature at a time, behind toggles: resizable
+window and zoom (presentation; can arrive early), then rally points, waypoint
+queues, patrols, pathfinding, AI fixes, ...
+
+## Decisions so far (2026-12-08)
+
+- Targets: Mac, Linux and Windows, developed on Linux. Mac must stay easy to
+  build and play.
+- Fidelity: a strict 1:1 baseline first, then enhancements only as opt-in
+  layers (see the fidelity model above).
+- Assets: the Steam Remastered Collection on this machine (snap Steam with
+  Proton): `~/snap/steam/common/.local/share/Steam/steamapps/common/CnCRemastered`.
+
+## Progress
+
+- **2026-12-08: Phase 0 done; Phase 1.1 (MIX) done.**
+  - Workspace, CI (Linux/macOS/Windows) and EA's GPLv3 license are in place.
+  - The MIX reader parses all 43 classic TD archives from the Steam install.
+  - The filename hash is a port of MiscAsm.cpp `Calculate_CRC`. It's verified
+    by finding known files and by a model of the assembly.
+  - Real archives store their index in signed-id order, which confirms the
+    `compfunc` port.
+  - `td-headless mix list` names 1,683 entries using a list that
+    `tools/gen_names.py` derives from the C++.
+  - Real-data tests run when `RUSTYDAWN_TD_DATA` points at
+    `.../CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN`.

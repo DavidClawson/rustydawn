@@ -1,0 +1,15 @@
+[package]
+name = "td-game"
+description = "The playable game: a Bevy front end over td-sim."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+td-formats.workspace = true
+td-sim.workspace = true
+bevy = "0.20"
+
+[lints]
+workspace = true

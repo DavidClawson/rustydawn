@@ -1,0 +1,13 @@
+[package]
+name = "td-formats"
+description = "Parsers for Westwood's Tiberian Dawn file formats (MIX, SHP, PAL, ...). No game data included."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true

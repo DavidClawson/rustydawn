@@ -1,0 +1,15 @@
+[package]
+name = "td-headless"
+description = "Command-line tools: asset inspection now; headless sim runs, replays and determinism checks later."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+td-formats.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+
+[lints]
+workspace = true

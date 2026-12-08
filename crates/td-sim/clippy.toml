@@ -1,0 +1,8 @@
+# The simulation must be bit-for-bit deterministic across platforms and runs.
+# Iteration order of std hash containers is randomized per process.
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "iteration order is random; use Vec/BTreeMap or an index arena" },
+    { path = "std::collections::HashSet", reason = "iteration order is random; use Vec/BTreeSet or a bitset" },
+    { path = "std::time::Instant", reason = "the sim advances by ticks, never by wall-clock time" },
+    { path = "std::time::SystemTime", reason = "the sim advances by ticks, never by wall-clock time" },
+]

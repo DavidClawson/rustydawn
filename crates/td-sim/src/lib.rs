@@ -1,0 +1,8 @@
+//! The deterministic simulation, ported 1:1 from the original C++ (see docs/PLAN.md).
+//!
+//! Ground rules, enforced by lints where possible:
+//! - no floating point (`clippy::float_arithmetic` is denied below);
+//! - no hash-ordered containers, no wall-clock time (see this crate's `clippy.toml`);
+//! - all randomness through the ported `Sim_Random` table (RAND.CPP);
+//! - no dependency on Bevy or any rendering, audio or input code.
+#![deny(clippy::float_arithmetic)]
