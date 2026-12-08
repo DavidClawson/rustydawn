@@ -40,12 +40,17 @@ enum Command {
 
 #[derive(Subcommand)]
 enum MapCommand {
-    /// Render a scenario's terrain to PNG, e.g. `map png SCG01EA -o map.png`.
+    /// Render a scenario's map (terrain, smudges, overlay, trees) to PNG, e.g.
+    /// `map png SCG01EA -o map.png`.
     Png {
         scenario: String,
         /// Show the whole 64×64 map, with the area outside the playable rectangle darkened.
         #[arg(long)]
         full: bool,
+        /// Seed for the C runtime rand() that picks Tiberium art (the original uses
+        /// the clock, so this varies from game to game).
+        #[arg(long, default_value_t = 0)]
+        seed: u32,
         #[arg(long, default_value_t = 1)]
         scale: u32,
         #[arg(short, long)]
@@ -129,9 +134,17 @@ fn main() -> Result<()> {
                 MapCommand::Png {
                     scenario,
                     full,
+                    seed,
                     scale,
                     out,
-                } => terrain::png(&mut data, &scenario.to_ascii_uppercase(), full, scale, &out),
+                } => terrain::png(
+                    &mut data,
+                    &scenario.to_ascii_uppercase(),
+                    full,
+                    seed,
+                    scale,
+                    &out,
+                ),
                 MapCommand::Check => terrain::check(&mut data),
             }
         }

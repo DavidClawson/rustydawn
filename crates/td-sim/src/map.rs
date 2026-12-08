@@ -1,10 +1,14 @@
 //! The map: a fixed 64×64 grid of cells, of which a scenario uses a rectangle.
 //!
-//! port: DEFINES.H (MAP_CELL_*), MAP.CPP MapClass::Read_Binary and Set_Map_Dimensions,
-//! DISPLAY.CPP DisplayClass::Read_INI (the [MAP] section), CELL.CPP Clear_Icon
+//! port: DEFINES.H (MAP_CELL_*), MAP.CPP MapClass::Read_Binary, Set_Map_Dimensions and
+//! Overpass, DISPLAY.CPP DisplayClass::Read_INI (the [MAP] section), CELL.CPP (the
+//! cell attribute, wall and Tiberium functions)
 
-use td_data::{TEMPLATE_CLEAR1, TEMPLATE_NONE, TemplateType, Theater};
+use td_data::{LandType, OVERLAY_NONE, OverlayType, SMUDGE_NONE, TEMPLATE_CLEAR1, TEMPLATE_NONE};
+use td_data::{TemplateType, Theater};
 use td_formats::Profile;
+
+use crate::random::CrtRand;
 
 pub const MAP_CELL_W: u16 = 64;
 pub const MAP_CELL_H: u16 = 64;
@@ -17,20 +21,44 @@ pub fn cell_number(x: u16, y: u16) -> CellNumber {
     y * MAP_CELL_W + x
 }
 
-/// What a cell's ground is made of. More of CellClass arrives as the sim grows.
+/// What a cell's ground is made of and what lies on it. More of CellClass arrives as
+/// the sim grows.
+///
+/// port: CELL.H CellClass
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cell {
     /// Terrain template number, or [`TEMPLATE_NONE`] for plain clear ground.
     pub ttype: u8,
     /// Which cell of the template this is (row-major within the template).
     pub ticon: u8,
+    /// The ground type, cached from the template and overlay by
+    /// [`Cell::recalc_attributes`].
+    pub land: LandType,
+    /// Overlay type (wall, Tiberium, crate...) or [`OVERLAY_NONE`].
+    pub overlay: i8,
+    /// Overlay frame: the wall connection bits, or the Tiberium density.
+    pub overlay_data: u8,
+    /// Smudge type (crater, scorch, bib) or [`SMUDGE_NONE`].
+    pub smudge: i8,
+    /// Smudge frame.
+    pub smudge_data: u8,
+    /// Whether a terrain object (tree, rock) occupies the cell. This stands in for
+    /// walking the cell's occupier chain (`Cell_Terrain`) until objects exist.
+    pub has_terrain: bool,
 }
 
 impl Default for Cell {
+    /// port: CELL.CPP CellClass::CellClass (memset to 0, then the NONE values)
     fn default() -> Self {
         Self {
             ttype: TEMPLATE_NONE,
             ticon: 0,
+            land: LandType::Clear,
+            overlay: OVERLAY_NONE,
+            overlay_data: 0,
+            smudge: SMUDGE_NONE,
+            smudge_data: 0,
+            has_terrain: false,
         }
     }
 }
@@ -45,6 +73,193 @@ impl Cell {
             (TEMPLATE_CLEAR1, clear_icon(cell))
         } else {
             (self.ttype, self.ticon)
+        }
+    }
+
+    /// The overlay's type data, if there is an overlay.
+    pub fn overlay_type(&self) -> Option<&'static OverlayType> {
+        OverlayType::get(self.overlay)
+    }
+
+    /// Recomputes the cached ground type: an overlay with its own land type wins,
+    /// then the template's exception icons, then the template's land type.
+    ///
+    /// port: CELL.CPP CellClass::Recalc_Attributes
+    pub fn recalc_attributes(&mut self) {
+        if let Some(overlay) = self.overlay_type() {
+            self.land = overlay.land;
+            if self.land != LandType::Clear {
+                return;
+            }
+        }
+        let ttype = if self.ttype == TEMPLATE_NONE {
+            TEMPLATE_CLEAR1
+        } else {
+            self.ttype
+        };
+        let Some(template) = TemplateType::get(ttype) else {
+            return;
+        };
+        self.land = if self.ttype != TEMPLATE_NONE && template.alt_icons.contains(&self.ticon) {
+            template.alt_land
+        } else {
+            template.land
+        };
+    }
+}
+
+/// The eight compass directions, in the original's order.
+///
+/// port: DEFINES.H FacingType
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Facing {
+    N,
+    NE,
+    E,
+    SE,
+    S,
+    SW,
+    W,
+    NW,
+}
+
+impl Facing {
+    pub const ALL: [Facing; 8] = [
+        Facing::N,
+        Facing::NE,
+        Facing::E,
+        Facing::SE,
+        Facing::S,
+        Facing::SW,
+        Facing::W,
+        Facing::NW,
+    ];
+
+    /// The cell-number offset to the neighbour in this direction. Nothing stops a
+    /// step east from the last column wrapping to the next row, as in the original.
+    ///
+    /// port: CONST.CPP AdjacentCell
+    pub fn cell_offset(self) -> i32 {
+        let w = i32::from(MAP_CELL_W);
+        match self {
+            Facing::N => -w,
+            Facing::NE => -(w - 1),
+            Facing::E => 1,
+            Facing::SE => w + 1,
+            Facing::S => w,
+            Facing::SW => w - 1,
+            Facing::W => -1,
+            Facing::NW => -(w + 1),
+        }
+    }
+}
+
+/// The neighbour of `cell` in direction `facing`, if it is on the map.
+///
+/// port: CELL.CPP CellClass::Adjacent_Cell
+pub fn adjacent_cell(cell: CellNumber, facing: Facing) -> Option<CellNumber> {
+    let n = i32::from(cell) + facing.cell_offset();
+    (0..MAP_CELL_TOTAL as i32)
+        .contains(&n)
+        .then_some(n as CellNumber)
+}
+
+fn is_tiberium(cell: &Cell) -> bool {
+    cell.overlay_type()
+        .is_some_and(|o| o.land == LandType::Tiberium)
+}
+
+/// Sets a Tiberium cell's density from how many of its eight neighbours also hold
+/// Tiberium. With `rng` (the pre-game pass), the cell first gets a random one of the
+/// twelve Tiberium overlays, which only changes its art.
+///
+/// port: CELL.CPP CellClass::Tiberium_Adjust (the credit value it returns is unused
+/// at scenario start and not ported)
+pub fn tiberium_adjust(
+    cells: &mut [Cell; MAP_CELL_TOTAL],
+    cell: CellNumber,
+    rng: Option<&mut CrtRand>,
+) {
+    const ADJ: [u8; 9] = [0, 1, 3, 4, 6, 7, 8, 10, 11];
+    if !is_tiberium(&cells[usize::from(cell)]) {
+        return;
+    }
+    if let Some(rng) = rng {
+        cells[usize::from(cell)].overlay =
+            rng.irandom(i32::from(OVERLAY_TIBERIUM1), i32::from(OVERLAY_TIBERIUM12)) as i8;
+    }
+    let count = Facing::ALL
+        .iter()
+        .filter_map(|&f| adjacent_cell(cell, f))
+        .filter(|&adj| is_tiberium(&cells[usize::from(adj)]))
+        .count();
+    cells[usize::from(cell)].overlay_data = ADJ[count];
+}
+
+/// First and last of the twelve interchangeable Tiberium overlays.
+pub const OVERLAY_TIBERIUM1: i8 = 6;
+pub const OVERLAY_TIBERIUM12: i8 = 17;
+
+/// After a wall is placed, recomputes the connection bits (N=1, E=2, S=4, W=8) of it
+/// and its four neighbours. A wall connects only to walls of the same type.
+///
+/// port: CELL.CPP CellClass::Wall_Update
+pub fn wall_update(cells: &mut [Cell; MAP_CELL_TOTAL], cell: CellNumber) {
+    const SIDES: [Facing; 4] = [Facing::N, Facing::E, Facing::S, Facing::W];
+    if !cells[usize::from(cell)]
+        .overlay_type()
+        .is_some_and(|o| o.is_wall)
+    {
+        return;
+    }
+    let targets = SIDES
+        .iter()
+        .map(|&f| adjacent_cell(cell, f))
+        .chain([Some(cell)]);
+    for target in targets.flatten() {
+        let wall = cells[usize::from(target)].overlay;
+        if !OverlayType::get(wall).is_some_and(|o| o.is_wall) {
+            continue;
+        }
+        let mut icon = 0u8;
+        for (bit, &side) in SIDES.iter().enumerate() {
+            if adjacent_cell(target, side)
+                .is_some_and(|adj| cells[usize::from(adj)].overlay == wall)
+            {
+                icon |= 1 << bit;
+            }
+        }
+        let c = &mut cells[usize::from(target)];
+        c.overlay_data = (c.overlay_data & 0xF0) | icon;
+        // Damage stages without artwork count as destroyed.
+        let destroyed = match OverlayType::get(c.overlay).map(|o| o.name) {
+            Some("BRIK") => c.overlay_data == 48,
+            Some("SBAG") | Some("BARB") => c.overlay_data == 16,
+            Some("CYCL") => c.overlay_data == 32,
+            _ => false,
+        };
+        if destroyed {
+            c.overlay = OVERLAY_NONE;
+            c.overlay_data = 0;
+        }
+        c.recalc_attributes();
+    }
+}
+
+/// The final pass over a freshly loaded map: every Tiberium cell inside the
+/// playable area, except the bottom row, gets random art and a density from its
+/// neighbours.
+///
+/// port: MAP.CPP MapClass::Overpass
+pub fn overpass(cells: &mut [Cell; MAP_CELL_TOTAL], bounds: &MapBounds, rng: &mut CrtRand) {
+    for y in 0..bounds.height - 1 {
+        for x in 0..bounds.width {
+            let cell = (bounds.y + y) * i32::from(MAP_CELL_W) + bounds.x + x;
+            if let Ok(cell) = CellNumber::try_from(cell)
+                && usize::from(cell) < MAP_CELL_TOTAL
+            {
+                tiberium_adjust(cells, cell, Some(&mut *rng));
+            }
         }
     }
 }
@@ -68,6 +283,17 @@ pub struct MapBounds {
 }
 
 impl MapBounds {
+    /// Whether a cell is inside the playable area.
+    ///
+    /// port: MAP.CPP MapClass::In_Radar
+    pub fn contains(&self, cell: i32) -> bool {
+        if cell & 0xF000 != 0 {
+            return false;
+        }
+        let (x, y) = (cell & 0x3F, cell >> 6);
+        ((x - self.x) as u32) < self.width as u32 && ((y - self.y) as u32) < self.height as u32
+    }
+
     /// Reads `[MAP]` X, Y, Width and Height, with the original's defaults.
     ///
     /// port: DISPLAY.CPP DisplayClass::Read_INI (Set_Map_Dimensions call)
@@ -119,7 +345,7 @@ pub fn add_crc(crc: &mut u32, value: u32) {
 /// A cell whose icon doesn't exist in its template is replaced with clear ground.
 /// That check needs the template art, so its result depends on the theater.
 ///
-/// port: MAP.CPP MapClass::Read_Binary (Recalc_Attributes is not ported yet)
+/// port: MAP.CPP MapClass::Read_Binary
 pub fn read_binary(
     bin: &[u8],
     cells: &mut [Cell; MAP_CELL_TOTAL],
@@ -138,7 +364,9 @@ pub fn read_binary(
                 ttype = TEMPLATE_NONE;
             }
         }
-        cells[i] = Cell { ttype, ticon };
+        cells[i].ttype = ttype;
+        cells[i].ticon = ticon;
+        cells[i].recalc_attributes();
         add_crc(crc, u32::from(ttype));
         add_crc(crc, u32::from(ticon));
     }
@@ -172,26 +400,24 @@ mod tests {
         let mut crc = 0;
         let data = bin(&[(0, 1, 0), (1, 1, 3), (2, 2, 9), (3, 0, 5)]);
         assert_eq!(read_binary(&data, &mut cells, &mut crc, &Art), Ok(true));
-        assert_eq!(cells[0], Cell { ttype: 1, ticon: 0 });
+        let tt = |c: &Cell| (c.ttype, c.ticon);
+        assert_eq!(tt(&cells[0]), (1, 0));
+        // Reading a cell recomputes its land type: W1 is water.
+        assert_eq!(cells[0].land, LandType::Water);
         // Icon 3 is past W1's single cell: replaced with clear ground.
-        assert_eq!(
-            cells[1],
-            Cell {
-                ttype: TEMPLATE_NONE,
-                ticon: 0
-            }
-        );
+        assert_eq!(tt(&cells[1]), (TEMPLATE_NONE, 0));
+        assert_eq!(cells[1].land, LandType::Clear);
         // No art loaded for template 2, so nothing is checked.
-        assert_eq!(cells[2], Cell { ttype: 2, ticon: 9 });
+        assert_eq!(tt(&cells[2]), (2, 9));
         // CLEAR1 is never checked.
-        assert_eq!(cells[3], Cell { ttype: 0, ticon: 5 });
+        assert_eq!(tt(&cells[3]), (0, 5));
     }
 
     #[test]
     fn short_files_and_unknown_templates() {
         let mut cells = [Cell::default(); MAP_CELL_TOTAL];
         assert_eq!(read_binary(&[1, 0], &mut cells, &mut 0, &Art), Ok(false));
-        assert_eq!(cells[0], Cell { ttype: 1, ticon: 0 });
+        assert_eq!((cells[0].ttype, cells[0].ticon), (1, 0));
         assert_eq!(
             read_binary(&[250, 0], &mut cells, &mut 0, &Art),
             Err(MapError::UnknownTemplate {

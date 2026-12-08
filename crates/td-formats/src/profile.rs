@@ -130,6 +130,40 @@ impl Profile {
         }
     }
 
+    /// The keys of `section`, in file order, as the game's loaders iterate them.
+    ///
+    /// Each key is the text from the start of a line to its `=`, with spaces and
+    /// tabs trimmed. Scanning stops at a line with no `=` before the next section.
+    /// The original returned the keys as a NUL-separated list that callers walked
+    /// until an empty string, so an empty key ends the list here too.
+    ///
+    /// Not ported: the original's return buffer is a few kilobytes and would truncate
+    /// a very long key list; no shipped scenario comes close.
+    ///
+    /// port: PROFILE.CPP WWGetPrivateProfileString (entry == NULL branch)
+    pub fn entries(&self, section: &str) -> Vec<String> {
+        let mut keys = Vec::new();
+        let Some((start, next)) = self.section(section) else {
+            return keys;
+        };
+        let mut work = start;
+        while work < next {
+            let Some(equals) = self.find(work, b'=').filter(|&e| e < next) else {
+                break;
+            };
+            let key = trim_space_tab(&self.text[work..equals]);
+            if key.is_empty() {
+                break;
+            }
+            keys.push(key.iter().map(|&b| char::from(b)).collect());
+            match self.find(equals, b'\n') {
+                Some(newline) => work = newline + 1,
+                None => break,
+            }
+        }
+        keys
+    }
+
     /// An integer value, or `default`. The value is read like C's `atoi` from at most
     /// 14 characters.
     ///
@@ -153,6 +187,13 @@ fn trim_space_tab(s: &[u8]) -> &[u8] {
     let start = s.iter().position(|c| !blank(c)).unwrap_or(s.len());
     let end = s.iter().rposition(|c| !blank(c)).map_or(start, |e| e + 1);
     &s[start..end]
+}
+
+/// The tokens C's `strtok` would return for `s`: runs of characters not in `delims`.
+/// Empty fields are skipped, so `",,T01,"` yields just `"T01"`.
+pub fn strtok<'a>(s: &'a str, delims: &'a str) -> impl Iterator<Item = &'a str> {
+    s.split(move |c| delims.contains(c))
+        .filter(|t| !t.is_empty())
 }
 
 /// C's `atoi`: optional whitespace and sign, then digits until anything else.
@@ -223,6 +264,28 @@ mod tests {
     fn unix_line_endings_read_as_missing() {
         let p = Profile::new(b"[MAP]\nX=35\n");
         assert_eq!(p.int("MAP", "X", 1), 1);
+    }
+
+    #[test]
+    fn lists_section_keys_in_order() {
+        let p = Profile::new(INI);
+        assert_eq!(p.entries("MAP"), ["X", "Y", "Theater", "Empty"]);
+        assert_eq!(p.entries("other"), ["X"]);
+        assert!(p.entries("NOPE").is_empty());
+        // Keys are taken verbatim up to the '=', so a cell number key stays a string
+        // for the loader to atoi.
+        let t = Profile::new(b"[TERRAIN]\r\n2340=T01,None\r\n 2405 = T02\r\n");
+        assert_eq!(t.entries("TERRAIN"), ["2340", "2405"]);
+    }
+
+    #[test]
+    fn strtok_skips_empty_fields() {
+        assert_eq!(
+            strtok("CR1,,2340,5", ",").collect::<Vec<_>>(),
+            ["CR1", "2340", "5"]
+        );
+        assert_eq!(strtok(",,", ",").next(), None);
+        assert_eq!(strtok("TI1\r\n", ",\n\r").collect::<Vec<_>>(), ["TI1"]);
     }
 
     #[test]

@@ -240,4 +240,37 @@ queues, patrols, pathfinding, AI fixes, ...
   - `td-headless map png|check`.
   - Next (Phase 1.4): trees ([TERRAIN]), overlay ([OVERLAY]: Tiberium, walls),
     smudges, then structures and units, then the same picture in a Bevy window.
-
+- **2026-12-08: Phase 1.4a (ground layer: trees, overlay, smudges) done.**
+  - `td-data` gained the overlay (30), smudge (15) and terrain (32) tables,
+    generated from ODATA/SDATA/TDATA.CPP by `tools/gen_{overlays,smudges,terrains}.py`
+    with the same cross-checks as the templates. Also `ArmorType` and
+    `LandType::is_buildable` (the Ground[] table's Build column).
+  - `td-formats` gained `Profile::entries` (the key-list mode of
+    WWGetPrivateProfileString), `strtok`, and `fading`: a byte-exact port of
+    Conquer_Build_Fading_Table and the translucent tables. The Remastered data has
+    no `.MRF` files, so the shadow table is rebuilt from the palette at load, using
+    the same code that originally generated those files.
+  - `td-sim` gained:
+    - `coord` (Cell_Coord, Coord_Cell, Coord_Add, Distance, Spot_Index,
+      Lepton_To_Pixel);
+    - `random::CrtRand` (MSVC `rand()` + IRandom), for the cosmetic C runtime
+      choices only, always explicitly seeded;
+    - `Cell` now carries land, overlay, smudge and terrain occupancy, with
+      Recalc_Attributes (Read_Binary now calls it, as the original does),
+      Wall_Update, Tiberium_Adjust and Overpass;
+    - `terrain`, `overlay` and `smudge` loaders that port each Read_INI and
+      Mark(MARK_DOWN) under scenario-load rules (Is_Generally_Clear always true),
+      and the ground layer's Sorted_Add order.
+  - Quirks kept: overlay accepts cell 4032 (the bottom row's first cell); every
+    scenario crater becomes CR1, and a CR2–CR6 entry loses its frame; Tiberium
+    density depends on the order cells were listed, except inside the playable
+    area, where Overpass recounts it; overlay outside the playable area keeps the
+    INI's Tiberium type.
+  - Not ported (not used by any shipped scenario): concrete (Concrete_Calc), which
+    fails loudly if met; terrain triggers and bib ownership wait for those systems.
+  - Results: all 98 scenarios load with their ground objects. SCG01EA's object
+    counts, tree draw order and rendered map are pinned, and a test checks the
+    Tiberium seed changes only Tiberium art. `td-headless map png` draws the full
+    ground layer and takes `--seed`.
+  - Next: 1.4b, the map in a Bevy window (pan, zoom, resizable); 1.4c,
+    structures and units with house colours.

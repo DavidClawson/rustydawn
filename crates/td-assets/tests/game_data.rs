@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use td_assets::GameData;
-use td_assets::scenario_map::{TheaterArt, load_map, render_cells};
+use td_assets::scenario_map::{TheaterArt, load_map, render_map};
 use td_data::Theater;
 use td_sim::map::MapBounds;
 
@@ -33,6 +33,12 @@ fn every_theater_loads_its_templates() {
         let art = TheaterArt::load(&mut data, theater).unwrap();
         assert_eq!(art.loaded(), loaded, "{theater:?}");
         assert_eq!(art.missing, missing, "{theater:?}");
+        // The civilian overlays (farm fields, haystacks...) have no desert art.
+        let shapes: Vec<String> = match theater {
+            Theater::Desert => (12..=18).map(|n| format!("V{n}.DES")).collect(),
+            _ => vec![],
+        };
+        assert_eq!(art.missing_shapes, shapes, "{theater:?}");
     }
 }
 
@@ -49,14 +55,14 @@ fn every_scenario_map_loads() {
     scenarios.dedup();
     assert!(scenarios.len() >= 98, "{}", scenarios.len());
     for s in &scenarios {
-        load_map(&mut data, s).unwrap_or_else(|e| panic!("{s}: {e:#}"));
+        load_map(&mut data, s, 0).unwrap_or_else(|e| panic!("{s}: {e:#}"));
     }
 }
 
 #[test]
 fn gdi_mission_one_map_is_pinned() {
     let Some(mut data) = data() else { return };
-    let (map, art) = load_map(&mut data, "SCG01EA").unwrap();
+    let (map, art) = load_map(&mut data, "SCG01EA", 0).unwrap();
     assert_eq!(map.theater, Theater::Temperate);
     assert_eq!(
         map.bounds,
@@ -69,12 +75,66 @@ fn gdi_mission_one_map_is_pinned() {
     );
     // The scenario-checksum contribution of the cell data (Read_Binary's Add_CRC calls).
     assert_eq!(map.crc, 0x34E0_5DFC);
-    let page = render_cells(&map.cells, &art);
-    let hash = page.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
+    let names = |pick: &dyn Fn(&td_sim::map::Cell) -> Option<&'static str>| {
+        let mut v: Vec<(usize, &str)> = map
+            .cells
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| pick(c).map(|n| (i, n)))
+            .collect();
+        v.sort();
+        v
+    };
+    let overlays = names(&|c| c.overlay_type().map(|o| o.name));
+    let smudges = names(&|c| td_data::SmudgeType::get(c.smudge).map(|s| s.name));
+    let trees: Vec<(u16, &str)> = map
+        .terrains
+        .iter()
+        .map(|t| (t.cell(), t.class().name))
+        .collect();
+    let count = |name: &str| overlays.iter().filter(|(_, n)| n.starts_with(name)).count();
+    assert_eq!((overlays.len(), count("SBAG"), count("TI")), (59, 42, 17));
+    assert!(smudges.is_empty());
+    assert_eq!(trees.len(), 41);
+    // Ground-layer order is by each object's base, not by cell number.
+    assert_eq!(
+        trees[..6],
+        [
+            (2016, "T01"),
+            (2017, "TC02"),
+            (2030, "T05"),
+            (2032, "T07"),
+            (2042, "TC01"),
+            (2033, "T17")
+        ]
+    );
+    // This Tiberium lies north of the playable area, so the final pass leaves its
+    // type and placement-time density alone.
+    assert_eq!(map.cells[2026].overlay_type().unwrap().name, "TI6");
+    let page = render_map(&map, &art);
+    let hash = page.pixels.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
     });
     assert_eq!(
-        hash, 0xcd61_58d6_59dc_54a2,
-        "rendered terrain changed ({hash:#018x})"
+        hash, 0xc2c4_4fd1_20ca_3629,
+        "rendered map changed ({hash:#018x})"
     );
+}
+
+#[test]
+fn the_tiberium_seed_only_changes_tiberium_art() {
+    let Some(mut data) = data() else { return };
+    let (a, _) = load_map(&mut data, "SCB05EA", 0).unwrap();
+    let (b, _) = load_map(&mut data, "SCB05EA", 1).unwrap();
+    let mut differ = 0;
+    for (ca, cb) in a.cells.iter().zip(b.cells.iter()) {
+        assert_eq!(ca.overlay_data, cb.overlay_data);
+        assert_eq!(ca.land, cb.land);
+        if ca.overlay != cb.overlay {
+            assert!(ca.overlay_type().unwrap().is_tiberium);
+            assert!(cb.overlay_type().unwrap().is_tiberium);
+            differ += 1;
+        }
+    }
+    assert!(differ > 100, "{differ}");
 }

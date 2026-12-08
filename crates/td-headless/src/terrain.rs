@@ -4,18 +4,23 @@ use std::path::Path;
 
 use anyhow::Result;
 use td_assets::GameData;
-use td_assets::scenario_map::{CELL_PIXELS, TheaterArt, load_map, render_cells};
+use td_assets::scenario_map::{CELL_PIXELS, TheaterArt, load_map, render_map};
 use td_data::Theater;
-use td_formats::Palette;
-use td_sim::map::MAP_CELL_W;
 
 use crate::shapes::write_png;
 
-pub fn png(data: &mut GameData, scenario: &str, full: bool, scale: u32, out: &Path) -> Result<()> {
-    let (map, art) = load_map(data, scenario)?;
-    let pal = Palette::from_bytes(&data.read(&format!("{}.PAL", map.theater.root()))?)?;
-    let page = render_cells(&map.cells, &art);
-    let page_w = usize::from(MAP_CELL_W) * CELL_PIXELS;
+pub fn png(
+    data: &mut GameData,
+    scenario: &str,
+    full: bool,
+    seed: u32,
+    scale: u32,
+    out: &Path,
+) -> Result<()> {
+    let (map, art) = load_map(data, scenario, seed)?;
+    let pal = &art.palette;
+    let page = render_map(&map, &art);
+    let page_w = page.width;
 
     let b = map.bounds;
     let inside = |cx: usize, cy: usize| {
@@ -37,7 +42,7 @@ pub fn png(data: &mut GameData, scenario: &str, full: bool, scale: u32, out: &Pa
     for y in 0..h {
         for x in 0..w {
             let (px, py) = (cx0 * CELL_PIXELS + x, cy0 * CELL_PIXELS + y);
-            let [mut r, mut g, mut bl] = pal.rgb8(page[py * page_w + px]);
+            let [mut r, mut g, mut bl] = pal.rgb8(page.pixels[py * page_w + px]);
             if full && !inside(px / CELL_PIXELS, py / CELL_PIXELS) {
                 // Outside the playable area: darkened (a presentation aid only).
                 (r, g, bl) = (r / 3, g / 3, bl / 3);
@@ -65,14 +70,18 @@ pub fn check(data: &mut GameData) -> Result<()> {
     for theater in [Theater::Desert, Theater::Temperate, Theater::Winter] {
         let art = TheaterArt::load(data, theater)?;
         let loaded = art.loaded();
-        println!(
-            "{}: {loaded} template icon sets; listed but absent: {}",
-            theater.name(),
-            if art.missing.is_empty() {
+        let list = |names: &[String]| {
+            if names.is_empty() {
                 "none".to_string()
             } else {
-                art.missing.join(" ")
+                names.join(" ")
             }
+        };
+        println!(
+            "{}: {loaded} template icon sets; listed but absent: {}; absent shapes: {}",
+            theater.name(),
+            list(&art.missing),
+            list(&art.missing_shapes)
         );
     }
     let mut scenarios: Vec<String> = data
@@ -84,7 +93,7 @@ pub fn check(data: &mut GameData) -> Result<()> {
     scenarios.dedup();
     let mut ok = 0;
     for s in &scenarios {
-        match load_map(data, s) {
+        match load_map(data, s, 0) {
             Ok(_) => ok += 1,
             Err(e) => println!("FAIL {s}: {e:#}"),
         }
