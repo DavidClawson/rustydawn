@@ -1,9 +1,11 @@
 //! `td-headless`: command-line tools for rustydawn.
 //!
-//! For now: inspecting MIX archives from your own copy of the game. Headless simulation
-//! runs, replays and determinism checks join it in Phase 2.
+//! For now: inspecting the file formats in your own copy of the game. Headless
+//! simulation runs, replays and determinism checks join it in Phase 2.
 
-use std::collections::HashMap;
+mod game_data;
+mod shapes;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -14,6 +16,10 @@ use td_formats::{MixArchive, filename_id};
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
+    /// The game's classic data folder: `.../CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN`
+    /// (its CD1 folder is used), or any folder of MIX archives.
+    #[arg(long, global = true, env = "RUSTYDAWN_TD_DATA")]
+    data: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
@@ -23,6 +29,46 @@ enum Command {
     /// Inspect MIX archives.
     #[command(subcommand)]
     Mix(MixCommand),
+    /// Inspect and render keyframe shapes (.SHP and theater shapes), searched for in
+    /// the game data.
+    #[command(subcommand)]
+    Shp(ShpCommand),
+}
+
+#[derive(Subcommand)]
+enum ShpCommand {
+    /// Print a shape's header and a count of its frame kinds.
+    Info { name: String },
+    /// Render frames to a PNG contact sheet.
+    Png {
+        name: String,
+        /// The palette to colour it with.
+        #[arg(long, default_value = "TEMPERAT.PAL")]
+        pal: String,
+        /// Only frames FIRST-LAST.
+        #[arg(long, value_parser = parse_range)]
+        frames: Option<(u16, u16)>,
+        /// Frames per row.
+        #[arg(long, default_value_t = 16)]
+        cols: u16,
+        /// Pixel scale factor.
+        #[arg(long, default_value_t = 1)]
+        scale: u32,
+        #[arg(short, long)]
+        out: PathBuf,
+    },
+    /// Decode every frame of every known shape in the game data.
+    Check,
+}
+
+fn parse_range(s: &str) -> Result<(u16, u16), String> {
+    let (a, b) = s.split_once('-').unwrap_or((s, s));
+    let a = a.parse().map_err(|_| format!("bad frame {a}"))?;
+    let b = b.parse().map_err(|_| format!("bad frame {b}"))?;
+    if a > b {
+        return Err(format!("{a} is after {b}"));
+    }
+    Ok((a, b))
 }
 
 #[derive(Subcommand)]
@@ -54,8 +100,27 @@ enum MixCommand {
 }
 
 fn main() -> Result<()> {
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    match cli.command {
         Command::Mix(cmd) => mix(cmd),
+        Command::Shp(cmd) => {
+            let Some(dir) = cli.data else {
+                bail!("say where the game data is with --data or RUSTYDAWN_TD_DATA");
+            };
+            let mut data = game_data::GameData::open(&dir)?;
+            match cmd {
+                ShpCommand::Info { name } => shapes::info(&mut data, &name),
+                ShpCommand::Png {
+                    name,
+                    pal,
+                    frames,
+                    cols,
+                    scale,
+                    out,
+                } => shapes::png(&mut data, &name, &pal, frames, cols, scale, &out),
+                ShpCommand::Check => shapes::check(&mut data),
+            }
+        }
     }
 }
 
@@ -63,11 +128,11 @@ fn mix(cmd: MixCommand) -> Result<()> {
     match cmd {
         MixCommand::List { archive, names } => {
             let mix = open(&archive)?;
-            let mut known = names_by_id(KNOWN_NAMES);
+            let mut known = game_data::names_by_id(game_data::KNOWN_NAMES);
             if let Some(path) = names {
                 let text = fs::read_to_string(&path)
                     .with_context(|| format!("reading {}", path.display()))?;
-                known.extend(names_by_id(&text));
+                known.extend(game_data::names_by_id(&text));
             }
             let index = mix.index();
             println!(
@@ -131,17 +196,4 @@ fn mix(cmd: MixCommand) -> Result<()> {
 
 fn open(path: &Path) -> Result<MixArchive<std::io::BufReader<fs::File>>> {
     MixArchive::open(path).with_context(|| format!("reading {}", path.display()))
-}
-
-/// Filenames known to exist in the Tiberian Dawn archives. MIX archives store only
-/// hashes; this list was made by hashing names found in EA's C++ source
-/// (tools/gen_names.py) and keeping those that match a real entry.
-const KNOWN_NAMES: &str = include_str!("../known_names.txt");
-
-fn names_by_id(text: &str) -> HashMap<u32, String> {
-    text.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(|name| (filename_id(name), name.to_ascii_uppercase()))
-        .collect()
 }

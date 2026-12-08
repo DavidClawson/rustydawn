@@ -23,7 +23,8 @@ td-data = { path = "crates/td-data" }
 td-sim = { path = "crates/td-sim" }
 thiserror = "2"
 anyhow = "1"
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "env"] }
+png = "0.18"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

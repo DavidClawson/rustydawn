@@ -10,6 +10,7 @@ publish.workspace = true
 td-formats.workspace = true
 anyhow.workspace = true
 clap.workspace = true
+png.workspace = true
 
 [lints]
 workspace = true

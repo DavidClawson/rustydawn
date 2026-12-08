@@ -203,3 +203,19 @@ queues, patrols, pathfinding, AI fixes, ...
     `tools/gen_names.py` derives from the C++.
   - Real-data tests run when `RUSTYDAWN_TD_DATA` points at
     `.../CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN`.
+- **2026-12-08: Phase 1.2 (PAL + SHP) done.**
+  - LCW and XOR-delta are ports of the game's actual assembly (DrawMisc.cpp),
+    not the C versions. They match exactly on well-formed data; on malformed
+    data they return an error where the original would read or write out of
+    bounds.
+  - `Shp::build_frame` ports KEYFRAME.CPP `Build_Frame`, including its
+    7-offset reload while walking delta chains.
+  - All 615 keyframe shapes on both discs decode (16,101 frames, 0 failures).
+    The largest frame is 15,360 pixels, so the original's 16-bit `buffsize`
+    never wraps.
+  - Frames were checked by eye (HTNK, E1, FACT), and the real-data tests pin
+    FNV-1a checksums of every frame of E1, HTNK and FACT.
+  - `td-headless shp info|png|check`.
+  - Not yet handled: the cursor shapes (MOUSE.SHP, `Extract_Shape` format)
+    and terrain templates (theater .TEM/.DES/.WIN icon sets, Phase 1.3).
+

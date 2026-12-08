@@ -63,3 +63,37 @@ fn known_files_are_found_by_name() {
     assert!(!read("CONQUER.MIX", "E1.SHP").is_empty());
     assert!(!read("LOCAL.MIX", "CONQUER.ENG").is_empty());
 }
+
+/// FNV-1a, to pin decoded output without storing any of it.
+fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(hash, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    })
+}
+
+#[test]
+fn shapes_decode_to_pinned_output() {
+    let Some(dir) = data_dir() else { return };
+    let conquer = dir.join("CD1").join("CONQUER.MIX");
+    let mut mix = MixArchive::open(conquer).unwrap();
+    // (name, frames, width, height, FNV-1a of every frame's pixels in order).
+    // E1 mixes key, key-delta and delta frames; FACT is one key frame and 48 deltas.
+    let expected = [
+        ("E1.SHP", 532, 50, 39, 0x423f_bd9a_70fd_618a),
+        ("HTNK.SHP", 64, 48, 48, 0x6e8a_2a03_3722_9a8f),
+        ("FACT.SHP", 49, 72, 48, 0x3082_ddfa_1fd4_5ada),
+    ];
+    for (name, frames, width, height, hash) in expected {
+        let shp = td_formats::Shp::from_bytes(mix.read(name).unwrap().unwrap()).unwrap();
+        assert_eq!(
+            (shp.frame_count(), shp.width(), shp.height()),
+            (frames, width, height),
+            "{name}"
+        );
+        let mut h = 0xcbf2_9ce4_8422_2325;
+        for f in 0..shp.frame_count() {
+            h = fnv1a(h, &shp.frame(f).unwrap());
+        }
+        assert_eq!(h, hash, "{name}: decoded output changed ({h:#018x})");
+    }
+}
