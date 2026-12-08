@@ -45,4 +45,4 @@ sudo apt install libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
 
 ## License
 
-GPLv3 with EA's additional terms; see [`LICENSE.md`](LICENSE.md).
+GPLv3 (see [`LICENSE`](LICENSE)) with Electronic Arts' additional terms under GPL section 7 (see [`LICENSE-EA-ADDITIONAL-TERMS.md`](LICENSE-EA-ADDITIONAL-TERMS.md)).
