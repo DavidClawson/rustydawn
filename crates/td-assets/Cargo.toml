@@ -1,0 +1,16 @@
+[package]
+name = "td-assets"
+description = "Finding and loading the player's game data: archives, theater art, scenario maps."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+td-formats.workspace = true
+td-data.workspace = true
+td-sim.workspace = true
+anyhow.workspace = true
+
+[lints]
+workspace = true

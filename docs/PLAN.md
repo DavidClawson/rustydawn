@@ -218,4 +218,26 @@ queues, patrols, pathfinding, AI fixes, ...
   - `td-headless shp info|png|check`.
   - Not yet handled: the cursor shapes (MOUSE.SHP, `Extract_Shape` format)
     and terrain templates (theater .TEM/.DES/.WIN icon sets, Phase 1.3).
+- **2026-12-08: Phase 1.3 (terrain templates + map) done.**
+  - `td-data` gained `LandType`, `Theater` and the 216-entry template table. The
+    table is generated from CDATA.CPP by `tools/gen_templates.py`, which
+    cross-checks the enum order, `Pointers[]` and each object's own type.
+  - `td-formats` gained:
+    - `IconSet`, from the IControl_Type layout plus `Init_Stamps`/`Draw_Stamp`
+      lookup semantics;
+    - `Profile`, a port of WWGetPrivateProfileString with its quirks: the
+      case-sensitive first character, `\r`-terminated values, and no comment
+      syntax.
+  - `td-sim::map`: `read_binary` ports MapClass::Read_Binary, including the
+    invalid-icon fix-up and Add_CRC. Also `[MAP]` bounds and theater with the
+    original's defaults, and Clear_Icon.
+  - New crate `td-assets`: archive search, `TheaterArt`, scenario map loading
+    and a reference terrain renderer, shared by the tools and (soon) the game.
+  - Results: all 98 scenario maps on CD1 load. Templates that CDATA.CPP lists
+    but the archives lack (P08.DES; P15/B4/B5/B6.TEM) get no art, as in the
+    original. SCG01EA renders correctly; its map CRC and rendered terrain are
+    pinned in tests.
+  - `td-headless map png|check`.
+  - Next (Phase 1.4): trees ([TERRAIN]), overlay ([OVERLAY]: Tiberium, walls),
+    smudges, then structures and units, then the same picture in a Bevy window.
 

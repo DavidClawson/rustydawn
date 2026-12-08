@@ -10,3 +10,5 @@
 *.VQA
 *.AUD
 *.SHP
+# Local renders of game art for viewing (td-headless output). Never committed.
+/renders/

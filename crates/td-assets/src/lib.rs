@@ -1,0 +1,7 @@
+//! The player's game data, found and loaded: MIX archives searched in the game's
+//! order, theater art, and scenario maps. Shared by the command-line tools and the game.
+
+pub mod game_data;
+pub mod scenario_map;
+
+pub use game_data::GameData;

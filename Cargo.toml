@@ -9,6 +9,7 @@ default-members = [
     "crates/td-data",
     "crates/td-sim",
     "crates/td-headless",
+    "crates/td-assets",
 ]
 
 [workspace.package]
@@ -21,6 +22,7 @@ publish = false
 td-formats = { path = "crates/td-formats" }
 td-data = { path = "crates/td-data" }
 td-sim = { path = "crates/td-sim" }
+td-assets = { path = "crates/td-assets" }
 thiserror = "2"
 anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }

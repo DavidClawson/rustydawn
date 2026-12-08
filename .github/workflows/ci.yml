@@ -26,5 +26,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      # Asset-free tests only: CI never has game data.
-      - run: cargo test --workspace
+      # Asset-free tests only: CI never has game data. td-game has no tests and clippy
+      # has already checked it, so skip re-linking Bevy into a test binary.
+      - run: cargo test --workspace --exclude td-game

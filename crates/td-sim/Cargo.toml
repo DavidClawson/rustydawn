@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 td-data.workspace = true
+td-formats.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

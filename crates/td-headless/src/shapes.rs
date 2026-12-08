@@ -5,7 +5,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use td_formats::{Palette, Shp, ShpError};
 
-use crate::game_data::GameData;
+use td_assets::GameData;
 
 pub fn info(data: &mut GameData, name: &str) -> Result<()> {
     let shp = Shp::from_bytes(data.read(name)?)?;
@@ -117,7 +117,7 @@ pub fn check(data: &mut GameData) -> Result<()> {
     Ok(())
 }
 
-fn upscale(rgba: Vec<u8>, w: u32, h: u32, scale: u32) -> (Vec<u8>, u32, u32) {
+pub fn upscale(rgba: Vec<u8>, w: u32, h: u32, scale: u32) -> (Vec<u8>, u32, u32) {
     if scale == 1 {
         return (rgba, w, h);
     }
@@ -133,7 +133,7 @@ fn upscale(rgba: Vec<u8>, w: u32, h: u32, scale: u32) -> (Vec<u8>, u32, u32) {
     (out, sw, sh)
 }
 
-fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
+pub fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
     let file =
         std::fs::File::create(path).with_context(|| format!("creating {}", path.display()))?;
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);

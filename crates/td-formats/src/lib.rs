@@ -6,12 +6,16 @@
 
 pub mod codec;
 pub mod crc;
+pub mod icon_set;
 pub mod mix;
 pub mod pal;
+pub mod profile;
 pub mod shp;
 
 pub use codec::{CodecError, apply_xor_delta, lcw_uncompress};
 pub use crc::{calculate_crc, filename_id};
+pub use icon_set::{IconSet, IconSetError, Stamp};
 pub use mix::{MixArchive, MixEntry, MixError, MixFormat, MixIndex, write_mix};
 pub use pal::{Palette, PaletteError};
+pub use profile::Profile;
 pub use shp::{Shp, ShpError, ShpHeader};

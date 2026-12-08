@@ -8,6 +8,9 @@ publish.workspace = true
 
 [dependencies]
 td-formats.workspace = true
+td-assets.workspace = true
+td-data.workspace = true
+td-sim.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 png.workspace = true

@@ -3,8 +3,8 @@
 //! For now: inspecting the file formats in your own copy of the game. Headless
 //! simulation runs, replays and determinism checks join it in Phase 2.
 
-mod game_data;
 mod shapes;
+mod terrain;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,6 +33,26 @@ enum Command {
     /// the game data.
     #[command(subcommand)]
     Shp(ShpCommand),
+    /// Load and render scenario maps (terrain templates so far).
+    #[command(subcommand)]
+    Map(MapCommand),
+}
+
+#[derive(Subcommand)]
+enum MapCommand {
+    /// Render a scenario's terrain to PNG, e.g. `map png SCG01EA -o map.png`.
+    Png {
+        scenario: String,
+        /// Show the whole 64×64 map, with the area outside the playable rectangle darkened.
+        #[arg(long)]
+        full: bool,
+        #[arg(long, default_value_t = 1)]
+        scale: u32,
+        #[arg(short, long)]
+        out: PathBuf,
+    },
+    /// Load every template icon set and every scenario map in the game data.
+    Check,
 }
 
 #[derive(Subcommand)]
@@ -103,11 +123,20 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Mix(cmd) => mix(cmd),
+        Command::Map(cmd) => {
+            let mut data = open_data(cli.data)?;
+            match cmd {
+                MapCommand::Png {
+                    scenario,
+                    full,
+                    scale,
+                    out,
+                } => terrain::png(&mut data, &scenario.to_ascii_uppercase(), full, scale, &out),
+                MapCommand::Check => terrain::check(&mut data),
+            }
+        }
         Command::Shp(cmd) => {
-            let Some(dir) = cli.data else {
-                bail!("say where the game data is with --data or RUSTYDAWN_TD_DATA");
-            };
-            let mut data = game_data::GameData::open(&dir)?;
+            let mut data = open_data(cli.data)?;
             match cmd {
                 ShpCommand::Info { name } => shapes::info(&mut data, &name),
                 ShpCommand::Png {
@@ -128,11 +157,11 @@ fn mix(cmd: MixCommand) -> Result<()> {
     match cmd {
         MixCommand::List { archive, names } => {
             let mix = open(&archive)?;
-            let mut known = game_data::names_by_id(game_data::KNOWN_NAMES);
+            let mut known = td_assets::game_data::names_by_id(td_assets::game_data::KNOWN_NAMES);
             if let Some(path) = names {
                 let text = fs::read_to_string(&path)
                     .with_context(|| format!("reading {}", path.display()))?;
-                known.extend(game_data::names_by_id(&text));
+                known.extend(td_assets::game_data::names_by_id(&text));
             }
             let index = mix.index();
             println!(
@@ -192,6 +221,13 @@ fn mix(cmd: MixCommand) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn open_data(dir: Option<PathBuf>) -> Result<td_assets::GameData> {
+    let Some(dir) = dir else {
+        bail!("say where the game data is with --data or RUSTYDAWN_TD_DATA");
+    };
+    td_assets::GameData::open(&dir)
 }
 
 fn open(path: &Path) -> Result<MixArchive<std::io::BufReader<fs::File>>> {

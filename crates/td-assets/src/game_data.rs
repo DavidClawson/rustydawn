@@ -76,15 +76,22 @@ impl GameData {
 
     /// Reads a file from the first archive that holds it.
     pub fn read(&mut self, name: &str) -> Result<Vec<u8>> {
+        self.try_read(name)?
+            .with_context(|| format!("{name} is in none of the archives"))
+    }
+
+    /// Like [`GameData::read`], but `Ok(None)` if no archive holds the file
+    /// (MixFileClass::Retrieve returning NULL).
+    pub fn try_read(&mut self, name: &str) -> Result<Option<Vec<u8>>> {
         for (archive, mix) in &mut self.archives {
             if let Some(bytes) = mix
                 .read(name)
                 .with_context(|| format!("reading {name} from {archive}"))?
             {
-                return Ok(bytes);
+                return Ok(Some(bytes));
             }
         }
-        bail!("{name} is in none of the archives")
+        Ok(None)
     }
 
     /// Every entry with a known name: (archive, filename).
