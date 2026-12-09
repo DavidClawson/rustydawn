@@ -1,0 +1,154 @@
+//! Vehicles (and the dinosaurs, which the original also treats as vehicles):
+//! placement from a scenario's `[UNITS]` section.
+//!
+//! port: UNIT.CPP UnitClass (placement only; movement, missions and combat arrive
+//! with the object system)
+
+use td_data::UnitType;
+use td_formats::{Profile, atoi, strtok};
+
+use crate::coord::{Coordinate, cell_coord, coord_add, coord_cell};
+use crate::dir::{DIR_W, Dir, dir_facing, facing_dir};
+use crate::fixed::fixed_to_cardinal;
+use crate::house::House;
+use crate::layer::{Layer, ObjectRef};
+use crate::map::{CellNumber, MapBounds};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unit {
+    pub utype: i8,
+    pub house: House,
+    /// The centre of the unit.
+    pub coord: Coordinate,
+    /// The body's direction.
+    pub facing: Dir,
+    /// The turret's direction (also the gunboat's body art; see the renderer).
+    pub turret_facing: Dir,
+    pub strength: i16,
+    pub ammo: i16,
+    /// A cloaking unit placed outside the playable area starts cloaked.
+    pub cloaked: bool,
+    /// The mission name from the scenario, kept for when missions are ported.
+    pub mission: String,
+}
+
+impl Unit {
+    pub fn class(&self) -> &'static UnitType {
+        UnitType::get(self.utype).expect("units are built from valid types")
+    }
+
+    pub fn cell(&self) -> CellNumber {
+        coord_cell(self.coord)
+    }
+
+    /// Vehicles sort half a cell below their centre, so they draw over infantry and
+    /// trees just below them.
+    ///
+    /// port: UNIT.CPP UnitClass::Sort_Y (not tethered hovercraft)
+    pub fn sort_y(&self) -> Coordinate {
+        coord_add(self.coord, 0x0080_0000)
+    }
+}
+
+/// Places the `[UNITS]` section: `key=HOUSE,TYPE,strength,cell,direction,mission,trigger`.
+/// Strength is a fraction of full, out of 256. Entries with an unknown house or
+/// type are skipped. Scenario loading skips the "can it go here" check, so units
+/// can share cells.
+///
+/// Not ported yet: missions (kept as text), the trigger, cell occupancy, and the
+/// gunboat's drive off the map edge (only its west-facing start is).
+///
+/// port: UNIT.CPP UnitClass::Read_INI, UnitClass::UnitClass, UnitClass::Unlimbo,
+/// TURRET.CPP TurretClass::Unlimbo, TECHNO.CPP TechnoClass::Unlimbo
+pub fn read_ini(ini: &Profile, bounds: &MapBounds, units: &mut Vec<Unit>, layer: &mut Layer) {
+    for key in ini.entries("UNITS") {
+        let value = ini.string("UNITS", &key, 127).unwrap_or_default();
+        let mut tokens = strtok(&value, ",");
+        let Some(house) = tokens.next().and_then(House::from_name) else {
+            continue;
+        };
+        let Some(class) = tokens.next().and_then(UnitType::from_name) else {
+            continue;
+        };
+        let strength = atoi(tokens.next().unwrap_or_default());
+        let cell = atoi(tokens.next().unwrap_or_default()) as CellNumber;
+        let dir = atoi(tokens.next().unwrap_or_default()) as Dir;
+        let mission = tokens.next().unwrap_or_default().to_string();
+
+        // Units start facing one of the eight compass points, turret included.
+        let dir = facing_dir(dir_facing(dir));
+        let mut unit = Unit {
+            utype: class.id,
+            house,
+            coord: cell_coord(cell),
+            facing: dir,
+            turret_facing: dir,
+            strength: fixed_to_cardinal(u32::from(class.strength), strength as u32) as i16,
+            ammo: class.ammo,
+            cloaked: class.is_cloakable && !bounds.contains(i32::from(cell)),
+            mission,
+        };
+        // The gunboat always starts heading west, to sail off the map.
+        if class.name == "BOAT" {
+            unit.facing = DIR_W;
+        }
+        layer.sorted_add(unit.sort_y(), ObjectRef::Unit(units.len()));
+        units.push(unit);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BOUNDS: MapBounds = MapBounds {
+        x: 1,
+        y: 1,
+        width: 62,
+        height: 62,
+    };
+
+    fn load(ini: &[u8]) -> (Vec<Unit>, Layer) {
+        let mut units = Vec::new();
+        let mut layer = Layer::new();
+        read_ini(&Profile::new(ini), &BOUNDS, &mut units, &mut layer);
+        (units, layer)
+    }
+
+    #[test]
+    fn reads_house_type_strength_cell_and_facing() {
+        let (units, layer) = load(b"[UNITS]\r\n0=GoodGuy,MTNK,128,2000,64,Guard,None\r\n");
+        assert_eq!(units.len(), 1);
+        let u = &units[0];
+        assert_eq!(u.house, House::Good);
+        assert_eq!(u.class().name, "MTNK");
+        assert_eq!(u.cell(), 2000);
+        assert_eq!(u.coord, cell_coord(2000));
+        assert_eq!((u.facing, u.turret_facing), (64, 64));
+        assert_eq!(i32::from(u.strength), i32::from(u.class().strength) / 2);
+        assert_eq!(u.mission, "Guard");
+        assert!(!u.cloaked);
+        assert_eq!(layer.len(), 1);
+    }
+
+    #[test]
+    fn facing_snaps_to_compass_points() {
+        let (units, _) = load(b"[UNITS]\r\n0=BadGuy,LTNK,256,2000,100,Guard,None\r\n");
+        assert_eq!(units[0].facing, 96);
+    }
+
+    #[test]
+    fn skips_unknown_houses_and_types() {
+        let (units, _) = load(b"[UNITS]\r\n0=Nobody,MTNK,256,1,0\r\n1=GoodGuy,NOPE,256,1,0\r\n");
+        assert!(units.is_empty());
+    }
+
+    #[test]
+    fn gunboats_face_west_and_stealth_tanks_off_map_start_cloaked() {
+        let (units, _) =
+            load(b"[UNITS]\r\n0=GoodGuy,BOAT,256,2000,0,Guard\r\n1=BadGuy,STNK,256,0,0,Guard\r\n");
+        assert_eq!(units[0].facing, DIR_W);
+        assert_eq!(units[0].turret_facing, 0);
+        assert!(units[1].cloaked);
+    }
+}

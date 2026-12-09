@@ -88,6 +88,17 @@ fn main() -> Result<()> {
     .insert_resource(picture)
     .add_systems(Startup, spawn_map);
     if let Some(path) = cli.screenshot {
+        // The screenshot counts as saved once the file exists, so an old one would
+        // end the run before the new one is written.
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(
+                    anyhow::Error::new(e).context(format!("removing the old {}", path.display()))
+                );
+            }
+        }
         app.insert_resource(ScreenshotTo(path))
             .add_systems(Update, take_screenshot);
     }

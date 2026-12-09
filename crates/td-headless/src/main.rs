@@ -40,7 +40,7 @@ enum Command {
 
 #[derive(Subcommand)]
 enum MapCommand {
-    /// Render a scenario's map (terrain, smudges, overlay, trees) to PNG, e.g.
+    /// Render a scenario's map (terrain, smudges, overlay, trees, buildings, units, infantry) to PNG, e.g.
     /// `map png SCG01EA -o map.png`.
     Png {
         scenario: String,

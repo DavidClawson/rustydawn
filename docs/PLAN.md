@@ -292,3 +292,61 @@ queues, patrols, pathfinding, AI fixes, ...
     become opt-in presentation features.
   - Next: 1.4c, structures, units and infantry with house colours (BDATA/UDATA/
     IDATA tables, remap tables, the ground-layer draw).
+- **2026-12-08: Phase 1.4c (buildings, units and infantry) done.**
+  - `td-data` gained the building (65), unit (22) and infantry (20) tables,
+    generated from BDATA/UDATA/IDATA.CPP by `tools/gen_{buildings,units,infantry}.py`
+    with shared helpers in `tools/cpp_source.py`. The helpers resolve the source's
+    `#ifdef`s from an explicit table (ADVANCED, PETROGLYPH_EXAMPLE_MOD, OBSOLETE and
+    `cuts` off; PATCH on) and fail on any other. Source quirks worth knowing:
+    - a building's real full strength is twice its listed STRNTH;
+    - UNIT_MSAM is named "MLRS" in scenarios and UNIT_MLRS "MSAM";
+    - the infantry stand-ready overrides sit under `#ifdef cuts`, so they're
+      compiled out.
+  - `td-sim` gained:
+    - `house` (houses and the colour remap tables);
+    - `dir` (Dir_Facing, Facing32, BodyShape, HumanShape);
+    - `fixed` (Fixed_To_Cardinal, Cardinal_To_Fixed);
+    - `layer` (the ground layer now holds every kind of object; `terrain` uses it);
+    - `scenario` (player house, mission number and variant);
+    - `unit`, `infantry` and `building`, each ported from its Read_INI and
+      Unlimbo.
+  - Placement details, as the original does them while a scenario loads:
+    - units snap to the eight compass points, and the gunboat faces west;
+    - soldiers take their requested spot in the cell, even if it's already taken;
+    - a building whose footprint or bib leaves the playable area isn't placed,
+      except the construction yard;
+    - bibs go down as smudges before the [SMUDGE] section is read;
+    - walls listed as buildings become wall overlays;
+    - a cloaking unit placed off the playable area starts cloaked, so it isn't
+      drawn;
+    - two one-mission rules: C7 becomes C5 in GDI 8B, and Chan isn't placed in
+      Nod 10A.
+  - `sprites` picks each object's frames the way the Draw_It functions do, for the
+    state right after loading, before any game logic runs:
+    - buildings: damage frames, turret facing, the SAM site underground, the
+      weapons factory's door;
+    - vehicles: body and turret facings, turret offsets, the radar dish, the
+      gunboat's wake, the dinosaurs' eight facings;
+    - infantry: the stand-ready pose.
+  - The renderer draws the ground layer in sort order with house colours and
+    shadows. Where both apply, the shadow is looked up first and the house
+    colours are applied to the result, as the original does
+    (Single_Line_Ghost_Fading). Nod's buildings, MCV and harvester are red and
+    its other vehicles and infantry blue-grey, as in the original single-player
+    game.
+  - All 98 scenarios load: 1,081 vehicles, 2,289 infantry and 2,337 buildings in
+    all. SCG01EA's objects and render are pinned. Each theater lacks only the
+    other climates' civilian buildings, as in the original data.
+  - Not yet: missions, triggers, cell occupancy, house bookkeeping (power,
+    factories, credits), aircraft (no scenario places any), the selection box and
+    health bars, animation, and the Jurassic missions' colours.
+  - Fixed in `td-game`: `--screenshot` treated an existing file as the new
+    screenshot and quit before saving. It now deletes the old file first. The
+    SCG01EA window is still pixel-identical to the reference render, objects
+    included.
+  - This completes the Phase 1 milestone: SCG01EA's terrain, overlay, buildings
+    and units, static, in a Bevy window with pan and zoom.
+  - Next: Phase 2. Parts of 2.1 and 2.2 already landed in Phase 1 (coordinates,
+    facing tables, the type tables). Still to do: the cell map as live state, the
+    object arena, the synchronised random table, the tick loop, the state digest
+    and the oracle spike.

@@ -7,6 +7,7 @@ use td_data::{TerrainType, Theater};
 use td_formats::{Profile, atoi, strtok};
 
 use crate::coord::{Coordinate, cell_coord, coord_add, coord_cell};
+use crate::layer::{Layer, ObjectRef};
 use crate::map::{Cell, CellNumber, MAP_CELL_TOTAL};
 
 /// A placed tree or rock.
@@ -35,19 +36,6 @@ impl TerrainObject {
     }
 }
 
-/// Inserts `object` before the first one that sorts strictly after it, so objects
-/// with equal sort keys stay in the order they were added.
-///
-/// port: LAYER.CPP LayerClass::Sorted_Add
-pub fn sorted_add(layer: &mut Vec<TerrainObject>, object: TerrainObject) {
-    let key = object.sort_y();
-    let at = layer
-        .iter()
-        .position(|o| o.sort_y() > key)
-        .unwrap_or(layer.len());
-    layer.insert(at, object);
-}
-
 /// Places the `[TERRAIN]` section's objects: `cell=TYPE,trigger`. Types that don't
 /// belong to this theater are dropped. Objects may overlap; scenario loading skips
 /// the usual "can it go here" check.
@@ -60,7 +48,8 @@ pub fn read_ini(
     ini: &Profile,
     theater: Theater,
     cells: &mut [Cell; MAP_CELL_TOTAL],
-    layer: &mut Vec<TerrainObject>,
+    terrains: &mut Vec<TerrainObject>,
+    layer: &mut Layer,
 ) {
     for key in ini.entries("TERRAIN") {
         let cell = atoi(&key) as CellNumber;
@@ -85,7 +74,8 @@ pub fn read_ini(
                 c.recalc_attributes();
             }
         }
-        sorted_add(layer, object);
+        layer.sorted_add(object.sort_y(), ObjectRef::Terrain(terrains.len()));
+        terrains.push(object);
     }
 }
 
@@ -93,11 +83,26 @@ pub fn read_ini(
 mod tests {
     use super::*;
 
+    /// The cells and the trees in layer order.
     fn load(ini: &[u8], theater: Theater) -> (Box<[Cell; MAP_CELL_TOTAL]>, Vec<TerrainObject>) {
         let mut cells = Box::new([Cell::default(); MAP_CELL_TOTAL]);
-        let mut layer = Vec::new();
-        read_ini(&Profile::new(ini), theater, &mut cells, &mut layer);
-        (cells, layer)
+        let mut terrains = Vec::new();
+        let mut layer = Layer::new();
+        read_ini(
+            &Profile::new(ini),
+            theater,
+            &mut cells,
+            &mut terrains,
+            &mut layer,
+        );
+        let sorted = layer
+            .iter()
+            .map(|e| match e.object {
+                ObjectRef::Terrain(i) => terrains[i],
+                other => panic!("unexpected {other:?}"),
+            })
+            .collect();
+        (cells, sorted)
     }
 
     #[test]

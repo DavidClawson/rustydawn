@@ -1,0 +1,434 @@
+//! Which shapes an object draws, with which frame, where and in which colours.
+//! This is the frame-choosing logic of the original's `Draw_It` functions,
+//! separated from the drawing itself (which lives with the renderer).
+//!
+//! Objects are shown as they are when a scenario finishes loading, before any game
+//! logic has run: animations are on their first frame, nothing is moving, firing,
+//! harvesting or recoiling, and doors are shut.
+
+use td_data::{BSTATE_ACTIVE, BSTATE_AUX1, BSTATE_AUX2, BSTATE_IDLE, DO_STAND_READY};
+
+use crate::building::Building;
+use crate::coord::{Coordinate, coord_x, coord_y, lepton_to_pixel};
+use crate::dir::{BODY_SHAPE, Dir, HUMAN_SHAPE, dir_facing, facing_to_32};
+use crate::fixed::cardinal_to_fixed;
+use crate::house::Remap;
+use crate::infantry::Infantry;
+use crate::unit::Unit;
+
+/// A shape file an object draws from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Art {
+    /// `NAME.SHP`, or `NAME.<theater suffix>` for theater-specific buildings.
+    Building(i8),
+    /// `NAME.SHP`
+    Unit(i8),
+    /// `NAME.SHP`
+    Infantry(i8),
+    /// `WAKE.SHP`: the gunboat's wake.
+    Wake,
+    /// `WEAP2.SHP`: the weapons factory's door, drawn over the building.
+    WarFactoryDoor,
+}
+
+/// One shape draw, centred on (`x`, `y`) in map pixels (SHAPE_CENTER).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sprite {
+    pub art: Art,
+    pub frame: u16,
+    pub x: i32,
+    pub y: i32,
+    /// The house colours (SHAPE_FADING), if any.
+    pub remap: Option<&'static Remap>,
+    /// Whether the shape's shadow colours darken what's under them (SHAPE_GHOST
+    /// with the UnitShadow table).
+    pub shadow: bool,
+}
+
+/// The map pixel a coordinate falls on.
+///
+/// port: DISPLAY.CPP DisplayClass::Coord_To_Pixel (with the view at the map's
+/// origin)
+pub fn coord_pixel(coord: Coordinate) -> (i32, i32) {
+    (
+        lepton_to_pixel(i32::from(coord_x(coord))),
+        lepton_to_pixel(i32::from(coord_y(coord))),
+    )
+}
+
+fn techno(art: Art, frame: u16, (x, y): (i32, i32), remap: &'static Remap) -> Sprite {
+    Sprite {
+        art,
+        frame,
+        x,
+        y,
+        remap: Some(remap),
+        shadow: true,
+    }
+}
+
+fn health_ratio(max: u16, strength: i16) -> u32 {
+    cardinal_to_fixed(u32::from(max), i32::from(strength) as u32)
+}
+
+/// A building's frame. `frame_count` is the number of frames in its shape file,
+/// which the damage frames are counted back from.
+///
+/// port: BUILDING.CPP BuildingClass::Draw_It (not under construction)
+pub fn building_frame(b: &Building, frame_count: u16) -> u16 {
+    let class = b.class();
+    let damaged = b.health_ratio() < 0x0080;
+    // Fetch_Stage: the idle animation's first frame. The obelisk isn't charging.
+    let mut shapenum = class.anims[BSTATE_IDLE].start as i32;
+    if class.name == "OBLI" {
+        shapenum = 0;
+    }
+    if class.is_turret_equipped {
+        shapenum = i32::from(BODY_SHAPE[facing_to_32(b.facing)]);
+        if class.name == "SAM" {
+            // The launcher starts underground, where the frame comes from the
+            // animation stage rather than the facing.
+            shapenum = class.anims[BSTATE_IDLE].start as i32;
+        }
+        if damaged {
+            shapenum += 64;
+        }
+    } else if b.strength <= 1 {
+        shapenum = i32::from(frame_count) - 1;
+    } else if class.name == "WEAP" {
+        shapenum = i32::from(damaged);
+    } else if class.name == "SILO" {
+        // The fill level shows the house's Tiberium against its storage, which
+        // starts at zero.
+        if damaged {
+            shapenum += 5;
+        }
+    } else if damaged {
+        if !class.is_simple_damage {
+            let end = |s: usize| class.anims[s].start as i32 + class.anims[s].count as i32;
+            let largest = [BSTATE_IDLE, BSTATE_ACTIVE, BSTATE_AUX1, BSTATE_AUX2]
+                .into_iter()
+                .map(end)
+                .max()
+                .unwrap_or_default();
+            shapenum += largest;
+        } else {
+            shapenum = i32::from(frame_count) - 2;
+        }
+    }
+    shapenum.max(0) as u16
+}
+
+/// A building's shapes: the building, then (weapons factory only) its door.
+///
+/// port: BUILDING.CPP BuildingClass::Draw_It, BuildingClass::Remap_Table
+pub fn building_sprites(b: &Building, frame_count: u16) -> Vec<Sprite> {
+    let class = b.class();
+    let at = coord_pixel(b.center_coord());
+    let remap = b.house.remap(false);
+    let mut out = vec![techno(
+        Art::Building(class.id),
+        building_frame(b, frame_count),
+        at,
+        remap,
+    )];
+    if class.name == "WEAP" && b.strength > 1 {
+        let door = if b.health_ratio() < 0x0080 { 10 } else { 0 };
+        out.push(techno(Art::WarFactoryDoor, door, at, remap));
+    }
+    out
+}
+
+/// port: UNIT.CPP Turret_Adjust
+const TURRET_ADJUST: [(i8, i8); 32] = [
+    (1, 2),
+    (-1, 1),
+    (-2, 0),
+    (-3, 0),
+    (-3, 1),
+    (-4, -1),
+    (-4, -1),
+    (-5, -2),
+    (-5, -3),
+    (-5, -3),
+    (-3, -3),
+    (-3, -4),
+    (-3, -4),
+    (-3, -5),
+    (-2, -5),
+    (-1, -5),
+    (0, -5),
+    (1, -6),
+    (2, -5),
+    (3, -5),
+    (4, -5),
+    (6, -4),
+    (6, -3),
+    (6, -3),
+    (6, -3),
+    (5, -1),
+    (5, -1),
+    (4, 0),
+    (3, 0),
+    (2, 0),
+    (2, 1),
+    (1, 2),
+];
+
+/// Where a missile launcher's turret sits on its hull.
+///
+/// port: UNIT.CPP Turret_Adjust
+pub fn turret_adjust(dir: Dir) -> (i32, i32) {
+    let (x, y) = TURRET_ADJUST[facing_to_32(dir)];
+    (i32::from(x), i32::from(y))
+}
+
+/// A vehicle's shapes: the gunboat's wake, the body, a radar dish, then the
+/// turret. A cloaked unit draws nothing (the viewer treats every house as not the
+/// player's).
+///
+/// port: UNIT.CPP UnitClass::Draw_It, UnitClass::Remap_Table, TECHNO.CPP
+/// TechnoClass::Visual_Character
+pub fn unit_sprites(u: &Unit) -> Vec<Sprite> {
+    let class = u.class();
+    if u.cloaked {
+        return Vec::new();
+    }
+    let (x, y) = coord_pixel(u.coord);
+    // The MCV and harvester use building colours: Nod's are red, not blue-grey.
+    let remap = u.house.remap(!matches!(class.name, "MCV" | "HARV"));
+    let health = health_ratio(class.strength, u.strength);
+    let mut facing = facing_to_32(u.facing);
+    let tfacing = facing_to_32(u.turret_facing);
+    let mut out = Vec::new();
+
+    if class.is_piece_of_eight {
+        facing = usize::from(dir_facing(u.facing));
+    }
+    // The gunboat's art comes in a west-going and an east-going set, picked by
+    // its heading; the frame within the set follows the turret.
+    let (mut shapenum, wake_start, wake_x) = match dir_facing(u.facing) {
+        1..=3 => (BODY_SHAPE[tfacing] + 96, 0, x),
+        _ => (BODY_SHAPE[tfacing], 6, x + 4),
+    };
+    if class.is_chunky {
+        if class.name == "BOAT" {
+            out.push(Sprite {
+                art: Art::Wake,
+                frame: wake_start,
+                x: wake_x - 1,
+                y: y + 3,
+                remap: None,
+                shadow: false,
+            });
+            if health < 0x0080 {
+                shapenum += 32;
+            }
+            if health < 0x0040 {
+                shapenum += 32;
+            }
+        } else {
+            // The hovercraft's art always runs north-south.
+            shapenum = 0;
+        }
+    } else {
+        shapenum = BODY_SHAPE[facing];
+        if class.is_animating {
+            shapenum = 0;
+        }
+        if class.is_piece_of_eight {
+            shapenum = 0;
+            if facing != 0 {
+                shapenum = BODY_SHAPE[24 + facing];
+            }
+        }
+    }
+    out.push(techno(Art::Unit(class.id), shapenum, (x, y), remap));
+
+    if class.is_radar_equipped {
+        out.push(techno(Art::Unit(class.id), 32, (x, y - 5), remap));
+    }
+    if !class.is_chunky && class.is_turret_equipped {
+        let mut shapenum = BODY_SHAPE[tfacing] + 32;
+        // UNIT_MSAM, whose scenario name is MLRS (the names are swapped).
+        if class.name == "MLRS" {
+            match u.ammo {
+                0 => shapenum += 64,
+                1 => shapenum += 32,
+                _ => {}
+            }
+        }
+        let (mut x1, mut y1) = (x, y);
+        if matches!(class.name, "MSAM" | "MLRS") {
+            let (dx, dy) = turret_adjust(u.facing);
+            x1 += dx;
+            y1 += dy;
+        }
+        if matches!(class.name, "JEEP" | "BGGY") {
+            y1 -= 4;
+        }
+        out.push(techno(Art::Unit(class.id), shapenum, (x1, y1), remap));
+    }
+    out
+}
+
+/// A soldier's shape: the "stand ready" pose for its facing, drawn 2 pixels left
+/// of and 4 below its spot.
+///
+/// port: INFANTRY.CPP InfantryClass::Draw_It
+pub fn infantry_sprite(i: &Infantry) -> Sprite {
+    let class = i.class();
+    let (x, y) = coord_pixel(i.coord);
+    let facenum = HUMAN_SHAPE[facing_to_32(i.facing)];
+    let control = class.do_controls[DO_STAND_READY];
+    // Fetch_Stage() % count is 0 at the start.
+    let mut shapenum: i32 = 0;
+    if control.jump != 0 {
+        shapenum += i32::from(facenum) * i32::from(control.jump);
+    }
+    shapenum += i32::from(control.frame);
+    techno(
+        Art::Infantry(class.id),
+        shapenum.max(0) as u16,
+        (x - 2, y + 4),
+        i.house.remap(true),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::house::House;
+    use crate::infantry::STOPPING_COORD_ABS;
+    use td_data::{BuildingType, InfantryType, UnitType};
+
+    fn building(name: &str, facing: Dir, ratio: u32) -> Building {
+        let class = BuildingType::from_name(name).unwrap();
+        Building {
+            btype: class.id,
+            house: House::Bad,
+            coord: 0x0A00_0A00,
+            facing,
+            strength: crate::fixed::fixed_to_cardinal(u32::from(class.max_strength), ratio) as i16,
+        }
+    }
+
+    fn unit(name: &str, facing: Dir, turret: Dir) -> Unit {
+        let class = UnitType::from_name(name).unwrap();
+        Unit {
+            utype: class.id,
+            house: House::Bad,
+            coord: 0x0A80_0A80,
+            facing,
+            turret_facing: turret,
+            strength: class.strength as i16,
+            ammo: class.ammo,
+            cloaked: false,
+            mission: String::new(),
+        }
+    }
+
+    #[test]
+    fn buildings_draw_centred_in_red_for_nod() {
+        let b = building("HAND", 0, 256);
+        let s = building_sprites(&b, 10);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].frame, 0);
+        assert_eq!(s[0].remap.unwrap().name, "red");
+        assert_eq!((s[0].x, s[0].y), coord_pixel(b.center_coord()));
+    }
+
+    #[test]
+    fn damage_frames() {
+        // Simple damage: the second-to-last frame.
+        let class = BuildingType::from_name("HQ").unwrap();
+        let b = building("HQ", 0, 100);
+        let expected = if class.is_simple_damage {
+            8
+        } else {
+            let a = class.anims[BSTATE_IDLE];
+            (a.start + a.count) as u16
+        };
+        assert_eq!(building_frame(&b, 10), expected);
+        // Turrets add 64 when damaged; the facing picks the frame.
+        assert_eq!(building_frame(&building("GUN", 64, 256), 128), 24);
+        assert_eq!(building_frame(&building("GUN", 64, 100), 128), 88);
+        // The SAM site starts underground.
+        assert_eq!(building_frame(&building("SAM", 64, 256), 128), 0);
+        // One hit point left: the last frame.
+        let mut b = building("NUKE", 0, 256);
+        b.strength = 1;
+        assert_eq!(building_frame(&b, 7), 6);
+    }
+
+    #[test]
+    fn weapons_factory_draws_its_door() {
+        let s = building_sprites(&building("WEAP", 0, 256), 4);
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[1].art, Art::WarFactoryDoor);
+        assert_eq!(s[1].frame, 0);
+        let s = building_sprites(&building("WEAP", 0, 100), 4);
+        assert_eq!((s[0].frame, s[1].frame), (1, 10));
+    }
+
+    #[test]
+    fn tanks_draw_body_then_turret_in_unit_colours() {
+        let s = unit_sprites(&unit("MTNK", 64, 128));
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[0].frame, BODY_SHAPE[8]);
+        assert_eq!(s[1].frame, BODY_SHAPE[16] + 32);
+        assert_eq!(s[0].remap.unwrap().name, "ltblue");
+        // Nod's harvester is red.
+        assert_eq!(
+            unit_sprites(&unit("HARV", 0, 0))[0].remap.unwrap().name,
+            "red"
+        );
+    }
+
+    #[test]
+    fn jeeps_raise_their_gun_and_launchers_shift_theirs() {
+        let s = unit_sprites(&unit("JEEP", 0, 0));
+        assert_eq!(s[1].y, s[0].y - 4);
+        let s = unit_sprites(&unit("MLRS", 0, 0));
+        assert_eq!((s[1].x - s[0].x, s[1].y - s[0].y), (1, 2));
+    }
+
+    #[test]
+    fn gunboat_draws_its_wake_first() {
+        let mut u = unit("BOAT", crate::dir::DIR_W, 0);
+        u.house = House::Good;
+        let s = unit_sprites(&u);
+        assert_eq!(s[0].art, Art::Wake);
+        assert_eq!(s[0].frame, 6);
+        assert_eq!((s[0].x, s[0].y), (s[1].x + 3, s[1].y + 3));
+    }
+
+    #[test]
+    fn dinosaurs_have_eight_facings() {
+        assert_eq!(unit_sprites(&unit("TREX", 0, 0))[0].frame, 0);
+        // East: compass point 2, frame BODY_SHAPE[26] = 6.
+        assert_eq!(unit_sprites(&unit("TREX", 64, 64))[0].frame, 6);
+    }
+
+    #[test]
+    fn infantry_stand_ready_by_facing() {
+        let class = InfantryType::from_name("E1").unwrap();
+        let soldier = Infantry {
+            itype: class.id,
+            house: House::Good,
+            coord: 0x0A80_0A80,
+            facing: 64,
+            strength: 50,
+            mission: String::new(),
+        };
+        let s = infantry_sprite(&soldier);
+        let c = class.do_controls[DO_STAND_READY];
+        assert_eq!(
+            i32::from(s.frame),
+            i32::from(c.frame) + i32::from(HUMAN_SHAPE[8]) * i32::from(c.jump)
+        );
+        let (x, y) = coord_pixel(soldier.coord);
+        assert_eq!((s.x, s.y), (x - 2, y + 4));
+        let _ = STOPPING_COORD_ABS;
+    }
+}

@@ -11,9 +11,10 @@ layered on top. See [`docs/PLAN.md`](docs/PLAN.md).
 > Electronic Arts Inc. **No game assets are included.** You need your own copy of
 > the game (the Remastered Collection on Steam).
 
-**Status:** early groundwork. The original file formats load, and scenario maps
-(terrain, trees, Tiberium, walls) draw in a window you can pan and zoom. Nothing is
-playable yet.
+**Status:** early groundwork. The original file formats load, and each mission's
+opening map (terrain, trees, Tiberium, walls, and every building, vehicle and
+soldier in its side's colours) draws in a window you can pan and zoom. Nothing
+moves and nothing is playable yet.
 
 ## Building
 

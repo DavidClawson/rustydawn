@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use td_assets::GameData;
 use td_assets::scenario_map::{TheaterArt, load_map, render_map};
 use td_data::Theater;
+use td_sim::house::House;
 use td_sim::map::MapBounds;
 
 fn data() -> Option<GameData> {
@@ -88,8 +89,7 @@ fn gdi_mission_one_map_is_pinned() {
     let overlays = names(&|c| c.overlay_type().map(|o| o.name));
     let smudges = names(&|c| td_data::SmudgeType::get(c.smudge).map(|s| s.name));
     let trees: Vec<(u16, &str)> = map
-        .terrains
-        .iter()
+        .terrains_in_layer_order()
         .map(|t| (t.cell(), t.class().name))
         .collect();
     let count = |name: &str| overlays.iter().filter(|(_, n)| n.starts_with(name)).count();
@@ -108,6 +108,35 @@ fn gdi_mission_one_map_is_pinned() {
             (2033, "T17")
         ]
     );
+    // The opening: the MCV and gunboat, four GDI riflemen in one cell beside the
+    // MCV, ten Nod riflemen, and three damaged Nod gun turrets.
+    let units: Vec<_> = map
+        .units
+        .iter()
+        .map(|u| (u.cell(), u.class().name))
+        .collect();
+    assert_eq!(units, [(3448, "MCV"), (3829, "BOAT")]);
+    assert_eq!(map.infantry.len(), 14);
+    let gdi = map
+        .infantry
+        .iter()
+        .filter(|i| i.house == House::Good)
+        .count();
+    assert_eq!(gdi, 4);
+    let turrets: Vec<_> = map
+        .buildings
+        .iter()
+        .map(|b| (b.cell(), b.class().name, b.health_ratio()))
+        .collect();
+    assert_eq!(
+        turrets,
+        [
+            (3566, "GUN", 0x80),
+            (3561, "GUN", 0x80),
+            (3569, "GUN", 0x30)
+        ]
+    );
+    assert_eq!(map.layer.len(), 41 + 2 + 14 + 3);
     // This Tiberium lies north of the playable area, so the final pass leaves its
     // type and placement-time density alone.
     assert_eq!(map.cells[2026].overlay_type().unwrap().name, "TI6");
@@ -116,7 +145,7 @@ fn gdi_mission_one_map_is_pinned() {
         (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
     });
     assert_eq!(
-        hash, 0xc2c4_4fd1_20ca_3629,
+        hash, 0xdd72_e696_4f9c_ea74,
         "rendered map changed ({hash:#018x})"
     );
 }

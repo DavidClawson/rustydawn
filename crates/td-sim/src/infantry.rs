@@ -1,0 +1,169 @@
+//! Infantry: placement from a scenario's `[INFANTRY]` section. Up to five soldiers
+//! share a cell, one in each of its spots (centre and four corners).
+//!
+//! port: INFANTRY.CPP InfantryClass (placement only)
+
+use td_data::InfantryType;
+use td_formats::{Profile, atoi, strtok};
+
+use crate::coord::{Coordinate, cell_coord, coord_add, coord_cell, spot_index};
+use crate::dir::Dir;
+use crate::fixed::fixed_to_cardinal;
+use crate::house::House;
+use crate::layer::{Layer, ObjectRef};
+use crate::map::CellNumber;
+use crate::scenario::ScenarioInfo;
+
+/// Offsets from a cell's top-left corner to its five spots: centre, top-left,
+/// top-right, bottom-left, bottom-right.
+///
+/// port: CONST.CPP StoppingCoordAbs
+pub const STOPPING_COORD_ABS: [Coordinate; 5] = [
+    0x0080_0080,
+    0x0040_0040,
+    0x0040_00C0,
+    0x00C0_0040,
+    0x00C0_00C0,
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Infantry {
+    pub itype: i8,
+    pub house: House,
+    /// The soldier's spot in its cell.
+    pub coord: Coordinate,
+    pub facing: Dir,
+    pub strength: i16,
+    /// The mission name from the scenario, kept for when missions are ported.
+    pub mission: String,
+}
+
+impl Infantry {
+    pub fn class(&self) -> &'static InfantryType {
+        InfantryType::get(self.itype).expect("infantry is built from valid types")
+    }
+
+    pub fn cell(&self) -> CellNumber {
+        coord_cell(self.coord)
+    }
+
+    /// port: FOOT.CPP FootClass::Sort_Y (not unloading or tethered)
+    pub fn sort_y(&self) -> Coordinate {
+        coord_add(self.coord, 0x0030_0000)
+    }
+}
+
+/// Places the `[INFANTRY]` section:
+/// `key=HOUSE,TYPE,strength,cell,spot,mission,direction,trigger`. Note mission
+/// comes before direction here, unlike `[UNITS]`. Unknown houses and types, and
+/// spots outside 0 to 4 (out of bounds in the original), are skipped.
+///
+/// Two missions get special treatment: GDI 8B swaps its C7 civilians for C5, and
+/// Nod 10A drops the placed Chan, who appears from the tech centre instead.
+///
+/// While a scenario loads, a soldier takes the spot it asks for even if it's
+/// taken (Closest_Free_Spot with `any`).
+///
+/// Not ported yet: missions (kept as text), the trigger and cell occupancy.
+///
+/// port: INFANTRY.CPP InfantryClass::Read_INI, InfantryClass::Unlimbo,
+/// CELL.CPP CellClass::Closest_Free_Spot
+pub fn read_ini(
+    ini: &Profile,
+    scenario: &ScenarioInfo,
+    infantry: &mut Vec<Infantry>,
+    layer: &mut Layer,
+) {
+    for key in ini.entries("INFANTRY") {
+        let value = ini.string("INFANTRY", &key, 127).unwrap_or_default();
+        let mut tokens = strtok(&value, ",");
+        let Some(house) = tokens.next().and_then(House::from_name) else {
+            continue;
+        };
+        let Some(mut class) = tokens.next().and_then(InfantryType::from_name) else {
+            continue;
+        };
+        if scenario.is_gdi(8, 1) && class.name == "C7" {
+            class = InfantryType::from_name("C5").expect("C5 exists");
+        }
+        let strength = atoi(tokens.next().unwrap_or_default());
+        let cell = atoi(tokens.next().unwrap_or_default()) as CellNumber;
+        let Some(&spot) = usize::try_from(atoi(tokens.next().unwrap_or_default()))
+            .ok()
+            .and_then(|s| STOPPING_COORD_ABS.get(s))
+        else {
+            continue;
+        };
+        let mission = tokens.next().unwrap_or_default().to_string();
+        let dir = atoi(tokens.next().unwrap_or_default()) as Dir;
+
+        if scenario.is_nod(10, 0) && class.name == "CHAN" {
+            continue;
+        }
+        let corner = cell_coord(cell) & 0xFF00_FF00;
+        let coord = coord_add(corner, spot);
+        // Closest_Free_Spot(coord, any): the requested spot, re-derived.
+        let coord = coord_add(corner, STOPPING_COORD_ABS[usize::from(spot_index(coord))]);
+        let soldier = Infantry {
+            itype: class.id,
+            house,
+            coord,
+            facing: dir,
+            strength: fixed_to_cardinal(u32::from(class.strength), strength as u32) as i16,
+            mission,
+        };
+        layer.sorted_add(soldier.sort_y(), ObjectRef::Infantry(infantry.len()));
+        infantry.push(soldier);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn load(ini: &[u8], name: &str) -> Vec<Infantry> {
+        let ini = Profile::new(ini);
+        let scenario = ScenarioInfo::new(name, &ini);
+        let mut infantry = Vec::new();
+        read_ini(&ini, &scenario, &mut infantry, &mut Layer::new());
+        infantry
+    }
+
+    #[test]
+    fn soldiers_take_their_spots() {
+        let men = load(
+            b"[INFANTRY]\r\n0=GoodGuy,E1,256,2000,0,Guard,96,None\r\n\
+              1=GoodGuy,E1,256,2000,4,Guard,32,None\r\n",
+            "SCG01EA",
+        );
+        assert_eq!(men[0].coord, cell_coord(2000));
+        assert_eq!(men[0].facing, 96);
+        assert_eq!(men[0].mission, "Guard");
+        assert_eq!(
+            men[1].coord,
+            coord_add(cell_coord(2000) & 0xFF00_FF00, 0x00C0_00C0)
+        );
+        assert_eq!(men[1].class().name, "E1");
+    }
+
+    #[test]
+    fn bad_spots_are_skipped() {
+        let men = load(
+            b"[INFANTRY]\r\n0=GoodGuy,E1,256,2000,5,Guard,0\r\n",
+            "SCG01EA",
+        );
+        assert!(men.is_empty());
+    }
+
+    #[test]
+    fn mission_special_cases() {
+        let ini = b"[Basic]\r\nPlayer=GoodGuy\r\n[INFANTRY]\r\n0=Neutral,C7,256,2000,0,Guard,0\r\n";
+        assert_eq!(load(ini, "SCG08EB")[0].class().name, "C5");
+        assert_eq!(load(ini, "SCG08EA")[0].class().name, "C7");
+
+        let ini =
+            b"[Basic]\r\nPlayer=BadGuy\r\n[INFANTRY]\r\n0=Neutral,CHAN,256,2000,0,Guard,0\r\n";
+        assert!(load(ini, "SCB10EA").is_empty());
+        assert_eq!(load(ini, "SCB10EB").len(), 1);
+    }
+}

@@ -9,9 +9,18 @@
 //! - no dependency on Bevy or any rendering, audio or input code.
 #![deny(clippy::float_arithmetic)]
 
+pub mod building;
 pub mod coord;
+pub mod dir;
+pub mod fixed;
+pub mod house;
+pub mod infantry;
+pub mod layer;
 pub mod map;
 pub mod overlay;
 pub mod random;
+pub mod scenario;
 pub mod smudge;
+pub mod sprites;
 pub mod terrain;
+pub mod unit;

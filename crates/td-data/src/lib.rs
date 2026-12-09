@@ -1,10 +1,13 @@
-//! Static data tables ported from the original C++: terrain templates, overlays, smudges
-//! and terrain objects now; units, infantry, buildings and weapons (`UDATA.CPP`,
-//! `IDATA.CPP`, `BDATA.CPP`, ...) in Phase 2.
+//! Static data tables ported from the original C++: terrain templates, overlays, smudges,
+//! terrain objects, buildings, vehicles and infantry; weapons and the rest in Phase 2.
 //!
 //! Large tables are generated from the C++ by scripts in `tools/`, so each row can be
 //! traced back to its source and regenerated.
 
+#[rustfmt::skip] // generated; see tools/gen_buildings.py
+mod buildings;
+#[rustfmt::skip] // generated; see tools/gen_infantry.py
+mod infantry;
 #[rustfmt::skip] // generated; see tools/gen_overlays.py
 mod overlays;
 #[rustfmt::skip] // generated; see tools/gen_smudges.py
@@ -13,11 +16,16 @@ mod smudges;
 mod templates;
 #[rustfmt::skip] // generated; see tools/gen_terrains.py
 mod terrains;
+#[rustfmt::skip] // generated; see tools/gen_units.py
+mod units;
 
+pub use buildings::BUILDINGS;
+pub use infantry::INFANTRY;
 pub use overlays::OVERLAYS;
 pub use smudges::SMUDGES;
 pub use templates::TEMPLATES;
 pub use terrains::TERRAINS;
+pub use units::UNITS;
 
 /// What a patch of ground is, for movement and building purposes.
 ///
@@ -360,6 +368,278 @@ impl TerrainType {
     }
 }
 
+/// One building animation sequence: frames `start..start + count` of the building's shape,
+/// advancing every `rate` ticks.
+///
+/// port: TYPE.H BuildingTypeClass::AnimControlType
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BuildingAnim {
+    /// Starting frame (C++ `Start`).
+    pub start: i16,
+    /// Number of frames (C++ `Count`).
+    pub count: i16,
+    /// Ticks between frames (C++ `Rate`).
+    pub rate: i16,
+}
+
+// port: DEFINES.H BStateType: indexes into BuildingType::anims.
+/// The construction (build-up) animation.
+pub const BSTATE_CONSTRUCTION: usize = 0;
+/// The idle animation.
+pub const BSTATE_IDLE: usize = 1;
+/// The animation when the building is "doing its thing".
+pub const BSTATE_ACTIVE: usize = 2;
+/// A special alternate active state.
+pub const BSTATE_FULL: usize = 3;
+/// Auxiliary animation.
+pub const BSTATE_AUX1: usize = 4;
+/// Auxiliary animation.
+pub const BSTATE_AUX2: usize = 5;
+pub const BSTATE_COUNT: usize = 6;
+
+/// A building type: base structures, defenses, civilian buildings and walls.
+///
+/// Fields are a subset of the constructor's arguments (built with `ADVANCED` undefined).
+///
+/// port: BDATA.CPP BuildingTypeClass (the static data; the graphics are loaded separately)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BuildingType {
+    /// The StructType number (C++ `type`, member `Type`).
+    pub id: i8,
+    /// The INI name, which is also the art file's name (C++ `ininame`).
+    pub name: &'static str,
+    /// The text ID of the displayed name, e.g. `TXT_WEAPON_FACTORY` (C++ `name`). The C++
+    /// `Full_Name()` shows most civilian buildings as `TXT_CIVILIAN_BUILDING` at runtime.
+    pub full_name: &'static str,
+    /// The BSizeType number (C++ `size`): `BSIZE_11` = 0, `BSIZE_21`, `BSIZE_12`,
+    /// `BSIZE_22`, `BSIZE_23`, `BSIZE_32`, `BSIZE_33`, `BSIZE_42`, `BSIZE_55` = 8.
+    pub size: u8,
+    /// Size in cells, from `size` (port: BDATA.CPP BuildingTypeClass::Width/Height).
+    pub width: u8,
+    pub height: u8,
+    /// Requires a bib dirt patch (C++ `is_bibbed`).
+    pub is_bibbed: bool,
+    /// A wall type structure (C++ `is_wall`).
+    pub is_wall: bool,
+    /// Simple (one frame) damage imagery (C++ `is_simpledamage`).
+    pub is_simple_damage: bool,
+    /// Theater-specific art (C++ `is_theater`).
+    pub is_theater: bool,
+    /// Has a rotating turret (C++ `is_turret_equipped`).
+    pub is_turret_equipped: bool,
+    /// Animation rate is regulated for constant speed (C++ `is_regulated`).
+    pub is_regulated: bool,
+    /// A factory type building (C++ `is_factory`).
+    pub is_factory: bool,
+    /// Can be manufactured by the player (C++ `is_buildable`).
+    pub is_buildable: bool,
+    /// The constructor's `STRNTH` argument (C++ `strength`).
+    pub strength: u16,
+    /// The real full strength: the constructor passes `strength*2` to TechnoTypeClass, so
+    /// `MaxStrength` (and a new building's hit points) is twice [`strength`](Self::strength).
+    pub max_strength: u16,
+    /// C++ `armor`.
+    pub armor: ArmorType,
+    /// The cells it occupies, as offsets from its upper-left cell (`x + y*MAP_CELL_W`, with
+    /// `MAP_CELL_W` = 64). C++ `sizelist` (member `OccupyList`); the trailing `REFRESH_EOL`
+    /// is dropped, and a `NULL` list (which `Occupy_List` reports as just `REFRESH_EOL`) is
+    /// empty.
+    pub occupy: &'static [i16],
+    /// The cells it overlaps (drawn over but not occupied), in the same form as `occupy`;
+    /// may be negative (the SAM site reaches into the row above). C++ `overlap`.
+    pub overlap: &'static [i16],
+    /// The animation sequences, indexed by `BSTATE_*`, as the C++ holds them after
+    /// `BuildingTypeClass::One_Time`: the constructor sets every state except
+    /// [`BSTATE_FULL`] to `{start 0, count 1, rate 0}` (FULL stays zeroed), then One_Time's
+    /// `_anims[]` table overrides some. [`BSTATE_CONSTRUCTION`] is the constructor's
+    /// default here: at runtime One_Time replaces it, when `<name>MAKE.SHP` exists, with
+    /// `{0, frames, (5*TICKS_PER_SECOND)/frames}` (rate 1 if the shape has no frames).
+    pub anims: [BuildingAnim; BSTATE_COUNT],
+}
+
+/// No building.
+pub const STRUCT_NONE: i8 = -1;
+
+impl BuildingType {
+    /// Looks up a building by number. `None` for [`STRUCT_NONE`] or an unknown number.
+    pub fn get(id: i8) -> Option<&'static BuildingType> {
+        usize::try_from(id).ok().and_then(|i| BUILDINGS.get(i))
+    }
+
+    /// Case-insensitive lookup by INI name; the first match wins, and `None` stands for
+    /// the C++'s [`STRUCT_NONE`].
+    ///
+    /// port: BDATA.CPP BuildingTypeClass::From_Name
+    pub fn from_name(name: &str) -> Option<&'static BuildingType> {
+        BUILDINGS.iter().find(|b| b.name.eq_ignore_ascii_case(name))
+    }
+}
+
+/// A vehicle type (the C++ calls them units): tanks, harvesters, boats and dinosaurs.
+///
+/// Fields are a subset of the constructor's arguments (built with `ADVANCED` undefined).
+///
+/// port: UDATA.CPP UnitTypeClass (the static data; the graphics are loaded separately)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnitType {
+    /// The UnitType number (C++ `type`, member `Type`).
+    pub id: i8,
+    /// The INI name, which is also the art file's name (C++ `ininame`).
+    pub name: &'static str,
+    /// The text ID of the displayed name, e.g. `TXT_HARVESTER` (C++ `name`).
+    pub full_name: &'static str,
+    /// Full strength (C++ `strength`, ObjectTypeClass `MaxStrength`).
+    pub strength: u16,
+    /// C++ `armor`.
+    pub armor: ArmorType,
+    /// Number of shots it has; -1 means unlimited (C++ `ammo`, member `MaxAmmo`).
+    pub ammo: i16,
+    /// Only has eight facings (C++ `is_eight`, member `IsPieceOfEight`).
+    pub is_piece_of_eight: bool,
+    /// Has a combat turret (C++ `is_turret_equipped`).
+    pub is_turret_equipped: bool,
+    /// Has a rotating radar dish (C++ `is_radar_equipped`).
+    pub is_radar_equipped: bool,
+    /// Art is "chunky" cardinal facings only (C++ `is_chunky`, member `IsChunkyShape`).
+    pub is_chunky: bool,
+    /// Can cloak (C++ `is_cloakable`).
+    pub is_cloakable: bool,
+    /// Has a constant animation (C++ `is_animating`).
+    pub is_animating: bool,
+    /// Harvests Tiberium (C++ `is_harvest`, member `IsToHarvest`).
+    pub is_harvester: bool,
+    /// Can squash infantry (C++ `is_crusher`).
+    pub is_crusher: bool,
+    /// Lays tracks while moving (C++ `is_tracked`).
+    pub is_tracked: bool,
+    /// Turret center offset along the body centerline (C++ `toffset`, member `TurretOffset`).
+    pub turret_offset: i16,
+}
+
+/// No vehicle.
+pub const UNIT_NONE: i8 = -1;
+
+impl UnitType {
+    /// Looks up a vehicle by number. `None` for [`UNIT_NONE`] or an unknown number.
+    pub fn get(id: i8) -> Option<&'static UnitType> {
+        usize::try_from(id).ok().and_then(|i| UNITS.get(i))
+    }
+
+    /// Case-insensitive lookup by INI name; the first match wins, and `None` stands for
+    /// the C++'s [`UNIT_NONE`].
+    ///
+    /// port: UDATA.CPP UnitTypeClass::From_Name
+    pub fn from_name(name: &str) -> Option<&'static UnitType> {
+        UNITS.iter().find(|u| u.name.eq_ignore_ascii_case(name))
+    }
+}
+
+/// One infantry animation sequence: `count` frames from `frame`, with `jump` frames
+/// between facings.
+///
+/// port: DEFINES.H DoInfoStruct
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DoInfo {
+    /// Starting frame (C++ `Frame`).
+    pub frame: i16,
+    /// Number of frames (C++ `Count`).
+    pub count: u8,
+    /// Frames to jump between facings (C++ `Jump`).
+    pub jump: u8,
+}
+
+// port: DEFINES.H DoType: indexes into InfantryType::do_controls. (DO_NOTHING = -1, not
+// performing any sequence, has no entry.)
+pub const DO_STAND_READY: usize = 0;
+pub const DO_STAND_GUARD: usize = 1;
+pub const DO_PRONE: usize = 2;
+pub const DO_WALK: usize = 3;
+pub const DO_FIRE_WEAPON: usize = 4;
+pub const DO_LIE_DOWN: usize = 5;
+pub const DO_CRAWL: usize = 6;
+pub const DO_GET_UP: usize = 7;
+pub const DO_FIRE_PRONE: usize = 8;
+pub const DO_IDLE1: usize = 9;
+pub const DO_IDLE2: usize = 10;
+pub const DO_ON_GUARD: usize = 11;
+pub const DO_FIGHT_READY: usize = 12;
+pub const DO_PUNCH: usize = 13;
+pub const DO_KICK: usize = 14;
+pub const DO_PUNCH_HIT1: usize = 15;
+pub const DO_PUNCH_HIT2: usize = 16;
+pub const DO_PUNCH_DEATH: usize = 17;
+pub const DO_KICK_HIT1: usize = 18;
+pub const DO_KICK_HIT2: usize = 19;
+pub const DO_KICK_DEATH: usize = 20;
+pub const DO_READY_WEAPON: usize = 21;
+pub const DO_GUN_DEATH: usize = 22;
+pub const DO_EXPLOSION_DEATH: usize = 23;
+pub const DO_EXPLOSION2_DEATH: usize = 24;
+pub const DO_GRENADE_DEATH: usize = 25;
+pub const DO_FIRE_DEATH: usize = 26;
+pub const DO_GESTURE1: usize = 27;
+pub const DO_SALUTE1: usize = 28;
+pub const DO_GESTURE2: usize = 29;
+pub const DO_SALUTE2: usize = 30;
+// Civilian actions.
+pub const DO_PULL_GUN: usize = 31;
+pub const DO_PLEAD: usize = 32;
+pub const DO_PLEAD_DEATH: usize = 33;
+pub const DO_COUNT: usize = 34;
+
+/// An infantry type: soldiers, civilians and the special characters.
+///
+/// Fields are a subset of the constructor's arguments. (The constructor also passes fixed
+/// values to TechnoTypeClass, among them ARMOR_NONE and buildable.)
+///
+/// port: IDATA.CPP InfantryTypeClass (the static data; the graphics are loaded separately)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InfantryType {
+    /// The InfantryType number (C++ `type`, member `Type`).
+    pub id: i8,
+    /// The INI name, which is also the art file's name (C++ `ininame`).
+    pub name: &'static str,
+    /// The text ID of the displayed name, e.g. `TXT_E1` (C++ `name`).
+    pub full_name: &'static str,
+    /// Full strength (C++ `strength`, ObjectTypeClass `MaxStrength`).
+    pub strength: u16,
+    /// Number of shots it has; -1 means unlimited (C++ `ammo`, member `MaxAmmo`).
+    pub ammo: i16,
+    /// C++ `sightrange`.
+    pub sight_range: u8,
+    /// A female type (C++ `is_female`).
+    pub is_female: bool,
+    /// Has crawling animation frames (C++ `is_crawling`).
+    pub is_crawling: bool,
+    /// A civilian (C++ `is_civilian`).
+    pub is_civilian: bool,
+    /// Theater-specific art (C++ `is_theater`).
+    pub is_theater: bool,
+    /// The animation sequences, [`DO_COUNT`] of them indexed by `DO_*` (C++ `DoControls`).
+    /// The constructor copies them all from its `do_table` argument (the `*Dos` arrays);
+    /// the per-sequence overrides after that loop are compiled out (`#ifdef cuts`).
+    pub do_controls: &'static [DoInfo],
+}
+
+/// No infantry.
+pub const INFANTRY_NONE: i8 = -1;
+
+impl InfantryType {
+    /// Looks up an infantry type by number. `None` for [`INFANTRY_NONE`] or an unknown
+    /// number.
+    pub fn get(id: i8) -> Option<&'static InfantryType> {
+        usize::try_from(id).ok().and_then(|i| INFANTRY.get(i))
+    }
+
+    /// Case-insensitive lookup by INI name; the first match wins, and `None` stands for
+    /// the C++'s [`INFANTRY_NONE`].
+    ///
+    /// port: IDATA.CPP InfantryTypeClass::From_Name
+    pub fn from_name(name: &str) -> Option<&'static InfantryType> {
+        INFANTRY.iter().find(|i| i.name.eq_ignore_ascii_case(name))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -462,5 +742,157 @@ mod tests {
         assert_eq!((rock7.strength, rock7.armor), (1000, ArmorType::Steel));
         assert!(rock7.theaters.contains(Theater::Desert));
         assert!(!rock7.theaters.contains(Theater::Temperate));
+    }
+
+    #[test]
+    fn building_table_is_indexed_by_struct_number() {
+        assert_eq!(BUILDINGS.len(), 65); // STRUCT_COUNT, without the OBSOLETE STRUCT_ROAD
+        // port: BDATA.CPP BuildingTypeClass::Width/Height, indexed by BSizeType
+        let dims = [
+            (1, 1),
+            (2, 1),
+            (1, 2),
+            (2, 2),
+            (2, 3),
+            (3, 2),
+            (3, 3),
+            (4, 2),
+            (5, 5),
+        ];
+        for (i, b) in BUILDINGS.iter().enumerate() {
+            assert_eq!(usize::try_from(b.id).unwrap(), i, "{}", b.name);
+            assert_eq!((b.width, b.height), dims[usize::from(b.size)], "{}", b.name);
+            assert_eq!(b.max_strength, b.strength * 2, "{}", b.name);
+            assert!(!b.occupy.is_empty(), "{}", b.name);
+            for &o in b.occupy {
+                let (x, y) = (o.rem_euclid(64), o.div_euclid(64));
+                assert!(
+                    (0..i16::from(b.width)).contains(&x) && (0..i16::from(b.height)).contains(&y),
+                    "{} occupies {o}",
+                    b.name
+                );
+            }
+            // The constructor leaves BSTATE_FULL zeroed; only the refinery sets it.
+            assert_eq!(
+                b.anims[BSTATE_FULL].count != 0,
+                b.name == "PROC",
+                "{}",
+                b.name
+            );
+            let default = BuildingAnim {
+                start: 0,
+                count: 1,
+                rate: 0,
+            };
+            assert_eq!(b.anims[BSTATE_CONSTRUCTION], default, "{}", b.name);
+        }
+        assert!(BuildingType::get(STRUCT_NONE).is_none());
+
+        let weap = BuildingType::from_name("weap").unwrap();
+        assert_eq!(weap.id, 0);
+        assert_eq!((weap.size, weap.width, weap.height), (6, 3, 3)); // BSIZE_33
+        assert!(weap.is_bibbed && weap.is_factory && weap.is_buildable && !weap.is_wall);
+        // 500 if ADVANCED were defined.
+        assert_eq!((weap.strength, weap.max_strength), (200, 400));
+        assert_eq!(weap.armor, ArmorType::Aluminum);
+        assert_eq!(weap.occupy, &[64, 65, 66, 128, 129, 130]); // ListWeap
+        assert_eq!(weap.overlap, &[0, 1, 2]); // OListWeap
+
+        let gun = BuildingType::from_name("GUN").unwrap();
+        assert_eq!((gun.id, gun.width, gun.height), (5, 1, 1));
+        assert!(gun.is_turret_equipped && !gun.is_bibbed);
+        assert_eq!((gun.strength, gun.armor), (200, ArmorType::Steel));
+        assert!(gun.overlap.is_empty()); // NULL
+        let sam = BuildingType::from_name("SAM").unwrap();
+        assert!(sam.is_turret_equipped);
+        assert_eq!(sam.overlap, &[-64, -63]); // OListSAM reaches into the row above
+
+        let proc = BuildingType::get(7).unwrap();
+        assert_eq!(proc.name, "PROC");
+        let a = |start, count, rate| BuildingAnim { start, count, rate };
+        assert_eq!(
+            proc.anims,
+            [
+                a(0, 1, 0),
+                a(0, 6, 4),
+                a(12, 7, 4),
+                a(6, 6, 4),
+                a(19, 5, 4),
+                a(24, 6, 4)
+            ]
+        );
+        let obli = BuildingType::from_name("OBLI").unwrap();
+        assert_eq!(obli.anims[BSTATE_ACTIVE], a(0, 4, 15)); // OBELISK_ANIMATION_RATE
+        assert_eq!(
+            BuildingType::from_name("HPAD").unwrap().anims[BSTATE_IDLE],
+            a(0, 0, 0)
+        );
+        // STRUCT_PUMP is ClassV19.
+        let pump = BuildingType::get(41).unwrap();
+        assert_eq!((pump.name, pump.full_name), ("V19", "TXT_PUMP"));
+        assert_eq!(pump.anims[BSTATE_IDLE], a(0, 14, 4));
+        let brik = BuildingType::from_name("brik").unwrap();
+        assert!(brik.is_wall && brik.id == 62);
+        assert!(BuildingType::from_name("ROAD").is_none());
+    }
+
+    #[test]
+    fn unit_table_is_indexed_by_unit_number() {
+        assert_eq!(UNITS.len(), 22); // UNIT_COUNT, without the example mod's nuke tank
+        for (i, u) in UNITS.iter().enumerate() {
+            assert_eq!(usize::try_from(u.id).unwrap(), i, "{}", u.name);
+        }
+        assert!(UnitType::get(UNIT_NONE).is_none());
+        let htnk = UnitType::get(0).unwrap();
+        assert_eq!(
+            (htnk.name, htnk.strength, htnk.armor),
+            ("HTNK", 600, ArmorType::Steel)
+        );
+        assert!(htnk.is_turret_equipped && htnk.is_crusher && htnk.is_tracked);
+        assert_eq!(htnk.ammo, -1);
+        // UNIT_MLRS and UNIT_MSAM swap INI names.
+        assert_eq!(UnitType::from_name("msam").unwrap().id, 7);
+        let mlrs = UnitType::from_name("MLRS").unwrap();
+        assert_eq!((mlrs.id, mlrs.ammo), (12, 2));
+        let tric = UnitType::from_name("TRIC").unwrap();
+        assert!(tric.is_piece_of_eight && !tric.is_turret_equipped);
+        assert_eq!((tric.id, tric.strength), (18, 700));
+        assert!(UnitType::from_name("HARV").unwrap().is_harvester);
+        assert!(UnitType::from_name("STNK").unwrap().is_cloakable);
+        assert!(UnitType::from_name("MHQ").unwrap().is_radar_equipped);
+        assert!(UnitType::from_name("VICE").unwrap().is_animating);
+        let boat = UnitType::from_name("BOAT").unwrap();
+        assert!(boat.is_chunky && boat.turret_offset == 14);
+        assert_eq!(UnitType::from_name("BIKE").unwrap().strength, 160); // 90 if ADVANCED
+        assert!(UnitType::from_name("NTNK").is_none());
+    }
+
+    #[test]
+    fn infantry_table_is_indexed_by_infantry_number() {
+        assert_eq!(INFANTRY.len(), 20); // INFANTRY_COUNT
+        for (i, inf) in INFANTRY.iter().enumerate() {
+            assert_eq!(usize::try_from(inf.id).unwrap(), i, "{}", inf.name);
+            assert_eq!(inf.do_controls.len(), DO_COUNT, "{}", inf.name);
+        }
+        assert!(InfantryType::get(INFANTRY_NONE).is_none());
+        let e1 = InfantryType::from_name("e1").unwrap();
+        assert_eq!(
+            (e1.id, e1.strength, e1.ammo, e1.sight_range),
+            (0, 50, -1, 1)
+        );
+        assert!(e1.is_crawling && !e1.is_civilian && !e1.is_female);
+        let d = |frame, count, jump| DoInfo { frame, count, jump };
+        assert_eq!(e1.do_controls[DO_STAND_READY], d(0, 1, 1));
+        assert_eq!(e1.do_controls[DO_FIRE_WEAPON], d(64, 8, 8));
+        assert_eq!(e1.do_controls[DO_PLEAD_DEATH], d(0, 1, 1));
+        // INFANTRY_E7 (the engineer) is named E6.
+        let e6 = InfantryType::get(5).unwrap();
+        assert_eq!((e6.name, e6.full_name), ("E6", "TXT_E7"));
+        assert_eq!(InfantryType::get(6).unwrap().name, "RMBO");
+        let c3 = InfantryType::from_name("C3").unwrap();
+        assert!(c3.is_female && c3.is_civilian);
+        let chan = InfantryType::get(19).unwrap();
+        assert_eq!((chan.name, chan.ammo), ("CHAN", 10));
+        assert!(InfantryType::from_name("E7").is_none());
     }
 }

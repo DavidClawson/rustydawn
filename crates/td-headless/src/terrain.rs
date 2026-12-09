@@ -78,10 +78,12 @@ pub fn check(data: &mut GameData) -> Result<()> {
             }
         };
         println!(
-            "{}: {loaded} template icon sets; listed but absent: {}; absent shapes: {}",
+            "{}: {loaded} template icon sets; listed but absent: {}; absent shapes: {}; \
+             absent object shapes: {}",
             theater.name(),
             list(&art.missing),
-            list(&art.missing_shapes)
+            list(&art.missing_shapes),
+            list(&art.missing_objects)
         );
     }
     let mut scenarios: Vec<String> = data
@@ -92,12 +94,22 @@ pub fn check(data: &mut GameData) -> Result<()> {
     scenarios.sort();
     scenarios.dedup();
     let mut ok = 0;
+    let (mut units, mut infantry, mut buildings) = (0, 0, 0);
     for s in &scenarios {
         match load_map(data, s, 0) {
-            Ok(_) => ok += 1,
+            Ok((map, _)) => {
+                ok += 1;
+                units += map.units.len();
+                infantry += map.infantry.len();
+                buildings += map.buildings.len();
+            }
             Err(e) => println!("FAIL {s}: {e:#}"),
         }
     }
-    println!("{ok} of {} scenario maps loaded", scenarios.len());
+    println!(
+        "{ok} of {} scenario maps loaded, placing {units} units, {infantry} infantry \
+         and {buildings} buildings",
+        scenarios.len()
+    );
     Ok(())
 }

@@ -1,18 +1,25 @@
-//! A scenario's map: the INI's [MAP] section, the .BIN cell data, the ground objects
-//! ([TERRAIN], [OVERLAY], [SMUDGE]) and the theater's art, plus a reference renderer
-//! that draws them the way the original does.
+//! A scenario's map: the INI's [MAP] section, the .BIN cell data, the objects on
+//! the ground ([TERRAIN], [UNITS], [INFANTRY], [STRUCTURES], [OVERLAY], [SMUDGE])
+//! and the art, plus a reference renderer that draws them the way the original
+//! does.
 
 use anyhow::{Context, Result, bail};
-use td_data::{OVERLAYS, SMUDGES, TEMPLATES, TERRAINS, Theater};
+use td_data::{BUILDINGS, INFANTRY, OVERLAYS, SMUDGES, TEMPLATES, TERRAINS, Theater, UNITS};
 use td_formats::{IconSet, Palette, Profile, Shp, TranslucentTable, unit_shadow};
-use td_sim::coord::{coord_x, coord_y, lepton_to_pixel};
+use td_sim::building::Building;
+use td_sim::house::Remap;
+use td_sim::infantry::Infantry;
+use td_sim::layer::{Layer, ObjectRef};
 use td_sim::map::{
     Cell, MAP_CELL_H, MAP_CELL_TOTAL, MAP_CELL_W, MapBounds, TemplateArt, overpass, read_binary,
     theater_from_ini,
 };
 use td_sim::random::CrtRand;
+use td_sim::scenario::ScenarioInfo;
+use td_sim::sprites::{Art, Sprite, building_sprites, coord_pixel, infantry_sprite, unit_sprites};
 use td_sim::terrain::TerrainObject;
-use td_sim::{overlay, smudge, terrain};
+use td_sim::unit::Unit;
+use td_sim::{building, infantry, overlay, smudge, terrain, unit};
 
 use crate::game_data::GameData;
 
@@ -20,8 +27,8 @@ use crate::game_data::GameData;
 pub const CELL_PIXELS: usize = 24;
 
 /// One theater's art: every template's icon set (indexed by template number), the
-/// overlay, smudge and terrain shapes (indexed by type), the palette and the shadow
-/// table built from it.
+/// overlay, smudge, terrain, building, unit and infantry shapes (indexed by type),
+/// the palette and the shadow table built from it.
 pub struct TheaterArt {
     sets: Vec<Option<IconSet>>,
     /// Templates listed for this theater whose file isn't in the archives.
@@ -31,6 +38,13 @@ pub struct TheaterArt {
     terrains: Vec<Option<Shp>>,
     /// Overlay, smudge and terrain shapes whose file isn't in the archives.
     pub missing_shapes: Vec<String>,
+    buildings: Vec<Option<Shp>>,
+    units: Vec<Option<Shp>>,
+    infantry: Vec<Option<Shp>>,
+    wake: Option<Shp>,
+    war_factory_door: Option<Shp>,
+    /// Building, unit and infantry shapes whose file isn't in the archives.
+    pub missing_objects: Vec<String>,
     pub palette: Palette,
     pub shadow: TranslucentTable,
 }
@@ -41,6 +55,8 @@ impl TheaterArt {
     ///
     /// port: CDATA.CPP TemplateTypeClass::Init, ODATA.CPP OverlayTypeClass::Init,
     /// SDATA.CPP SmudgeTypeClass::Init, TDATA.CPP TerrainTypeClass::Init,
+    /// BDATA.CPP BuildingTypeClass::One_Time and Init, UDATA.CPP
+    /// UnitTypeClass::One_Time, IDATA.CPP InfantryTypeClass::One_Time,
     /// DISPLAY.CPP DisplayClass::Init_Theater (palette and UnitShadow)
     pub fn load(data: &mut GameData, theater: Theater) -> Result<Self> {
         let mut sets = Vec::with_capacity(TEMPLATES.len());
@@ -101,6 +117,34 @@ impl TheaterArt {
                 })
                 .collect(),
         )?;
+        let mut missing_objects = Vec::new();
+        let mut objects = |names: Vec<String>| -> Result<Vec<Option<Shp>>> {
+            let mut out = Vec::with_capacity(names.len());
+            for name in names {
+                out.push(match data.try_read(&name)? {
+                    Some(bytes) => Some(Shp::from_bytes(bytes).with_context(|| name.clone())?),
+                    None => {
+                        missing_objects.push(name);
+                        None
+                    }
+                });
+            }
+            Ok(out)
+        };
+        let buildings = objects(
+            BUILDINGS
+                .iter()
+                .map(|b| {
+                    let ext = if b.is_theater { suffix } else { "SHP" };
+                    format!("{}.{ext}", b.name)
+                })
+                .collect(),
+        )?;
+        let units = objects(UNITS.iter().map(|u| format!("{}.SHP", u.name)).collect())?;
+        let infantry = objects(INFANTRY.iter().map(|i| format!("{}.SHP", i.name)).collect())?;
+        let mut extras = objects(vec!["WAKE.SHP".into(), "WEAP2.SHP".into()])?.into_iter();
+        let (wake, war_factory_door) = (extras.next().flatten(), extras.next().flatten());
+
         let pal_name = format!("{}.PAL", theater.root());
         let palette = Palette::from_bytes(&data.read(&pal_name)?).context(pal_name)?;
         let shadow = unit_shadow(&palette);
@@ -111,6 +155,12 @@ impl TheaterArt {
             smudges,
             terrains,
             missing_shapes,
+            buildings,
+            units,
+            infantry,
+            wake,
+            war_factory_door,
+            missing_objects,
             palette,
             shadow,
         })
@@ -140,6 +190,17 @@ impl TheaterArt {
     pub fn terrain(&self, id: i8) -> Option<&Shp> {
         Self::shape(&self.terrains, id)
     }
+
+    /// The shape file an object sprite draws from.
+    pub fn object(&self, art: Art) -> Option<&Shp> {
+        match art {
+            Art::Building(id) => Self::shape(&self.buildings, id),
+            Art::Unit(id) => Self::shape(&self.units, id),
+            Art::Infantry(id) => Self::shape(&self.infantry, id),
+            Art::Wake => self.wake.as_ref(),
+            Art::WarFactoryDoor => self.war_factory_door.as_ref(),
+        }
+    }
 }
 
 impl TemplateArt for TheaterArt {
@@ -153,17 +214,35 @@ pub struct LoadedMap {
     pub bounds: MapBounds,
     pub theater: Theater,
     pub crc: u32,
-    /// Trees and rocks, in the ground layer's draw order.
+    pub scenario: ScenarioInfo,
+    /// Trees and rocks, in the order placed. [`LoadedMap::layer`] has the draw order.
     pub terrains: Vec<TerrainObject>,
+    pub units: Vec<Unit>,
+    pub infantry: Vec<Infantry>,
+    pub buildings: Vec<Building>,
+    /// Every object on the ground, in draw order.
+    pub layer: Layer,
 }
 
-/// Loads a scenario's map and ground objects, in the original's order: cells,
-/// terrain objects, overlay, smudges, then the final Tiberium pass.
+impl LoadedMap {
+    /// The trees and rocks in draw order.
+    pub fn terrains_in_layer_order(&self) -> impl Iterator<Item = &TerrainObject> {
+        self.layer.iter().filter_map(|e| match e.object {
+            ObjectRef::Terrain(i) => Some(&self.terrains[i]),
+            _ => None,
+        })
+    }
+}
+
+/// Loads a scenario's map and objects, in the original's order: cells, terrain
+/// objects, units, infantry, buildings (with their bibs), overlay, smudges, then
+/// the final Tiberium pass. No scenario places aircraft, so they aren't ported
+/// yet.
 ///
 /// `seed` stands in for the clock the original seeds its C runtime `rand()` with,
 /// which picks each Tiberium cell's art (see [`td_sim::random`]).
 ///
-/// port: INI.CPP Read_Scenario_Ini (the map and ground-object steps)
+/// port: INI.CPP Read_Scenario_Ini (the map and object steps)
 pub fn load_map(data: &mut GameData, scenario: &str, seed: u32) -> Result<(LoadedMap, TheaterArt)> {
     let ini = Profile::new(&data.read(&format!("{scenario}.INI"))?);
     let bounds = MapBounds::from_ini(&ini);
@@ -175,8 +254,16 @@ pub fn load_map(data: &mut GameData, scenario: &str, seed: u32) -> Result<(Loade
     if !read_binary(&bin, &mut cells, &mut crc, &art)? {
         bail!("{scenario}.BIN is short ({} bytes)", bin.len());
     }
+    let info = ScenarioInfo::new(scenario, &ini);
+    let mut layer = Layer::new();
     let mut terrains = Vec::new();
-    terrain::read_ini(&ini, theater, &mut cells, &mut terrains);
+    terrain::read_ini(&ini, theater, &mut cells, &mut terrains, &mut layer);
+    let mut units = Vec::new();
+    unit::read_ini(&ini, &bounds, &mut units, &mut layer);
+    let mut soldiers = Vec::new();
+    infantry::read_ini(&ini, &info, &mut soldiers, &mut layer);
+    let mut buildings = Vec::new();
+    building::read_ini(&ini, &bounds, &mut cells, &mut buildings, &mut layer);
     overlay::read_ini(&ini, &mut cells, false).with_context(|| scenario.to_string())?;
     smudge::read_ini(&ini, &bounds, &mut cells);
     overpass(&mut cells, &bounds, &mut CrtRand::new(seed));
@@ -186,7 +273,12 @@ pub fn load_map(data: &mut GameData, scenario: &str, seed: u32) -> Result<(Loade
             bounds,
             theater,
             crc,
+            scenario: info,
             terrains,
+            units,
+            infantry: soldiers,
+            buildings,
+            layer,
         },
         art,
     ))
@@ -212,10 +304,13 @@ impl Page {
 
     /// Draws one frame of a shape with its top-left corner at (x, y), clipped to the
     /// page. Colour 0 is transparent. With `ghost`, shadow colours darken what's
-    /// underneath instead of being drawn.
+    /// underneath instead of being drawn. With `remap`, the result (shadow or not)
+    /// then goes through the house colour table, as the original applies its
+    /// fading table after the ghost lookup.
     ///
-    /// port: KEYFBUFF.ASM Buffer_Frame_To_Page (Single_Line_Trans and
-    /// Single_Line_Ghost_Trans)
+    /// port: KEYFBUFF.ASM Buffer_Frame_To_Page (Single_Line_Trans,
+    /// Single_Line_Ghost_Trans, Single_Line_Single_Fade_Trans and
+    /// Single_Line_Ghost_Fading_Trans, with a fade count of 1)
     fn draw_shape(
         &mut self,
         shape: &Shp,
@@ -223,6 +318,7 @@ impl Page {
         x: i32,
         y: i32,
         ghost: Option<&TranslucentTable>,
+        remap: Option<&Remap>,
     ) {
         if frame >= shape.frame_count() {
             return;
@@ -242,21 +338,35 @@ impl Page {
                     continue;
                 }
                 let dst = &mut self.pixels[py as usize * self.width + px as usize];
-                *dst = match ghost {
+                let v = match ghost {
                     Some(table) => table.blend(p, *dst),
                     None => p,
                 };
+                *dst = remap.map_or(v, |r| r.get(v));
             }
+        }
+    }
+
+    /// Draws an object sprite: its shape centred on its point (SHAPE_CENTER), by
+    /// half the shape's full width and height.
+    fn draw_sprite(&mut self, art: &TheaterArt, sprite: &Sprite) {
+        if let Some(shape) = art.object(sprite.art) {
+            let x = sprite.x - i32::from(shape.width()) / 2;
+            let y = sprite.y - i32::from(shape.height()) / 2;
+            let ghost = sprite.shadow.then_some(&art.shadow);
+            self.draw_shape(shape, sprite.frame, x, y, ghost, sprite.remap);
         }
     }
 }
 
 /// Draws the map as the original does for a full redraw: each cell in turn (its
 /// template, then its smudge, then its overlay centred on it), then the ground
-/// layer's trees and rocks in sort order.
+/// layer's objects in sort order.
 ///
 /// port: CELL.CPP CellClass::Draw_It, SDATA.CPP SmudgeTypeClass::Draw_It,
-/// TERRAIN.CPP TerrainClass::Draw_It, DrawMisc.cpp Buffer_Draw_Stamp
+/// TERRAIN.CPP TerrainClass::Draw_It, DrawMisc.cpp Buffer_Draw_Stamp,
+/// DISPLAY.CPP DisplayClass::Redraw (the layer loop), OBJECT.CPP
+/// ObjectClass::Render
 pub fn render_map(map: &LoadedMap, art: &TheaterArt) -> Page {
     let mut page = Page::new();
     for (i, cell) in map.cells.iter().enumerate() {
@@ -274,21 +384,50 @@ pub fn render_map(map: &LoadedMap, art: &TheaterArt) -> Page {
         }
         let (x0, y0) = (x0 as i32, y0 as i32);
         if let Some(shape) = art.smudge(cell.smudge) {
-            page.draw_shape(shape, u16::from(cell.smudge_data), x0, y0, None);
+            page.draw_shape(shape, u16::from(cell.smudge_data), x0, y0, None, None);
         }
         if let Some(shape) = art.overlay(cell.overlay) {
             // SHAPE_CENTER: centred on the cell's middle, by half the shape's size.
             let half = CELL_PIXELS as i32 / 2;
             let x = x0 + half - i32::from(shape.width()) / 2;
             let y = y0 + half - i32::from(shape.height()) / 2;
-            page.draw_shape(shape, u16::from(cell.overlay_data), x, y, Some(&art.shadow));
+            page.draw_shape(
+                shape,
+                u16::from(cell.overlay_data),
+                x,
+                y,
+                Some(&art.shadow),
+                None,
+            );
         }
     }
-    for object in &map.terrains {
-        if let Some(shape) = art.terrain(object.ttype) {
-            let x = lepton_to_pixel(i32::from(coord_x(object.coord)));
-            let y = lepton_to_pixel(i32::from(coord_y(object.coord)));
-            page.draw_shape(shape, 0, x, y, Some(&art.shadow));
+    for entry in map.layer.iter() {
+        match entry.object {
+            ObjectRef::Terrain(i) => {
+                let object = &map.terrains[i];
+                if let Some(shape) = art.terrain(object.ttype) {
+                    // Terrain draws from its top-left corner, not centred.
+                    let (x, y) = coord_pixel(object.coord);
+                    page.draw_shape(shape, 0, x, y, Some(&art.shadow), None);
+                }
+            }
+            ObjectRef::Building(i) => {
+                let b = &map.buildings[i];
+                let frames = art
+                    .object(Art::Building(b.btype))
+                    .map_or(0, |s| s.frame_count());
+                for sprite in building_sprites(b, frames) {
+                    page.draw_sprite(art, &sprite);
+                }
+            }
+            ObjectRef::Unit(i) => {
+                for sprite in unit_sprites(&map.units[i]) {
+                    page.draw_sprite(art, &sprite);
+                }
+            }
+            ObjectRef::Infantry(i) => {
+                page.draw_sprite(art, &infantry_sprite(&map.infantry[i]));
+            }
         }
     }
     page
