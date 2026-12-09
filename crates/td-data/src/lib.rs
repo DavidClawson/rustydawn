@@ -598,6 +598,17 @@ pub struct UnitType {
     pub rot: u8,
     /// Heavy vehicles can drive over it (C++ `IsCrushable`).
     pub is_crushable: bool,
+    /// The animation it leaves when destroyed, or [`ANIM_NONE`] (C++ `exp`,
+    /// member `Explosion`).
+    pub explosion: i8,
+    /// A crewman may climb out when it is destroyed (C++ `is_crew`).
+    pub is_crew: bool,
+    /// Carries passengers (C++ `is_transporter`).
+    pub is_transporter: bool,
+    /// Plays a firing animation before each shot (C++ `is_fire_anim`).
+    pub is_fire_anim: bool,
+    /// Immune to normal combat damage (C++ `is_immune`).
+    pub is_immune: bool,
 }
 
 /// How an object gets about.

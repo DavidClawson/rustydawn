@@ -261,13 +261,15 @@ impl World {
                 ObjectRef::Infantry(_) => self.foot_mission_move(object),
                 _ => TICKS_PER_SECOND * 30,
             },
-            // Not ported yet: vehicles', buildings' and aircraft's.
+            // Not ported yet: buildings' and aircraft's.
             Some(Mission::Attack) if matches!(object, ObjectRef::Infantry(_)) => {
                 self.foot_mission_attack(object)
             }
+            Some(Mission::Attack) if let ObjectRef::Unit(i) = object => self.unit_mission_attack(i),
             Some(Mission::Hunt) if matches!(object, ObjectRef::Infantry(_)) => {
                 self.foot_mission_hunt(object)
             }
+            Some(Mission::Hunt) if let ObjectRef::Unit(i) = object => self.unit_mission_hunt(i),
             // Not ported yet: MissionClass's own handlers sleep for 30 seconds.
             _ => TICKS_PER_SECOND * 30,
         };
@@ -476,6 +478,51 @@ impl World {
         TICKS_PER_SECOND * 5
     }
 
+    /// The attack mission for a vehicle; the gunboat hunts instead.
+    ///
+    /// port: UNIT.CPP UnitClass::Mission_Attack
+    fn unit_mission_attack(&mut self, id: usize) -> i32 {
+        if self.units[id].class().name == "BOAT" {
+            self.assign_mission(ObjectRef::Unit(id), Mission::Hunt);
+            return TICKS_PER_SECOND;
+        }
+        self.foot_mission_attack(ObjectRef::Unit(id))
+    }
+
+    /// The hunt mission for a vehicle. The gunboat sails at full speed for
+    /// the map edge it faces, firing at whatever comes near.
+    ///
+    /// Not ported yet: the MCV, which looks for somewhere to deploy.
+    ///
+    /// port: UNIT.CPP UnitClass::Mission_Hunt
+    fn unit_mission_hunt(&mut self, id: usize) -> i32 {
+        let object = ObjectRef::Unit(id);
+        let name = self.units[id].class().name;
+        debug_assert!(name != "MCV", "the MCV's hunt isn't ported");
+        if name != "BOAT" {
+            return self.foot_mission_hunt(object);
+        }
+        let unit = &self.units[id];
+        if !self.target_legal(unit.nav_com) {
+            let row = i32::from(unit.cell()) >> 6;
+            let edge = if unit.facing.current == crate::dir::DIR_W {
+                row * 64 + self.bounds.x - 1
+            } else {
+                row * 64 + self.bounds.x + self.bounds.width
+            };
+            self.assign_destination(object, Some(Target::Cell(edge as crate::map::CellNumber)));
+            self.units[id].foot.speed = 255;
+        }
+        if self.units[id].foot.speed == 0 {
+            self.units[id].foot.speed = 255;
+        }
+        let tar_com = self.units[id].tar_com;
+        if !self.target_legal(tar_com) || !self.in_range_target(object, tar_com, 0, true) {
+            self.target_something_nearby(object, crate::combat::THREAT_AREA);
+        }
+        TICKS_PER_SECOND
+    }
+
     /// Picks the mission a vehicle falls back to with nothing to do: guard, or
     /// harvest for a harvester.
     ///
@@ -505,13 +552,13 @@ impl World {
         self.assign_mission(ObjectRef::Unit(id), order);
     }
 
-    /// A vehicle's turn: take up new orders between cells, its mission, then
-    /// driving and the turret.
+    /// A vehicle's turn: take up new orders between cells, its mission,
+    /// reloading, driving, the turret, aiming and firing, then new orders
+    /// again, and the end of its recoil.
     ///
-    /// Not ported yet: a vehicle on guard outside the map leaving it, the SAM
-    /// reloading, the hovercraft's animation, the mammoth tank and visceroid
-    /// healing, transport doors, the dinosaurs' walk, aiming and firing, and
-    /// scattering off a building.
+    /// Not ported yet: teams (whose members on guard outside the map stay),
+    /// the rocket launcher reloading, the hovercraft's animation, transport
+    /// doors, the dinosaurs' walk, and scattering off a building.
     ///
     /// port: UNIT.CPP UnitClass::AI, TARCOM.CPP TarComClass::AI, TURRET.CPP
     /// TurretClass::AI, DRIVE.CPP DriveClass::AI, TECHNO.CPP TechnoClass::AI
@@ -521,11 +568,46 @@ impl World {
             self.commence(object);
         }
         self.mission_ai(object);
+        let unit = &mut self.units[id];
+        if unit.arms.arm != 0 {
+            unit.arms.arm -= 1;
+        }
         self.drive_ai(id);
         self.turret_ai(id);
+        self.tarcom_ai(id);
+        // A vehicle left on guard outside the map goes away.
+        let unit = &self.units[id];
+        if unit.missions.current == Some(Mission::Guard)
+            && unit.missions.queued.is_none()
+            && !self.bounds.contains(i32::from(unit.cell()))
+        {
+            self.stun(object);
+            self.delete_unit(id);
+            return;
+        }
+        // The rocket launcher reloads, one rocket each half minute standing.
+        let class = unit.class();
+        debug_assert!(
+            class.name != "MLRS" || unit.arms.ammo >= i32::from(class.ammo),
+            "the rocket launcher's reload isn't ported"
+        );
+        // The mammoth tank mends itself up to half strength, and the
+        // visceroid fully on Tiberium.
+        let health = crate::fixed::cardinal_to_fixed(
+            u32::from(class.strength),
+            i32::from(unit.strength) as u32,
+        );
+        let on_tiberium = self.cells[usize::from(unit.cell())].land == LandType::Tiberium;
+        if self.frame.is_multiple_of(16)
+            && ((class.name == "HTNK" && health < 0x0080)
+                || (class.name == "VICE" && on_tiberium && health < 0x0100))
+        {
+            self.units[id].strength += 1;
+        }
         if !self.units[id].foot.is_driving {
             self.commence(object);
         }
+        self.units[id].arms.is_in_recoil_state = false;
     }
 }
 

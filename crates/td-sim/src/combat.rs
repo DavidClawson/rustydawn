@@ -21,7 +21,10 @@ use td_data::{
     WeaponType,
 };
 
-use crate::coord::{Coordinate, coord_add, coord_cell, direction, distance};
+use crate::coord::{
+    Coordinate, PIXEL2LEPTON, coord_add, coord_cell, coord_move, direction, distance,
+};
+use crate::dir::{DIR_E, DIR_N, DIR_W};
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::{CellNumber, cell_x, cell_y};
@@ -76,7 +79,8 @@ pub const WARHEAD_HOLLOW_POINT: u8 = 8;
 pub const WARHEAD_SPORE: u8 = 9;
 pub const WARHEAD_HEADBUTT: u8 = 10;
 pub const WARHEAD_FEEDME: u8 = 11;
-/// The laser's BulletType number.
+/// BulletType numbers: the flame and the laser.
+const BULLET_FLAME: u8 = 8;
 const BULLET_LASER: u8 = 12;
 
 /// A soldier's, vehicle's, building's or aircraft's weapon state (C++
@@ -167,6 +171,7 @@ impl World {
     pub(crate) fn arms(&self, object: ObjectRef) -> Option<&Arms> {
         match object {
             ObjectRef::Infantry(i) => Some(&self.infantry[i].arms),
+            ObjectRef::Unit(i) => Some(&self.units[i].arms),
             _ => None,
         }
     }
@@ -174,6 +179,7 @@ impl World {
     pub(crate) fn arms_mut(&mut self, object: ObjectRef) -> Option<&mut Arms> {
         match object {
             ObjectRef::Infantry(i) => Some(&mut self.infantry[i].arms),
+            ObjectRef::Unit(i) => Some(&mut self.units[i].arms),
             _ => None,
         }
     }
@@ -250,16 +256,89 @@ impl World {
         }
     }
 
-    /// Where shots leave from: a soldier's gun, a little above its feet (a
-    /// flamethrower's from its feet).
+    /// Where a vehicle's barrel starts, and how far it reaches out along the
+    /// way the gun faces: the turret sits a little north of the centre on
+    /// some, ahead of it on the gunboat.
     ///
-    /// Not ported yet: vehicles' turrets and barrels, buildings and aircraft
-    /// (their centres are used for now; nothing of theirs fires yet).
+    /// port: TURRET.CPP TurretClass::Fire_Data
+    fn turret_fire_data(&self, id: usize, which: i32) -> (Coordinate, i32) {
+        let unit = &self.units[id];
+        let class = unit.class();
+        let coord = unit.coord;
+        match class.name {
+            "BOAT" => (
+                coord_move(
+                    coord,
+                    unit.facing.current,
+                    u16::from(PIXEL2LEPTON[class.turret_offset as usize]),
+                ),
+                0x0060,
+            ),
+            "ARTY" => (coord_move(coord, DIR_N, 0x0040), 0x0060),
+            "FTNK" => (coord, 0x30),
+            "HTNK" => (
+                coord_move(coord, DIR_N, 0x0040),
+                if which == 0 { 0x00C0 } else { 0x0008 },
+            ),
+            "LTNK" => (coord_move(coord, DIR_N, 0x0020), 0x00C0),
+            "MTNK" => (coord_move(coord, DIR_N, 0x0030), 0x00C0),
+            "APC" | "JEEP" | "BGGY" => (coord_move(coord, DIR_N, 0x0030), 0x0030),
+            _ => (coord, 0),
+        }
+    }
+
+    /// Where a vehicle's shots leave from: the end of its barrel, which on the
+    /// two-barrelled flame tank and mammoth tank alternates sides.
     ///
-    /// port: INFANTRY.CPP InfantryClass::Fire_Coord, OBJECT.CPP
-    /// ObjectClass::Fire_Coord
-    pub(crate) fn fire_coord(&self, object: ObjectRef, _which: i32) -> Coordinate {
+    /// port: TURRET.CPP TurretClass::Fire_Coord
+    fn turret_fire_coord(&self, id: usize, which: i32) -> Coordinate {
+        let unit = &self.units[id];
+        let class = unit.class();
+        let dir = if class.is_turret_equipped {
+            unit.turret_facing.current
+        } else {
+            unit.facing.current
+        };
+        let side = if unit.arms.is_second_shot {
+            dir.wrapping_add(DIR_E)
+        } else {
+            dir.wrapping_add(DIR_W)
+        };
+        let (mut coord, dist) = self.turret_fire_data(id, which);
+        match class.name {
+            "FTNK" => coord = coord_move(coord, side, 0x20),
+            "HTNK" => coord = coord_move(coord, side, if which == 0 { 0x0028 } else { 0x0040 }),
+            _ => {}
+        }
+        if dist != 0 {
+            coord = coord_move(coord, dir, dist as u16);
+        }
+        coord
+    }
+
+    /// Where the object's weapon starts and how far its barrel reaches, for
+    /// range checks.
+    ///
+    /// port: TURRET.CPP TurretClass::Fire_Data, OBJECT.CPP
+    /// ObjectClass::Fire_Data
+    fn fire_data(&self, object: ObjectRef, which: i32) -> (Coordinate, i32) {
         match object {
+            ObjectRef::Unit(i) => self.turret_fire_data(i, which),
+            _ => (self.fire_coord(object, which), 0),
+        }
+    }
+
+    /// Where shots leave from: a soldier's gun, a little above its feet (a
+    /// flamethrower's from its feet), or a vehicle's barrel.
+    ///
+    /// Not ported yet: buildings and aircraft (their centres are used for
+    /// now; nothing of theirs fires yet).
+    ///
+    /// port: INFANTRY.CPP InfantryClass::Fire_Coord, TURRET.CPP
+    /// TurretClass::Fire_Coord, OBJECT.CPP ObjectClass::Fire_Coord
+    pub(crate) fn fire_coord(&self, object: ObjectRef, which: i32) -> Coordinate {
+        match object {
+            ObjectRef::Unit(i) => self.turret_fire_coord(i, which),
             ObjectRef::Infantry(i) => {
                 let soldier = &self.infantry[i];
                 if soldier.class().name == "E4" {
@@ -377,9 +456,8 @@ impl World {
             return false;
         }
         let range = self.weapon_range(object, which) + self.building_reach(target);
-        // ObjectClass::Fire_Data: the fire coordinate, no extra distance.
-        let center = self.fire_coord(object, which);
-        if distance(center, self.center_coord_of(target)).max(0) <= range {
+        let (center, reach) = self.fire_data(object, which);
+        if (distance(center, self.center_coord_of(target)) - reach).max(0) <= range {
             return true;
         }
         if reciprocal
@@ -412,8 +490,8 @@ impl World {
         if let Target::Object(o) = target {
             range += self.building_reach(o);
         }
-        let center = self.fire_coord(object, which);
-        if distance(center, self.target_coord(target)).max(0) <= range {
+        let (center, reach) = self.fire_data(object, which);
+        if (distance(center, self.target_coord(target)) - reach).max(0) <= range {
             return true;
         }
         if reciprocal
@@ -822,10 +900,11 @@ impl World {
 
     /// The best target for the object.
     ///
-    /// Not ported yet: vehicles, buildings and aircraft, which find nothing.
+    /// Not ported yet: buildings and aircraft, which find nothing.
     pub(crate) fn greatest_threat(&mut self, object: ObjectRef, threat: u16) -> Option<Target> {
         match object {
             ObjectRef::Infantry(i) => self.infantry_greatest_threat(i, threat),
+            ObjectRef::Unit(_) => self.foot_greatest_threat(object, threat),
             _ => None,
         }
     }
@@ -890,11 +969,68 @@ impl World {
         FireError::Ok
     }
 
+    /// Why a vehicle can't fire now. One without a turret, or whose turret is
+    /// locked forward, can't fire while it has somewhere to go; one turning
+    /// can't, unless firing a homing missile; and the gun must point within
+    /// about 11 degrees of the target (four times that for a homing missile,
+    /// and a flame anywhere in the same eighth of the compass).
+    ///
+    /// Not ported yet: the dinosaurs' bite, which plays before it lands.
+    ///
+    /// port: UNIT.CPP UnitClass::Can_Fire, TURRET.CPP TurretClass::Can_Fire
+    fn unit_can_fire(&self, id: usize, target: Option<Target>, which: i32) -> FireError {
+        let object = ObjectRef::Unit(id);
+        let fire = self.techno_can_fire(object, target, which);
+        if fire != FireError::Ok {
+            return fire;
+        }
+        let unit = &self.units[id];
+        let class = unit.class();
+        let weapon = self.weapon(object, which).expect("it has the weapon");
+        let homing = weapon.bullet().is_homing;
+        if (!class.is_turret_equipped || class.is_lock_turret) && self.target_legal(unit.nav_com) {
+            return FireError::Moving;
+        }
+        if !unit.is_firing && unit.drive.is_rotating && !homing {
+            return FireError::Rotating;
+        }
+        let dir = self.direction_to(object, target.expect("legal targets exist"));
+        let mut diff = if class.is_turret_equipped {
+            unit.turret_facing.difference_to(dir)
+        } else {
+            unit.facing.difference_to(dir)
+        }
+        .abs();
+        if weapon.fires == BULLET_FLAME
+            && crate::dir::dir_facing(dir) == crate::dir::dir_facing(unit.facing.current)
+        {
+            diff = 0;
+        }
+        if homing {
+            diff >>= 2;
+        }
+        if diff >= 8 {
+            return FireError::Facing;
+        }
+        debug_assert!(
+            !class.is_fire_anim,
+            "the dinosaurs' firing animation isn't ported"
+        );
+        FireError::Ok
+    }
+
+    /// Which way the target lies from the object's centre.
+    ///
+    /// port: ABSTRACT.H AbstractClass::Direction (TARGET)
+    pub(crate) fn direction_to(&self, object: ObjectRef, target: Target) -> crate::dir::Dir {
+        direction(self.center_coord_of(object), self.target_coord(target))
+    }
+
     /// Why the object can't fire now. A soldier can't fire again until its
     /// firing animation is over, nor while it is in an animation that can't be
     /// cut short, nor while walking (defender advantage is on in a campaign).
     ///
-    /// Not ported yet: vehicles, buildings and aircraft.
+    /// Not ported yet: buildings and aircraft.
     ///
     /// port: INFANTRY.CPP InfantryClass::Can_Fire
     pub(crate) fn can_fire(
@@ -903,8 +1039,10 @@ impl World {
         target: Option<Target>,
         which: i32,
     ) -> FireError {
-        let ObjectRef::Infantry(id) = object else {
-            return self.techno_can_fire(object, target, which);
+        let id = match object {
+            ObjectRef::Infantry(id) => id,
+            ObjectRef::Unit(id) => return self.unit_can_fire(id, target, which),
+            _ => return self.techno_can_fire(object, target, which),
         };
         let soldier = &self.infantry[id];
         if soldier.is_firing {
@@ -969,8 +1107,14 @@ impl World {
         // Every house's firepower bias is 1 in a campaign.
         let firepower = i32::from(weapon.attack);
         let bullet = self.create_bullet(weapon.fires, target, object, firepower as i16)?;
-        // (Defender advantage spoils the aim of a shooter on the move, but
-        // soldiers can't fire on the move, and the rest don't fire yet.)
+        // Defender advantage (on in a campaign) spoils the aim of a shooter on
+        // the move.
+        // (Aircraft aren't ported as shooters yet.)
+        if matches!(object, ObjectRef::Infantry(_) | ObjectRef::Unit(_))
+            && self.foot(object).is_driving
+        {
+            self.bullets[bullet].is_inaccurate = true;
+        }
         if !self.bullet_unlimbo(bullet, fire_coord, dir) {
             self.delete_bullet(bullet);
         }
@@ -1031,15 +1175,41 @@ impl World {
         Some(bullet)
     }
 
-    /// Which way shots leave: the way the object faces.
+    /// Which way shots leave: the way the object or its turret faces. The
+    /// rocket launcher's missiles leave tilted up towards north or south.
     ///
-    /// Not ported yet: turrets and buildings' own directions.
+    /// Not ported yet: buildings' own directions.
     ///
-    /// port: TECHNO.CPP TechnoClass::Fire_Direction
+    /// port: TECHNO.CPP TechnoClass::Fire_Direction, TURRET.CPP
+    /// TurretClass::Fire_Direction
     fn fire_direction(&self, object: ObjectRef) -> crate::dir::Dir {
         match object {
             ObjectRef::Infantry(i) => self.infantry[i].facing,
-            ObjectRef::Unit(i) => self.units[i].facing.current,
+            ObjectRef::Unit(i) => {
+                let unit = &self.units[i];
+                if !unit.class().is_turret_equipped {
+                    return unit.facing.current;
+                }
+                let turret = unit.turret_facing;
+                // UNIT_MSAM, whose scenario name is MLRS.
+                if unit.class().name == "MLRS" {
+                    let diff = turret
+                        .difference_to(DIR_E)
+                        .abs()
+                        .min(turret.difference_to(DIR_W).abs());
+                    let to_north = turret.difference_to(DIR_N);
+                    let adj = crate::fixed::fixed_to_cardinal(
+                        to_north.unsigned_abs(),
+                        (64 - diff) as u32,
+                    ) as u8;
+                    return if to_north < 0 {
+                        turret.current.wrapping_sub(adj)
+                    } else {
+                        turret.current.wrapping_add(adj)
+                    };
+                }
+                turret.current
+            }
             ObjectRef::Aircraft(i) => self.aircraft[i].facing,
             _ => 0,
         }
@@ -1197,8 +1367,8 @@ impl World {
 
     /// Damages the object.
     ///
-    /// Not ported yet: vehicles, buildings and aircraft being destroyed (they
-    /// lose strength, and stop at 0).
+    /// Not ported yet: buildings and aircraft being destroyed (they lose
+    /// strength, and stop at 0).
     pub(crate) fn take_damage(
         &mut self,
         object: ObjectRef,
@@ -1211,7 +1381,8 @@ impl World {
             ObjectRef::Infantry(i) => {
                 self.infantry_take_damage(i, damage, distance, warhead, source)
             }
-            ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => {
+            ObjectRef::Unit(i) => self.unit_take_damage(i, damage, distance, warhead, source),
+            ObjectRef::Aircraft(_) => {
                 self.foot_take_damage(object, damage, distance, warhead, source)
             }
             ObjectRef::Building(_) => {
@@ -1273,7 +1444,10 @@ impl World {
         source: Option<ObjectRef>,
     ) -> DamageResult {
         let oldstrength = i32::from(*self.strength_mut(object));
-        if oldstrength == 0 || *damage == 0 {
+        // Only the hovercraft and trees are immune (trees check for
+        // themselves).
+        let immune = matches!(object, ObjectRef::Unit(i) if self.units[i].class().is_immune);
+        if oldstrength == 0 || *damage == 0 || immune {
             return DamageResult::None;
         }
         let (maxstrength, armor) = self.max_strength_and_armor(object);
@@ -1416,7 +1590,7 @@ impl World {
     ///
     /// port: TECHNO.CPP TechnoClass::Record_The_Kill (OBJECT.CPP
     /// ObjectClass::Record_The_Kill does nothing)
-    fn record_the_kill(&mut self, object: ObjectRef, source: Option<ObjectRef>) {
+    pub(crate) fn record_the_kill(&mut self, object: ObjectRef, source: Option<ObjectRef>) {
         // Only a soldier, vehicle, building or aircraft counts as a kill.
         let Some(source) = source.filter(|_| World::is_techno(object)) else {
             return;
@@ -1605,6 +1779,23 @@ mod tests {
         let mut world = World::for_scenario("FIGHT", &ini, Theater::Temperate);
         crate::infantry::read_ini(&ini, &mut world);
         world
+    }
+
+    #[test]
+    fn tanks_fire_from_the_ends_of_their_barrels() {
+        let ini = Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[UNITS]\r\n\
+              0=GoodGuy,MTNK,256,1555,64,Guard,None\r\n1=BadGuy,LTNK,256,1559,192,Guard,None\r\n",
+        );
+        let mut world = World::for_scenario("TANKS", &ini, Theater::Temperate);
+        crate::unit::read_ini(&ini, &mut world);
+        // Where the real game puts the muzzle flashes (TANKS.INI, tick 1).
+        let at = |c: Coordinate| (crate::coord::coord_x(c), crate::coord::coord_y(c));
+        assert_eq!(at(world.fire_coord(ObjectRef::Unit(0), 0)), (5182, 6225));
+        assert_eq!(at(world.fire_coord(ObjectRef::Unit(1), 0)), (5827, 6241));
+        // In range: the barrel's reach counts towards it.
+        let target = Some(Target::Object(ObjectRef::Unit(1)));
+        assert!(world.in_range_target(ObjectRef::Unit(0), target, 0, false));
     }
 
     #[test]

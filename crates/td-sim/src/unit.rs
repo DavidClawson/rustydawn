@@ -4,7 +4,13 @@
 //!
 //! port: UNIT.CPP UnitClass (placement)
 
-use td_data::UnitType;
+use td_data::{ANIM_NONE, InfantryType, UnitType, WEAPON_NONE, WeaponType};
+
+use crate::anim::{ANIM_NAPALM3, ANIM_ON_FIRE_MED, ANIM_SMOKE_M};
+use crate::combat::{Arms, DamageResult, WARHEAD_FIRE, WARHEAD_LASER};
+use crate::coord::xyp_coord;
+use crate::dir::DIR_N;
+use crate::fixed::cardinal_to_fixed;
 use td_formats::{Profile, atoi, strtok};
 
 use crate::coord::{Coordinate, cell_coord, coord_add, coord_cell};
@@ -31,7 +37,10 @@ pub struct Unit {
     /// `SecondaryFacing`; see the renderer).
     pub turret_facing: Facing,
     pub strength: i16,
-    pub ammo: i16,
+    /// Its weapon: reloading, ammunition, kills.
+    pub arms: Arms,
+    /// Playing its firing animation, for those with one (C++ `IsFiring`).
+    pub is_firing: bool,
     /// A cloaking unit placed outside the playable area starts cloaked.
     pub cloaked: bool,
     pub missions: Missions,
@@ -43,6 +52,9 @@ pub struct Unit {
     pub archive_target: Option<Target>,
     /// Rolled when the unit is made (see [`World::roll_lemon`]); never true.
     pub is_a_lemon: bool,
+    /// On loan: the gunboat and hovercraft, which come and go across the
+    /// map's edge (C++ `IsALoaner`).
+    pub is_a_loaner: bool,
     /// The next object in the same cell (C++ `ObjectClass::Next`).
     pub next: Option<ObjectRef>,
     /// Which houses have discovered it, one bit per house (C++
@@ -77,8 +89,7 @@ impl Unit {
 /// type are skipped. Scenario loading skips the "can it go here" check, so units
 /// can share cells.
 ///
-/// Not ported yet: the trigger, and the gunboat's drive off the map edge (only
-/// its west-facing start is).
+/// Not ported yet: the trigger.
 ///
 /// port: UNIT.CPP UnitClass::Read_INI, UnitClass::UnitClass, UnitClass::Unlimbo,
 /// TURRET.CPP TurretClass::Unlimbo, TECHNO.CPP TechnoClass::Unlimbo
@@ -108,13 +119,15 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             facing: Facing::new(dir),
             turret_facing: Facing::new(dir),
             strength: fixed_to_cardinal(u32::from(class.strength), strength as u32) as i16,
-            ammo: class.ammo,
+            arms: Arms::new(class.ammo, class.is_two_shooter),
+            is_firing: false,
             cloaked: class.is_cloakable && !world.bounds.contains(i32::from(cell)),
             missions: Missions::new(world.frame),
             tar_com: None,
             nav_com: None,
             archive_target: None,
             is_a_lemon: false,
+            is_a_loaner: matches!(class.name, "BOAT" | "LST"),
             // TechnoClass::Unlimbo: locked inside the map once placed there.
             foot: Foot::new(world.frame, world.bounds.contains(i32::from(cell))),
             drive: Drive::default(),
@@ -147,12 +160,162 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             missions.assign(mission);
         }
         missions.commence(frame);
-        // The gunboat hunts, which takes it off the map edge it faces.
-        // Not ported: its destination.
+        // The gunboat hunts, sailing off the map's west edge.
         if class.name == "BOAT" {
             missions.assign(Mission::Hunt);
             missions.commence(frame);
+            let row = i32::from(cell) >> 6;
+            let edge = (row * 64 + world.bounds.x - 1) as CellNumber;
+            world.assign_destination(object, Some(Target::Cell(edge)));
         }
+    }
+}
+
+impl World {
+    /// Damage to a vehicle. One destroyed blows up, may let a crewman out,
+    /// and goes; one badly hurt starts smoking. A computer's crusher hit
+    /// from close by drives over the soldier who did it.
+    ///
+    /// Not ported yet: the harvester running home to its refinery and
+    /// calling for help, transports' passengers, the MHQ's house giving up,
+    /// and teams.
+    ///
+    /// port: UNIT.CPP UnitClass::Take_Damage
+    pub(crate) fn unit_take_damage(
+        &mut self,
+        id: usize,
+        damage: &mut i32,
+        distance: i32,
+        warhead: u8,
+        source: Option<ObjectRef>,
+    ) -> DamageResult {
+        let object = ObjectRef::Unit(id);
+        let class = self.units[id].class();
+        if class.name == "BOAT" && warhead == WARHEAD_LASER {
+            *damage = i32::from(self.units[id].strength) * 3;
+        }
+        let player = self.scenario.player;
+        let select = self.selection.contains(&object) && self.units[id].house == player;
+        let res = self.foot_take_damage(object, damage, distance, warhead, source);
+        let coord = self.units[id].coord;
+        let house = self.units[id].house;
+        if res == DamageResult::Destroyed {
+            // (Death_Announcement is speech only.)
+            if class.explosion != ANIM_NONE {
+                let mut anim = class.explosion;
+                // UNIT_MSAM, whose scenario name is MLRS.
+                if class.name == "MLRS" && self.units[id].arms.ammo != 0 {
+                    anim = ANIM_NAPALM3;
+                }
+                self.create_anim(anim, coord, 0, 1);
+                if class.explosion == ANIM_NAPALM3 {
+                    self.explosion_damage(coord, 200, source, WARHEAD_FIRE);
+                }
+                // (A heavy vehicle shakes the screen.)
+            }
+            self.foot_mark(object, false);
+            // Half the time a crewman climbs out.
+            if class.is_crew && !class.is_transporter && self.rand.irandom(0, 1) == 0 {
+                let crewman = if class.primary == WEAPON_NONE {
+                    "C1"
+                } else {
+                    "E1"
+                };
+                let crewman = InfantryType::from_name(crewman).expect("crewmen exist");
+                if let Some(i) = self.create_infantry(crewman, house) {
+                    self.infantry[i].is_technician = class.primary == WEAPON_NONE;
+                    if self.infantry_unlimbo(i, coord, DIR_N) {
+                        let max = i32::from(self.infantry[i].class().strength);
+                        self.infantry[i].strength = self.rand.irandom(5, max / 2) as i16;
+                        self.infantry_scatter(i, 0, true, false);
+                        let mission = if self.is_human(house) {
+                            Mission::Guard
+                        } else {
+                            Mission::Hunt
+                        };
+                        self.assign_mission(ObjectRef::Infantry(i), mission);
+                        if select {
+                            self.select_object(ObjectRef::Infantry(i));
+                        }
+                    } else {
+                        self.infantry.free(i);
+                    }
+                }
+            }
+            // (Transports have no passengers yet: nothing to let out.)
+            debug_assert!(
+                class.name != "MHQ",
+                "the MHQ's house giving up isn't ported"
+            );
+            self.delete_unit(id);
+            return res;
+        }
+        let health = cardinal_to_fixed(
+            u32::from(class.strength),
+            i32::from(self.units[id].strength) as u32,
+        );
+        if health < 0x0080
+            && !self.has_anim_attached(object)
+            && !matches!(class.name, "VICE" | "STEG" | "TREX" | "TRIC" | "RAPT")
+            && let Some(anim) =
+                self.create_anim(ANIM_SMOKE_M, coord_add(coord, xyp_coord(0, -8)), 0, 1)
+        {
+            self.anim_attach_to(anim, object);
+        }
+        if res == DamageResult::Half && class.name == "BOAT" {
+            let x = self.rand.irandom(0, 16) - 8;
+            if let Some(anim) =
+                self.create_anim(ANIM_ON_FIRE_MED, coord_add(coord, xyp_coord(x, -2)), 0, 1)
+            {
+                self.anim_attach_to(anim, object);
+            }
+        }
+        // Smart defense is off in a campaign. A computer's unarmed vehicle, or
+        // its crusher hit by a soldier close by (not with a flamethrower), runs
+        // the soldier down. (The oracle plays on normal difficulty.)
+        if let Some(source) = source
+            && !self.is_human(house)
+            && !self.is_ally(house, self.owner_of(source))
+        {
+            let close = WeaponType::get(class.primary).is_some_and(|w| {
+                crate::coord::distance(coord, self.object_target_coord(source)) < 0x0180
+                    && w.bullet().warhead != WARHEAD_FIRE
+            });
+            if (class.primary == WEAPON_NONE || close)
+                && !class.is_harvester
+                && class.is_crusher
+                && self.is_crushable(source)
+            {
+                self.assign_destination(object, Some(Target::Object(source)));
+                self.assign_mission(object, Mission::Move);
+            } else {
+                debug_assert!(
+                    !class.is_harvester,
+                    "the harvester running home isn't ported"
+                );
+            }
+        }
+        debug_assert!(
+            !(class.is_harvester && !self.is_human(house) && source.is_some()),
+            "a computer's harvester calling for help isn't ported"
+        );
+        res
+    }
+
+    /// Takes a vehicle off the map and frees its slot.
+    ///
+    /// port: UNIT.CPP UnitClass::~UnitClass, UnitClass::Limbo, FOOT.CPP
+    /// FootClass::Limbo, OBJECT.CPP ObjectClass::Limbo
+    pub(crate) fn delete_unit(&mut self, id: usize) {
+        let object = ObjectRef::Unit(id);
+        self.unit_stop_driver(id);
+        self.detach_all(object);
+        self.foot_mark(object, false);
+        self.layer.remove(object);
+        if let Some(at) = self.logic.iter().position(|&o| o == object) {
+            self.logic.remove(at);
+        }
+        self.units.free(id);
     }
 }
 

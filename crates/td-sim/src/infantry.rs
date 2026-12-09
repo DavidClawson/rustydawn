@@ -434,11 +434,9 @@ impl World {
         }
     }
 
-    /// Something is about to land on the cell: those in it may scatter. The
-    /// computer's do; the player's only when `nokidding` (scattering is off
-    /// in a campaign).
-    ///
-    /// Not ported yet: vehicles scattering.
+    /// Something is about to land on the cell (a grenade, or a tank driving
+    /// in): those in it may scatter. The computer's do; the player's only when
+    /// `nokidding` (scattering is off in a campaign).
     ///
     /// port: CELL.CPP CellClass::Incoming
     pub(crate) fn incoming(
@@ -455,13 +453,71 @@ impl World {
             if nokidding || computer {
                 match object {
                     ObjectRef::Infantry(i) => self.infantry_scatter(i, threat, forced, nokidding),
-                    _ => debug_assert!(
-                        !matches!(object, ObjectRef::Unit(_)),
-                        "vehicles scattering isn't ported"
-                    ),
+                    ObjectRef::Unit(i) => self.unit_scatter(i, threat, forced, nokidding),
+                    // Buildings don't move. (Landed aircraft aren't on the
+                    // map's cells.)
+                    _ => {}
                 }
             }
         }
+    }
+
+    /// A new soldier for the house, not yet on the map: `new InfantryClass`,
+    /// which rolls for a lemon. None if every slot is taken.
+    ///
+    /// port: INFANTRY.CPP InfantryClass::InfantryClass
+    pub(crate) fn create_infantry(&mut self, class: &InfantryType, house: House) -> Option<usize> {
+        if self.infantry.len() >= INFANTRY_MAX {
+            return None;
+        }
+        let is_a_lemon = self.roll_lemon(house);
+        let mut soldier = Infantry::new(class, house, 0, 0, self.frame);
+        soldier.is_a_lemon = is_a_lemon;
+        self.infantry.alloc(soldier).ok()
+    }
+
+    /// Puts a new soldier on the map at the free spot nearest `coord`, if it
+    /// may stand there, facing `dir`, and starts it on its idle mission. The
+    /// computer's soldiers with no sight that the player can't see stay
+    /// undiscovered.
+    ///
+    /// port: INFANTRY.CPP InfantryClass::Unlimbo, FOOT.CPP FootClass::Unlimbo,
+    /// TECHNO.CPP TechnoClass::Unlimbo, OBJECT.CPP ObjectClass::Unlimbo
+    pub(crate) fn infantry_unlimbo(&mut self, id: usize, coord: Coordinate, dir: Dir) -> bool {
+        let coord = self.closest_free_spot(coord, false);
+        if coord == 0 {
+            return false;
+        }
+        let cell = coord_cell(coord);
+        self.infantry[id].coord = coord;
+        if self.infantry_can_enter_cell(id, i32::from(cell)) != crate::path::MoveType::Ok {
+            return false;
+        }
+        let object = ObjectRef::Infantry(id);
+        self.foot_mark(object, true);
+        let sort_y = self.infantry[id].sort_y();
+        self.layer.sorted_add(sort_y, object);
+        self.logic.push(object);
+        // TechnoClass::Unlimbo.
+        self.infantry[id].facing = dir;
+        self.infantry_enter_idle_mode(id);
+        let frame = self.frame;
+        self.infantry[id].missions.commence(frame);
+        self.infantry[id].foot.is_locked = self.bounds.contains(i32::from(cell));
+        // FootClass::Unlimbo.
+        let house = self.infantry[id].house;
+        self.revealed(object, house);
+        self.infantry[id].foot.path[0] = crate::path::END;
+        // InfantryClass::Unlimbo.
+        let player = self.scenario.player;
+        if self.infantry[id].class().sight_range == 0
+            && !self.is_human(house)
+            && !self.cells[usize::from(cell)].is_visible(player)
+        {
+            self.infantry[id].discovered &= !player.bit();
+        }
+        self.set_occupy_bit(id, coord);
+        true
     }
 
     /// Takes a soldier off the map and frees its slot: it lets go of its spot
@@ -676,6 +732,9 @@ pub struct Infantry {
     pub is_firing: bool,
     /// Pleased with a kill, and about to celebrate (C++ `IsStoked`).
     pub is_stoked: bool,
+    /// A civilian crewman from an unarmed vehicle, or a technician from a
+    /// building (C++ `IsTechnician`).
+    pub is_technician: bool,
     /// When it celebrates (C++ `Comment`).
     pub comment: Countdown,
     /// Its weapon's state.
@@ -720,6 +779,7 @@ impl Infantry {
             is_prone: false,
             is_firing: false,
             is_stoked: false,
+            is_technician: false,
             comment: Countdown::new(frame, 0),
             arms: Arms::new(class.ammo, false),
         }

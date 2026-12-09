@@ -22,6 +22,10 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `ROCKET.INI` | `FIGHT.INI` with bazookas: rockets home in, trailing smoke. Everyone is dead by tick 504, when the oracle can no longer list objects, so compare 500 ticks. |
 | `FLAME.INI` | `FIGHT.INI` with flamethrowers: flames stuck to the shooter, small fires and smoke ahead of them, scorch marks, the extra 5 damage a hit on a flamethrower does, napalm when one dies, and fire damage. Fires have Remaster stand-in animations, which the oracle lists in their place. |
 | `TREES.INI` | `FLAME.INI` with four trees beside the soldiers: trees catch fire, burn (fire stuck to them does damage), and the fire goes out. None burns down, so crumbling isn't checked. |
+| `TANKS.INI` | A medium tank and a light tank on guard, four cells apart: turrets, shells from the ends of the barrels (the barrel's reach counts towards range), reloading, smoke once badly hurt, and the light tank blowing up (its crewman's coin toss comes up tails). |
+| `CREW.INI` | `TANKS.INI` with a computer jeep in place of the light tank: the jeep is destroyed and its crewman climbs out, scatters, and hunts the tank. |
+| `CRUSH.INI` | A computer medium tank beside two of the player's riflemen, a cell apart: it shells them, their rifles provoke it, and it drives over each in turn. The player's power plant, far off, is only there to be seen. |
+| `JEEP.INI` | The player's jeep on guard against two computer riflemen: its machine gun, and the riflemen fighting back. |
 | `WALK.INI` | Soldiers walking, from `WALK.CMD`: a rifleman round a line of trees and back (the pathfinder, spots, the move flash), two sent together to one cell (only the first answers), a grenadier and Rambo sent onto a power plant (no flash; they stop beside it), and a civilian stopped partway (it forgets the rest of its path). |
 
 A map can have a command log beside it with the same name ending `.CMD`
@@ -37,9 +41,15 @@ part, often far from where the map's subject is. Things to keep out so far:
 
 - **Power shortages.** A house with less power than its buildings drain damages
   them once a minute. Give each house that has buildings a power plant.
-- **Enemies a computer vehicle, building or aircraft can find.** Only
-  soldiers pick targets and fire so far. The computer's armed helicopter finds
-  the player's units across the whole map, so it gets a map of its own.
+- **Enemies a building or aircraft can find.** Soldiers and vehicles pick
+  targets and fire; buildings and aircraft don't yet. The computer's armed
+  helicopter finds the player's units across the whole map, so it gets a map
+  of its own.
+- **One turn removing two objects ahead of it in the logic.** The real game
+  steps back through its object list by one for each object removed during a
+  turn, as if each had come earlier; when the first object (a tank crushing
+  two soldiers at once, say) removes two, it reads before the start of the
+  list and crashes. Ours can't follow it there.
 - **Grenadiers and flamethrowers in one fight.** With two of each a side,
   the computer's hunters part from the real game at tick 38: after the
   player's men die, the real game makes no `rand()` call where ours breaks
@@ -48,7 +58,6 @@ part, often far from where the map's subject is. Things to keep out so far:
 - **Computer civilians.** They wander off at random (`Scatter`), which isn't
   ported. The player's own civilians are fine.
 - **Anything in a vehicle's way.** A vehicle blocked by a friend asks it to
-  move (`Incoming`), and one driving at soldiers makes them scatter; neither
-  is ported. Keep vehicles' routes clear of each other and of soldiers.
+  move, which isn't ported. Keep vehicles' routes clear of each other.
 - **A player with nothing in view.** The oracle's object query fails when the
   player can see no object.

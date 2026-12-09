@@ -273,7 +273,7 @@ pub fn unit_sprites(u: &Unit) -> Vec<Sprite> {
         let mut shapenum = BODY_SHAPE[tfacing] + 32;
         // UNIT_MSAM, whose scenario name is MLRS (the names are swapped).
         if class.name == "MLRS" {
-            match u.ammo {
+            match u.arms.ammo {
                 0 => shapenum += 64,
                 1 => shapenum += 32,
                 _ => {}
@@ -371,13 +371,15 @@ mod tests {
             facing: crate::dir::Facing::new(facing),
             turret_facing: crate::dir::Facing::new(turret),
             strength: class.strength as i16,
-            ammo: class.ammo,
+            arms: crate::combat::Arms::new(class.ammo, class.is_two_shooter),
+            is_firing: false,
             cloaked: false,
             missions: crate::mission::Missions::new(0),
             tar_com: None,
             nav_com: None,
             archive_target: None,
             is_a_lemon: false,
+            is_a_loaner: false,
             foot: crate::foot::Foot::new(0, true),
             drive: crate::drive::Drive::default(),
         }

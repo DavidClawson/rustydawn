@@ -6,22 +6,25 @@
 //! into, looks around as it enters each, and at the destination goes back to
 //! its idle mission. The turret swings to face where it is going.
 //!
-//! Not ported yet: three-point turns (an option that is off), the hovercraft
-//! and gunboat, harvesters docking and the repair bay, crushing soldiers,
-//! asking friends in the way to move (`Incoming`), attacking what blocks the
-//! way, stealth tanks, crates, and the render's sub-step interpolation
-//! (`SimLeptonX`/`Y`).
+//! A heavy vehicle crushes the enemy soldiers it drives over, and an armed
+//! one aims and fires as it goes (`tarcom_ai`).
 //!
-//! port: DRIVE.CPP DriveClass, TURRET.CPP TurretClass::AI, UNIT.CPP
-//! UnitClass (movement)
+//! Not ported yet: three-point turns (an option that is off), the hovercraft,
+//! harvesters docking and the repair bay, asking friends in the way to move,
+//! attacking what blocks the way, stealth tanks, crates, and the render's
+//! sub-step interpolation (`SimLeptonX`/`Y`).
+//!
+//! port: DRIVE.CPP DriveClass, TURRET.CPP TurretClass, TARCOM.CPP
+//! TarComClass, UNIT.CPP UnitClass (movement)
 
 use td_data::{
     OverlayType, RAW_TRACKS, SpeedType, TRACK_CONTROL, TRACK_DOUBLE, TRACK_FLIP_X, TRACK_FLIP_Y,
     TRACK_TRANSPOSE, WEAPON_NONE,
 };
 
+use crate::combat::FireError;
 use crate::coord::{Coordinate, coord_cell, coord_x, coord_y, direction, distance, xy_coord};
-use crate::dir::{DIR_S, DIR_W, Dir, dir_facing, facing_dir};
+use crate::dir::{DIR_E, DIR_S, DIR_W, Dir, dir_facing, facing_dir};
 use crate::fixed::fixed_to_cardinal;
 use crate::foot::{CONQUER_PATH_MAX, MPH_LIGHT_SPEED, PATH_RETRY, adjacent_cell_coord};
 use crate::layer::ObjectRef;
@@ -177,7 +180,7 @@ impl World {
     ///
     /// port: TECHNO.CPP TechnoTypeClass::IsCrushable (as IDATA.CPP and
     /// UDATA.CPP set it)
-    fn is_crushable(&self, object: ObjectRef) -> bool {
+    pub(crate) fn is_crushable(&self, object: ObjectRef) -> bool {
         match object {
             ObjectRef::Infantry(_) => true,
             ObjectRef::Unit(i) => self.units[i].class().is_crushable,
@@ -421,7 +424,8 @@ impl World {
         // (The original then works out a slower approach speed near the
         // destination, but never uses it.)
 
-        // (Driving over soldiers would make them scatter.)
+        self.overrun_square(id, destcell, true);
+        let unit = &mut self.units[id];
         let mut nextface = unit.foot.path[1];
         if nextface == END {
             nextface = facing;
@@ -619,6 +623,27 @@ impl World {
     /// DriveClass::Per_Cell_Process
     fn unit_per_cell_process(&mut self, id: usize, center: bool) {
         let object = ObjectRef::Unit(id);
+        // A loaned gunboat that has sailed off the map turns back across it.
+        let unit = &self.units[id];
+        let cell = unit.cell();
+        if center && unit.is_a_loaner && !self.bounds.contains(i32::from(cell)) {
+            debug_assert!(
+                unit.class().name == "BOAT",
+                "the hovercraft leaving isn't ported"
+            );
+            let row = i32::from(cell) >> 6;
+            let (edge, dir) = if i32::from(cell) & 63 <= self.bounds.x {
+                (row * 64 + self.bounds.x + self.bounds.width, DIR_E)
+            } else {
+                (row * 64 + self.bounds.x - 1, DIR_W)
+            };
+            self.assign_mission(object, Mission::Hunt);
+            self.assign_destination(object, Some(Target::Cell(edge as CellNumber)));
+            let unit = &mut self.units[id];
+            unit.foot.speed = 255;
+            unit.facing.set(dir);
+        }
+        self.overrun_square(id, self.units[id].cell(), false);
         let unit = &mut self.units[id];
         let boat = unit.class().name == "BOAT";
         if unit.drive.is_planning_to_look {
@@ -640,6 +665,149 @@ impl World {
             unit.foot.path[0] = END;
         }
         self.foot_per_cell_process(object);
+    }
+
+    /// Drives out of the way of `threat`: to a free neighbouring cell roughly
+    /// away from it (the last free one tried wins), or with no threat to a
+    /// clear cell nearby. A vehicle turning, or with somewhere to go, stays;
+    /// one busy attacking only goes when forced, or one time in four.
+    ///
+    /// port: UNIT.CPP UnitClass::Scatter
+    pub(crate) fn unit_scatter(
+        &mut self,
+        id: usize,
+        threat: Coordinate,
+        forced: bool,
+        nokidding: bool,
+    ) {
+        let object = ObjectRef::Unit(id);
+        let unit = &self.units[id];
+        if matches!(unit.class().name, "BOAT" | "LST") || unit.facing.is_rotating() {
+            return;
+        }
+        if self.target_legal(unit.nav_com) && !nokidding {
+            return;
+        }
+        let cell = unit.cell();
+        if threat == 0 {
+            let near = self.nearby_location(cell);
+            self.assign_destination(object, Some(Target::Cell(near)));
+            return;
+        }
+        let idle = !self.target_legal(unit.tar_com) && !self.target_legal(unit.nav_com);
+        if !(idle || forced || nokidding || self.rand.irandom(1, 4) == 1) {
+            return;
+        }
+        let toface = i32::from(dir_facing(crate::coord::direction8(threat, unit.coord)))
+            + (self.rand.irandom(0, 2) - 1);
+        for face in 0..8 {
+            let newcell = crate::path::adjacent(i32::from(cell), ((toface + face) & 7) as i8);
+            if self.bounds.contains(newcell)
+                && self.unit_can_enter_cell(id, newcell) == MoveType::Ok
+            {
+                self.assign_destination(object, Some(Target::Cell(newcell as CellNumber)));
+            }
+        }
+    }
+
+    /// A clear cell near `cell`: the first ring around it with any (up to ten
+    /// of them) gives one, picked by the frame number. Cell 0 if none.
+    ///
+    /// port: MAP.CPP MapClass::Nearby_Location, CELL.CPP
+    /// CellClass::Is_Clear_To_Move (nothing ignored)
+    pub(crate) fn nearby_location(&self, cell: CellNumber) -> CellNumber {
+        let clear = |n: i32| {
+            let c = &self.cells[n as usize];
+            self.bounds.contains(n)
+                && !c.is_occupied()
+                && !c.overlay_type().is_some_and(|o| o.is_wall)
+        };
+        let (xx, yy) = (i32::from(cell) & 63, i32::from(cell) >> 6);
+        let b = self.bounds;
+        let (left, right, top, bottom) = (b.x, b.x + b.width - 1, b.y, b.y + b.height - 1);
+        let mut topten: Vec<i32> = Vec::with_capacity(10);
+        'radius: for radius in 0..64 {
+            for x in xx - radius..=xx + radius {
+                if x >= left && x <= right {
+                    for y in [yy - radius, yy + radius] {
+                        let inside = if y == yy - radius {
+                            y >= top
+                        } else {
+                            y <= bottom
+                        };
+                        if inside && clear(y * 64 + x) {
+                            topten.push(y * 64 + x);
+                        }
+                        if topten.len() == 10 {
+                            break 'radius;
+                        }
+                    }
+                }
+            }
+            for y in yy - radius..=yy + radius {
+                if y >= top && y <= bottom {
+                    for x in [xx - radius, xx + radius] {
+                        let inside = if x == xx - radius {
+                            x >= left
+                        } else {
+                            x <= right
+                        };
+                        if inside && clear(y * 64 + x) {
+                            topten.push(y * 64 + x);
+                        }
+                        if topten.len() == 10 {
+                            break 'radius;
+                        }
+                    }
+                }
+            }
+            if !topten.is_empty() {
+                break;
+            }
+        }
+        if topten.is_empty() {
+            return 0;
+        }
+        topten[self.frame as usize % topten.len()] as CellNumber
+    }
+
+    /// A heavy vehicle about to drive into a cell warns the soldiers there
+    /// (`threaten`), so the computer's scatter (from the ninth mission on, on
+    /// normal difficulty); one that has arrived crushes the enemy soldiers
+    /// within half a cell of it.
+    ///
+    /// port: DRIVE.CPP DriveClass::Overrun_Square
+    fn overrun_square(&mut self, id: usize, cell: CellNumber, threaten: bool) {
+        let unit = &self.units[id];
+        if !unit.class().is_crusher {
+            return;
+        }
+        if threaten {
+            if self.cells[usize::from(cell)].spots != 0 && self.scenario.number > 8 {
+                self.incoming(cell, 0, true, false);
+            }
+            return;
+        }
+        let house = unit.house;
+        let center = unit.coord;
+        let crushed: Vec<ObjectRef> = self
+            .occupiers(cell)
+            .filter(|&o| {
+                self.is_crushable(o)
+                    && !self.is_ally(house, self.owner_of(o))
+                    && distance(center, self.center_coord_of(o)) < 0x80
+            })
+            .collect();
+        for object in crushed {
+            let ObjectRef::Infantry(i) = object else {
+                unreachable!("only soldiers can be crushed");
+            };
+            // (A squish sound; the squish mark is only left with the "gross"
+            // option, which is off.)
+            self.record_the_kill(object, Some(ObjectRef::Unit(id)));
+            self.delete_infantry(i);
+        }
+        debug_assert!(!self.units[id].cloaked, "uncloaking isn't ported");
     }
 
     /// The vehicle's own part of its turn, after its mission: carry on along
@@ -712,13 +880,95 @@ impl World {
         }
     }
 
+    /// An armed vehicle fires at its target when it can, else turns its
+    /// turret (or a turretless tracked vehicle, standing still, its body)
+    /// towards it.
+    ///
+    /// Not ported yet: uncloaking to fire.
+    ///
+    /// port: TARCOM.CPP TarComClass::AI (after TurretClass::AI)
+    pub(crate) fn tarcom_ai(&mut self, id: usize) {
+        let object = ObjectRef::Unit(id);
+        let class = self.units[id].class();
+        if class.primary != WEAPON_NONE {
+            let tar_com = self.units[id].tar_com;
+            let mut which = 0;
+            let mut ok = self.can_fire(object, tar_com, 0);
+            if ok != FireError::Ok && self.can_fire(object, tar_com, 1) == FireError::Ok {
+                ok = FireError::Ok;
+                which = 1;
+            }
+            match ok {
+                FireError::Ok => {
+                    if !class.is_fire_anim {
+                        self.units[id].is_firing = false;
+                    }
+                    // (Turret::Fire_At checks Can_Fire again, and the
+                    // rocket launcher's reload starts; the sound isn't
+                    // ported.)
+                    if self.can_fire(object, tar_com, which) == FireError::Ok {
+                        self.fire_at(object, tar_com, which);
+                        debug_assert!(
+                            class.name != "MLRS",
+                            "the rocket launcher's reload isn't ported"
+                        );
+                    }
+                }
+                FireError::Facing => {
+                    let dir = self.direction_to(object, tar_com.expect("it can't face nothing"));
+                    let nav_legal = self.target_legal(self.units[id].nav_com);
+                    let unit = &mut self.units[id];
+                    if class.is_lock_turret {
+                        if !nav_legal && !unit.foot.is_driving {
+                            unit.facing.desired = dir;
+                            unit.turret_facing.desired = unit.facing.desired;
+                        }
+                    } else if class.name == "FTNK" {
+                        unit.turret_facing.desired = facing_dir(dir_facing(dir));
+                    } else {
+                        unit.turret_facing.desired = dir;
+                    }
+                }
+                FireError::Cloaked => {
+                    self.units[id].is_firing = false;
+                    debug_assert!(false, "uncloaking isn't ported");
+                }
+                _ => {}
+            }
+        }
+        let tar_com = self.units[id].tar_com;
+        if self.target_legal(tar_com) && !self.units[id].drive.is_rotating {
+            let dir = self.direction_to(object, tar_com.expect("legal targets exist"));
+            let nav_legal = self.target_legal(self.units[id].nav_com);
+            let unit = &mut self.units[id];
+            if class.is_turret_equipped {
+                unit.turret_facing.desired = dir;
+            } else if (class.speed == SpeedType::Track || class.name == "BIKE")
+                && !nav_legal
+                && !unit.foot.is_driving
+                && unit.facing.difference_to(dir) != 0
+            {
+                unit.facing.desired = if class.name == "FTNK" {
+                    facing_dir(dir_facing(dir))
+                } else {
+                    dir
+                };
+            }
+        }
+    }
+
     /// The move mission for a vehicle.
     ///
-    /// Not ported yet: a transport closing its door, and the gunboat (which
-    /// hunts instead).
+    /// The gunboat hunts instead.
+    ///
+    /// Not ported yet: a transport closing its door.
     ///
     /// port: UNIT.CPP UnitClass::Mission_Move
     pub(crate) fn unit_mission_move(&mut self, id: usize) -> i32 {
+        if self.units[id].class().name == "BOAT" {
+            self.assign_mission(ObjectRef::Unit(id), Mission::Hunt);
+            return crate::logic::TICKS_PER_SECOND;
+        }
         self.foot_mission_move(ObjectRef::Unit(id))
     }
 }

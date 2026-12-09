@@ -21,6 +21,29 @@ pub fn xy_coord(x: u16, y: u16) -> Coordinate {
     u32::from(y) << 16 | u32::from(x)
 }
 
+/// Leptons for a pixel offset, rounded to nearest (C truncation of the
+/// negative case keeps it symmetric).
+///
+/// port: FUNCTION.H Pixel_To_Lepton
+pub fn pixel_to_lepton(pixel: i32) -> i32 {
+    (pixel * 256 + 24 / 2 - if pixel < 0 { 24 - 1 } else { 0 }) / 24
+}
+
+/// A coordinate offset given in pixels.
+///
+/// port: FUNCTION.H XYP_Coord
+pub fn xyp_coord(x: i32, y: i32) -> Coordinate {
+    xy_coord(pixel_to_lepton(x) as u16, pixel_to_lepton(y) as u16)
+}
+
+/// Leptons for pixel offsets 0 to 23 (C++ `Pixel2Lepton`).
+///
+/// port: CONST.CPP Pixel2Lepton
+pub const PIXEL2LEPTON: [u8; 24] = [
+    0x00, 0x0B, 0x15, 0x20, 0x2B, 0x35, 0x40, 0x4B, 0x55, 0x60, 0x6B, 0x75, 0x80, 0x8B, 0x95, 0xA0,
+    0xAB, 0xB5, 0xC0, 0xCB, 0xD5, 0xE0, 0xEB, 0xF5,
+];
+
 /// The x lepton word.
 ///
 /// port: FUNCTION.H Coord_X

@@ -29,6 +29,7 @@ pub const ANIM_FIRE_SMALL: i8 = 30;
 pub const ANIM_FIRE_MED: i8 = 31;
 pub const ANIM_FIRE_MED2: i8 = 32;
 pub const ANIM_SMOKE_M: i8 = 35;
+pub const ANIM_ON_FIRE_MED: i8 = 40;
 pub const ANIM_BURN_MED: i8 = 37;
 pub const ANIM_BURN_BIG: i8 = 38;
 /// The drop zone smoke.
@@ -154,6 +155,12 @@ impl World {
             .sorted_add(self.anim_sort_y(id), ObjectRef::Anim(id));
         let anim = &mut self.anims[id];
         anim.coord = crate::coord::coord_sub(anim.coord, center);
+    }
+
+    /// Whether any animation is stuck to the object (C++ `IsAnimAttached`,
+    /// which `Attach_To` sets and the last one's destructor clears).
+    pub(crate) fn has_anim_attached(&self, object: ObjectRef) -> bool {
+        self.anims.values().any(|a| a.attached == Some(object))
     }
 
     /// The object the animation is stuck to is going: the animation leaves the
@@ -537,6 +544,7 @@ mod tests {
             (ANIM_FIRE_MED, "FIRE2"),
             (ANIM_FIRE_MED2, "FIRE1"),
             (ANIM_SMOKE_M, "SMOKE_M"),
+            (ANIM_ON_FIRE_MED, "BURN-M"),
             (ANIM_BURN_MED, "BURN-M"),
             (ANIM_BURN_BIG, "BURN-L"),
             (ANIM_LZ_SMOKE, "SMOKLAND"),

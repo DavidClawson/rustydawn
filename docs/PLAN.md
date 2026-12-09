@@ -678,3 +678,34 @@ queues, patrols, pathfinding, AI fixes, ...
     down, walls being knocked down.
   - Not ported yet: the blossom tree, vehicles scattering from a grenade.
   - Next: vehicles and buildings choosing targets and firing.
+- **Phase 4, third slice (2026-12-09): vehicles fighting:**
+  - Data: units gain their explosion, crew, transporter, firing-animation and
+    immunity flags.
+  - Turrets (`TurretClass`, `TarComClass`): where the barrel is and how far it
+    reaches (`Fire_Data`, `Fire_Coord`; range counts from the barrel's end),
+    which way shots leave (`Fire_Direction`), `Can_Fire` (turning, facing,
+    moving with a locked turret), and the turn: reload, aim the turret (or a
+    turretless tracked vehicle's body), fire.
+  - Vehicles find targets (`FootClass::Greatest_Threat`), attack and hunt; a
+    computer's crusher runs down a soldier close by (`Approach_Target`, and
+    when one shoots it) and crushes enemy soldiers it drives over
+    (`Overrun_Square`), warning them first from the ninth mission on.
+  - `UnitClass::Take_Damage`: smoke once below half strength, the explosion,
+    and a crewman half the time (soldiers can now be made during play:
+    `InfantryClass::Unlimbo`); the vehicle is removed. The hovercraft is
+    immune.
+  - Vehicles scatter (`UnitClass::Scatter`, `Nearby_Location`); the gunboat
+    sails off the map's edge and back, hunting as it goes; the mammoth tank
+    and visceroid mend; a vehicle left on guard outside the map goes away.
+  - Found: the real game crashes when one object's turn removes two objects
+    and it is first in the logic list (see the test maps' README).
+  - Result: `TANKS.INI`, `CREW.INI`, `CRUSH.INI` and `JEEP.INI` match the
+    real game for 3,000 ticks, as do the other eleven test maps (`ROCKET.INI`
+    for 500). The campaign maps part at the same tick or later (SCG04WA now
+    at tick 64, was 2), and a debug build runs all 71 for 3,000 ticks without
+    a "not ported" assert.
+  - Not ported yet: the MCV's hunt (deploying), the rocket launcher
+    reloading, the dinosaurs' bite, transports' passengers, the harvester
+    running home when hurt, cloaking.
+  - Next: buildings firing (turrets turning, the obelisk's charge, power),
+    and buildings being destroyed.

@@ -40,6 +40,8 @@ pub const PATH_DELAY: i32 = 15;
 pub const PATH_RETRY: i32 = 10;
 /// The move buffer `Basic_Path` searches with (C++ `workpath1[200]`).
 const WORKPATH_SIZE: usize = 200;
+/// The flame tank's weapon (C++ `WEAPON_FLAME_TONGUE`).
+const WEAPON_FLAME_TONGUE: i8 = 6;
 /// Full throttle (C++ `MPH_LIGHT_SPEED`).
 pub(crate) const MPH_LIGHT_SPEED: u32 = 255;
 
@@ -475,10 +477,30 @@ impl World {
     }
 
     /// Heads for the target when it is out of range. A soldier walks at it;
-    /// a vehicle looks for a cell within range, round the side facing it.
+    /// a vehicle looks for a cell within range, round the side facing it. A
+    /// computer's crusher (other than the flame tank) runs down a soldier
+    /// close by instead.
     ///
-    /// port: FOOT.CPP FootClass::Approach_Target
+    /// port: DRIVE.CPP DriveClass::Approach_Target, FOOT.CPP
+    /// FootClass::Approach_Target
     pub(crate) fn approach_target(&mut self, object: ObjectRef) {
+        if let ObjectRef::Unit(id) = object {
+            let unit = &self.units[id];
+            let class = unit.class();
+            let tar_com = unit.tar_com;
+            if !self.is_human(unit.house)
+                && self.target_legal(tar_com)
+                && !self.target_legal(unit.nav_com)
+                && class.primary != WEAPON_FLAME_TONGUE
+                && class.is_crusher
+                && self.distance_to(object, tar_com.expect("legal targets exist")) < 0x0180
+                && let Some(Target::Object(target)) = tar_com
+                && self.is_crushable(target)
+            {
+                self.assign_destination(object, tar_com);
+                return;
+            }
+        }
         let tar_com = self.tar_com_of(object);
         if !self.target_legal(tar_com) {
             return;
