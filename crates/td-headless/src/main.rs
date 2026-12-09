@@ -58,6 +58,15 @@ enum MapCommand {
     },
     /// Load every template icon set and every scenario map in the game data.
     Check,
+    /// List a scenario's objects in layer order, in the oracle driver's `--objects`
+    /// format (tools/oracle), e.g. `map objects SCG01EA`.
+    Objects { scenario: String },
+    /// List the scenario names in the game data.
+    List {
+        /// Only the single-player campaign scenarios (SCG, SCB, SCJ).
+        #[arg(long)]
+        campaign: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -146,6 +155,11 @@ fn main() -> Result<()> {
                     &out,
                 ),
                 MapCommand::Check => terrain::check(&mut data),
+                MapCommand::Objects { scenario } => terrain::objects(&mut data, &scenario),
+                MapCommand::List { campaign } => {
+                    terrain::list(&data, campaign);
+                    Ok(())
+                }
             }
         }
         Command::Shp(cmd) => {

@@ -14,7 +14,10 @@ layered on top. See [`docs/PLAN.md`](docs/PLAN.md).
 **Status:** early groundwork. The original file formats load, and each mission's
 opening map (terrain, trees, Tiberium, walls, and every building, vehicle and
 soldier in its side's colours) draws in a window you can pan and zoom. Nothing
-moves and nothing is playable yet.
+moves and nothing is playable yet. An oracle runs the real game headless from
+your install (`tools/oracle`), so rustydawn can be diffed against it tick by tick.
+Every campaign map's opening state already matches, except for the free aircraft
+placed on helipads.
 
 ## Building
 
@@ -35,6 +38,13 @@ To also run the checks that need your copy of the game:
 
 ```bash
 RUSTYDAWN_TD_DATA=/path/to/CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN cargo test
+```
+
+To compare against the real game (Linux, with Wine or Steam's Proton, and
+`sudo apt install gcc-mingw-w64-i686`), see [tools/oracle](tools/oracle/README.md):
+
+```bash
+tools/oracle/compare_tick0.sh
 ```
 
 On Linux, Bevy needs a few system libraries:

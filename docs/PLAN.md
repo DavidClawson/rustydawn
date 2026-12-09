@@ -13,7 +13,7 @@ public name avoids EA's trademarks.
 | `CnC_Remastered_Collection/TIBERIANDAWN/` | ~208k lines of C++. The game logic EA shipped as the Remaster's DLL. `DLLInterface.cpp` is already a headless API over the sim. |
 | `CnC_Tiberian_Dawn/` | The original DOS/Win95 source (2025 release). Useful for the front end, VQA, menus, and anything the Remaster DLL stubbed out. |
 | `OpenConquer/` | Our Swift port. Its file-format parsers, docs/PARITY.md, and test list are a spec we already paid for. |
-| *(to add)* `Vanilla-Conquer/` | A portable C++ build of the same code that runs on Linux. This is the **oracle** for differential testing (see below). |
+| *(your install)* `TiberianDawn.dll` | The Remaster's compiled game logic. Run headless under Wine by `tools/oracle`, it is the **oracle** for differential testing (see below). |
 
 ## What OpenConquer taught us (the decisions this plan is built on)
 
@@ -85,12 +85,13 @@ fixes, veterancy, ...). The rules for features:
 
 ## The big new idea: differential testing against the original
 
-Vanilla-Conquer compiles the original TD logic on Linux. We add a small
-instrumentation patch that dumps a per-tick **state digest** (objects, positions,
-health, missions, RNG index, credits), then run the same scenario + seed +
-command log through both engines and diff tick by tick. Fidelity stops being a
+The Remaster's own `TiberianDawn.dll` exports a headless API
+(`DLLInterface.cpp`). `tools/oracle` loads it from the user's install under Wine,
+starts a scenario, steps it tick by tick and dumps a per-tick **state digest**
+(objects, positions, health, facing). The same scenario and command log run
+through both engines and are diffed tick by tick. Fidelity stops being a
 judgement call: the first tick where the digests differ points straight at the
-bug. Feasibility check: step 2.4.
+bug. Step 2.4 proved this works; see `tools/oracle/README.md`.
 
 ## Architecture
 
@@ -152,9 +153,9 @@ dispatch becomes a `match`. Raw pointers between objects become typed indices
 - 2.2 Type tables in `td-data`.
 - 2.3 Tick loop in original order (the `Main_Loop` / `Logic.AI()` / layer
   order), state digest, `--determinism`, and command log replay.
-- 2.4 **Oracle spike:** build Vanilla-Conquer headless, add the digest dump, and
-  diff an empty map's first ticks. This decides how much the plan can lean on
-  differential testing.
+- 2.4 **Oracle spike** (done): run the real game headless, dump a digest, and diff
+  it against the port. This decides how much the plan can lean on differential
+  testing.
 
 **Phase 3: things move**
 - Movement and pathing (DRIVE/FOOT/FINDPATH/INFANTRY subcells), selection, move
@@ -350,3 +351,36 @@ queues, patrols, pathfinding, AI fixes, ...
     facing tables, the type tables). Still to do: the cell map as live state, the
     object arena, the synchronised random table, the tick loop, the state digest
     and the oracle spike.
+- **Phase 2.4, the oracle spike (2026-12-08):**
+  - The oracle is the Remaster's own `TiberianDawn.dll`, not Vanilla Conquer.
+    Vanilla Conquer builds headless on Linux, but it changes gameplay code in
+    places (e.g. `Random_Pick` uses a different generator); the DLL is the
+    shipped game.
+  - `tools/oracle/driver.c` is a 32-bit Windows program built with MinGW. It
+    loads the DLL from the user's install, starts a campaign scenario through
+    `CNC_Start_Instance_Variation`, steps `CNC_Advance_Instance` and prints the
+    objects from `CNC_Get_Game_State(LAYERS)` with an FNV digest per tick.
+    `run.sh` runs it under Steam's Proton Wine. Nothing from the game enters
+    the repository.
+  - Proven:
+    - Two runs give identical digests for 1,500 ticks of SCG01EA.
+    - The digests don't depend on the wall clock (the clock imports are faked
+      anyway).
+    - Reading the state doesn't perturb the sim.
+    - A scenario run takes about 1.5 s.
+    - In those 1,500 ticks the real mission plays out: the gunboat destroys two
+      Nod turrets and reinforcements arrive. Phase 5's SCG01EA milestone now has
+      a concrete target.
+  - `td-headless map objects` prints our loaded scenario in the oracle's format,
+    and `map list --campaign` lists the campaign scenarios.
+    `tools/oracle/compare_tick0.sh` diffs the two for every campaign scenario.
+  - Result: 56 of 71 scenarios match the real game at tick 0, object for object
+    (order, heap IDs, owners, coordinates, strength, body frame). The other 15
+    differ only by the free Orcas and Nod helicopters that
+    `BuildingClass::Grand_Opening` puts on helipads when the Remaster reveals the
+    pad during loading. That needs aircraft and map visibility, which are Phase 2
+    work.
+  - Limits:
+    - The digest lacks missions, the RNG index and credits.
+    - Player commands (`CNC_Handle_*`) aren't driven yet.
+    - It needs the user's install, so it stays out of CI.

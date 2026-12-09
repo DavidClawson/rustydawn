@@ -1,0 +1,302 @@
+/*
+ * rustydawn oracle driver.
+ *
+ * Loads the Remastered Collection's TiberianDawn.dll (32-bit, from the
+ * user's own install), starts a single-player scenario through the DLL's
+ * GlyphX interface, advances it tick by tick and prints the state of every
+ * object after each tick. The output is the reference that td-sim is
+ * diffed against.
+ *
+ * Build: tools/oracle/build.sh   (needs i686-w64-mingw32-gcc)
+ * Run:   tools/oracle/run.sh     (runs it under Wine)
+ *
+ * The struct layouts below mirror DLLInterface.h (CNC_DLL_API_VERSION 0x102)
+ * from EA's GPLv3 source release; they are packed to 1 byte as in the
+ * original.
+ */
+#include <windows.h>
+#include <ctype.h>
+#include <fcntl.h>
+#include <io.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#pragma pack(push, 1)
+typedef struct {
+    int X, Y, X1, Y1, Frame;
+    unsigned char Color;
+} CNCObjectLineStruct;
+
+#define MAX_HOUSES 32
+typedef struct {
+    void *CNCInternalObjectPointer;
+    char TypeName[16];
+    char AssetName[16];
+    int Type;
+    int ID;
+    int BaseObjectID;
+    int BaseObjectType;
+    int PositionX, PositionY, Width, Height, Altitude, SortOrder, Scale, DrawFlags;
+    short MaxStrength;
+    short Strength;
+    unsigned short ShapeIndex;
+    unsigned short CellX, CellY;
+    unsigned short CenterCoordX, CenterCoordY;
+    short SimLeptonX, SimLeptonY;
+    unsigned char DimensionX, DimensionY, Rotation, MaxSpeed;
+    char Owner, RemapColor, SubObject;
+    unsigned char IsSelectable;
+    unsigned int IsSelectedMask;
+    unsigned char IsRepairing, IsDumping, IsTheaterSpecific;
+    unsigned int FlashingFlags;
+    unsigned char Cloak;
+    unsigned char CanRepair, CanDemolish, CanDemolishUnit;
+    short OccupyList[36];
+    int OccupyListLength;
+    int Pips[18];
+    int NumPips, MaxPips;
+    CNCObjectLineStruct Lines[3];
+    int NumLines;
+    unsigned char RecentlyCreated, IsALoaner, IsFactory, IsPrimaryFactory, IsDeployable, IsAntiGround,
+        IsAntiAircraft, IsSubSurface, IsNominal, IsDog, IsIronCurtain, IsInFormation;
+    unsigned char CanMove[MAX_HOUSES], CanFire[MAX_HOUSES];
+    unsigned char CanDeploy, CanHarvest, CanPlaceBombs, IsFixedWingedAircraft, IsFake;
+    unsigned char ControlGroup;
+    unsigned int VisibleFlags, SpiedByFlags;
+    char ProductionAssetName[16];
+    const char *OverrideDisplayName;
+    unsigned char ActionWithSelected[MAX_HOUSES];
+} CNCObjectStruct;
+
+typedef struct {
+    int Count;
+    CNCObjectStruct Objects[1];
+} CNCObjectListStruct;
+#pragma pack(pop)
+
+enum { GAME_STATE_LAYERS = 3 };
+static const char *const TYPE_NAMES[] = {"?", "INF", "UNIT", "AIR", "BLDG", "TERR", "ANIM", "BULL", "OVL", "SMDG"};
+
+typedef void(__cdecl *EventCallback)(const void *event);
+typedef unsigned int(__cdecl *VersionFn)(unsigned int);
+typedef void(__cdecl *AddModPathFn)(const char *);
+typedef void(__cdecl *InitFn)(const char *, EventCallback);
+typedef bool(__cdecl *StartFn)(int, int, int, int, const char *, const char *, const char *, int, const char *);
+typedef bool(__cdecl *AdvanceFn)(uint64_t);
+typedef bool(__cdecl *StateFn)(int, uint64_t, unsigned char *, unsigned int);
+
+static void __cdecl on_event(const void *event) { (void)event; }
+
+/*
+ * Wall-clock time must not leak into the simulation. Replace the DLL's
+ * imports of the system clocks with a counter that advances one
+ * millisecond per call, so two runs see identical "time".
+ */
+static DWORD fake_ms = 0;
+static DWORD WINAPI fake_time(void) { return ++fake_ms; }
+static BOOL WINAPI fake_perf_counter(LARGE_INTEGER *count)
+{
+    count->QuadPart = ++fake_ms;
+    return TRUE;
+}
+
+/* The DLL can raise blocking message boxes (e.g. a low-disk warning); log and accept them. */
+static int WINAPI fake_message_box(HWND window, LPCSTR text, LPCSTR caption, UINT type)
+{
+    (void)window;
+    (void)type;
+    fprintf(stderr, "oracle: message box [%s] %s\n", caption ? caption : "", text ? text : "");
+    return IDYES;
+}
+
+static int patch_import(HMODULE module, const char *function, void *replacement)
+{
+    unsigned char *base = (unsigned char *)module;
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    int patched = 0;
+    for (IMAGE_IMPORT_DESCRIPTOR *imp = (IMAGE_IMPORT_DESCRIPTOR *)(base + dir.VirtualAddress); imp->Name; imp++) {
+        IMAGE_THUNK_DATA *names = (IMAGE_THUNK_DATA *)(base + imp->OriginalFirstThunk);
+        IMAGE_THUNK_DATA *addrs = (IMAGE_THUNK_DATA *)(base + imp->FirstThunk);
+        for (; names->u1.AddressOfData; names++, addrs++) {
+            if (names->u1.Ordinal & IMAGE_ORDINAL_FLAG) {
+                continue;
+            }
+            IMAGE_IMPORT_BY_NAME *by_name = (IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData);
+            if (strcmp((const char *)by_name->Name, function) == 0) {
+                DWORD old;
+                VirtualProtect(&addrs->u1.Function, sizeof(void *), PAGE_READWRITE, &old);
+                addrs->u1.Function = (DWORD)(uintptr_t)replacement;
+                VirtualProtect(&addrs->u1.Function, sizeof(void *), old, &old);
+                patched++;
+            }
+        }
+    }
+    return patched;
+}
+
+/* FNV-1a, folded over every value printed for a tick. */
+static uint64_t fnv = 0;
+static void fnv_bytes(const void *data, size_t len)
+{
+    const unsigned char *p = (const unsigned char *)data;
+    for (size_t i = 0; i < len; i++) {
+        fnv = (fnv ^ p[i]) * 0x100000001b3ull;
+    }
+}
+
+static void usage(void)
+{
+    fprintf(stderr,
+            "usage: oracle.exe DLL CONTENT_DIR SCENARIO TICKS [--objects] [--every N]\n"
+            "  DLL          path to TiberianDawn.dll\n"
+            "  CONTENT_DIR  folder with the classic MIX files (e.g. ...\\TIBERIAN_DAWN\\CD1\\)\n"
+            "  SCENARIO     campaign scenario name, e.g. SCG01EA (GDI), SCB05EA (Nod), SCJ01EA\n"
+            "  TICKS        number of game ticks to run\n"
+            "  --objects    print every object, not just the digest\n"
+            "  --every N    only read and print the state every N ticks (and the last)\n");
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 5) {
+        usage();
+        return 2;
+    }
+    const char *dll_path = argv[1];
+    const char *content = argv[2];
+    const char *name = argv[3];
+    int ticks = atoi(argv[4]);
+    int objects = 0;
+    int every = 1;
+    for (int i = 5; i < argc; i++) {
+        if (strcmp(argv[i], "--objects") == 0) {
+            objects = 1;
+        } else if (strcmp(argv[i], "--every") == 0 && i + 1 < argc) {
+            every = atoi(argv[++i]);
+        } else {
+            usage();
+            return 2;
+        }
+    }
+    if (every < 1) {
+        every = 1;
+    }
+
+    /* SC<player><number><E|W><variation>, as Set_Scenario_Name (INI.CPP) builds it. */
+    if (strlen(name) != 7 || _strnicmp(name, "SC", 2) != 0) {
+        fprintf(stderr, "scenario must look like SCG01EA\n");
+        return 2;
+    }
+    const char *faction;
+    switch (toupper((unsigned char)name[2])) {
+    case 'G':
+        faction = "GDI";
+        break;
+    case 'B':
+        faction = "NOD";
+        break;
+    case 'J':
+        faction = "Jurassic";
+        break;
+    default:
+        fprintf(stderr, "only campaign scenarios (SCG, SCB, SCJ) are supported\n");
+        return 2;
+    }
+    int scenario = (name[3] - '0') * 10 + (name[4] - '0');
+    int direction = toupper((unsigned char)name[5]) == 'W' ? 1 : 0;
+    int variation = toupper((unsigned char)name[6]) - 'A';
+
+    /* Keep the digest output byte-identical to td-headless's (no CRLF). */
+    _setmode(_fileno(stdout), _O_BINARY);
+    setvbuf(stderr, NULL, _IONBF, 0);
+
+    HMODULE dll = LoadLibraryA(dll_path);
+    if (!dll) {
+        fprintf(stderr, "LoadLibrary(%s) failed: %lu\n", dll_path, GetLastError());
+        return 1;
+    }
+    patch_import(dll, "MessageBoxA", fake_message_box);
+    int hooks = 0;
+    if (!getenv("ORACLE_REAL_CLOCK")) {
+        hooks = patch_import(dll, "timeGetTime", fake_time) + patch_import(dll, "GetTickCount", fake_time) +
+                patch_import(dll, "QueryPerformanceCounter", fake_perf_counter);
+    }
+
+    VersionFn version = (VersionFn)GetProcAddress(dll, "CNC_Version");
+    AddModPathFn add_mod_path = (AddModPathFn)GetProcAddress(dll, "CNC_Add_Mod_Path");
+    InitFn init = (InitFn)GetProcAddress(dll, "CNC_Init");
+    StartFn start = (StartFn)GetProcAddress(dll, "CNC_Start_Instance_Variation");
+    AdvanceFn advance = (AdvanceFn)GetProcAddress(dll, "CNC_Advance_Instance");
+    StateFn state = (StateFn)GetProcAddress(dll, "CNC_Get_Game_State");
+    if (!version || !add_mod_path || !init || !start || !advance || !state) {
+        fprintf(stderr, "missing CNC_* exports\n");
+        return 1;
+    }
+    unsigned int api = version(0x102);
+    printf("# oracle dll_api=0x%x clock_hooks=%d object_struct=%u\n", api, hooks, (unsigned)sizeof(CNCObjectStruct));
+    if (api != 0x102) {
+        fprintf(stderr, "unexpected DLL API version 0x%x (driver mirrors 0x102)\n", api);
+        return 1;
+    }
+
+    /*
+     * CNC_Init registers CCLOCAL.MIX etc. before any content directory is
+     * set; a mod path is the only search path it honours at that point.
+     */
+    add_mod_path(content);
+    init("", on_event);
+    /* build_level is ignored for campaign maps; -1 = no sabotaged structure. */
+    if (!start(scenario, variation, direction, 1, faction, "GAME_NORMAL", content, -1, name)) {
+        fprintf(stderr, "CNC_Start_Instance_Variation failed\n");
+        return 1;
+    }
+    printf("# started %s (scenario %d, direction %d, variation %d, %s)\n", name, scenario, direction, variation,
+           faction);
+
+    unsigned int buffer_size = 8 * 1024 * 1024;
+    unsigned char *buffer = (unsigned char *)malloc(buffer_size);
+    for (int tick = 0; tick <= ticks; tick++) {
+        if (tick > 0 && !advance(0)) {
+            printf("# advance returned false at tick %d (game over)\n", tick);
+            break;
+        }
+        if (tick % every != 0 && tick != ticks) {
+            continue;
+        }
+        memset(buffer, 0, buffer_size);
+        if (!state(GAME_STATE_LAYERS, 0, buffer, buffer_size)) {
+            fprintf(stderr, "CNC_Get_Game_State(LAYERS) failed at tick %d\n", tick);
+            return 1;
+        }
+        CNCObjectListStruct *list = (CNCObjectListStruct *)buffer;
+        fnv = 0xcbf29ce484222325ull;
+        int roots = 0;
+        for (int i = 0; i < list->Count; i++) {
+            CNCObjectStruct *o = &list->Objects[i];
+            /* One draw call per sub-shape; keep the first record of each object. */
+            int seen = 0;
+            for (int j = i - 1; j >= 0 && !seen; j--) {
+                seen = list->Objects[j].CNCInternalObjectPointer == o->CNCInternalObjectPointer;
+            }
+            if (seen) {
+                continue;
+            }
+            roots++;
+            int fields[] = {o->Type, o->ID, o->Owner, o->CenterCoordX, o->CenterCoordY, o->Strength, o->ShapeIndex};
+            fnv_bytes(o->TypeName, strnlen(o->TypeName, sizeof(o->TypeName)));
+            fnv_bytes(fields, sizeof(fields));
+            if (objects) {
+                const char *type = (o->Type >= 0 && o->Type < 10) ? TYPE_NAMES[o->Type] : "?";
+                printf("  %s %s id=%d owner=%d center=%u,%u strength=%d shape=%u\n", type, o->TypeName, o->ID,
+                       o->Owner, o->CenterCoordX, o->CenterCoordY, o->Strength, o->ShapeIndex);
+            }
+        }
+        printf("tick %d objects=%d digest=%016llx\n", tick, roots, (unsigned long long)fnv);
+        fflush(stdout);
+    }
+    return 0;
+}
