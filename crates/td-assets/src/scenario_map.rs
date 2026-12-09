@@ -7,12 +7,14 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use td_data::{BUILDINGS, INFANTRY, OVERLAYS, SMUDGES, TEMPLATES, TERRAINS, Theater, UNITS};
+use td_data::{ANIMS, BUILDINGS, INFANTRY, OVERLAYS, SMUDGES, TEMPLATES, TERRAINS, Theater, UNITS};
 use td_formats::{IconSet, Palette, Profile, Shp, TranslucentTable, unit_shadow};
 use td_sim::house::Remap;
 use td_sim::layer::ObjectRef;
 use td_sim::map::{MAP_CELL_H, MAP_CELL_W, MapBounds, TemplateArt, theater_from_ini};
-use td_sim::sprites::{Art, Sprite, building_sprites, coord_pixel, infantry_sprite, unit_sprites};
+use td_sim::sprites::{
+    Art, Sprite, anim_sprite, building_sprites, coord_pixel, infantry_sprite, unit_sprites,
+};
 use td_sim::world::World;
 
 use crate::game_data::GameData;
@@ -37,6 +39,7 @@ pub struct TheaterArt {
     infantry: Vec<Option<Shp>>,
     wake: Option<Shp>,
     war_factory_door: Option<Shp>,
+    anims: Vec<Option<Shp>>,
     /// Building, unit and infantry shapes whose file isn't in the archives.
     pub missing_objects: Vec<String>,
     pub palette: Palette,
@@ -138,6 +141,7 @@ impl TheaterArt {
         let infantry = objects(INFANTRY.iter().map(|i| format!("{}.SHP", i.name)).collect())?;
         let mut extras = objects(vec!["WAKE.SHP".into(), "WEAP2.SHP".into()])?.into_iter();
         let (wake, war_factory_door) = (extras.next().flatten(), extras.next().flatten());
+        let anims = objects(ANIMS.iter().map(|a| format!("{}.SHP", a.name)).collect())?;
 
         let pal_name = format!("{}.PAL", theater.root());
         let palette = Palette::from_bytes(&data.read(&pal_name)?).context(pal_name)?;
@@ -154,6 +158,7 @@ impl TheaterArt {
             infantry,
             wake,
             war_factory_door,
+            anims,
             missing_objects,
             palette,
             shadow,
@@ -193,6 +198,7 @@ impl TheaterArt {
             Art::Infantry(id) => Self::shape(&self.infantry, id),
             Art::Wake => self.wake.as_ref(),
             Art::WarFactoryDoor => self.war_factory_door.as_ref(),
+            Art::Anim(id) => Self::shape(&self.anims, id),
         }
     }
 }
@@ -200,6 +206,10 @@ impl TheaterArt {
 impl TemplateArt for TheaterArt {
     fn icon_map_entry(&self, ttype: u8, icon: u8) -> Option<u8> {
         self.set(ttype)?.map_entry(icon)
+    }
+
+    fn anim_frames(&self, anim: i8) -> Option<u16> {
+        Self::shape(&self.anims, anim).map(Shp::frame_count)
     }
 }
 
@@ -383,10 +393,11 @@ pub fn render_map(map: &World, art: &TheaterArt) -> Page {
                 }
             }
             ObjectRef::Infantry(i) => {
-                page.draw_sprite(art, &infantry_sprite(&map.infantry[i]));
+                page.draw_sprite(art, &infantry_sprite(&map.infantry[i], map.frame));
             }
             // Not drawn yet: aircraft art isn't loaded.
             ObjectRef::Aircraft(_) => {}
+            ObjectRef::Anim(i) => page.draw_sprite(art, &anim_sprite(&map.anims[i])),
         }
     }
     page

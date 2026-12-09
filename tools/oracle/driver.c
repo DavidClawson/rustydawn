@@ -102,6 +102,10 @@ typedef bool(__cdecl *StateFn)(int, uint64_t, unsigned char *, unsigned int);
 typedef bool(__cdecl *SelectFn)(uint64_t, int, int);
 typedef void(__cdecl *ClearSelectionFn)(uint64_t);
 typedef void(__cdecl *UnitRequestFn)(int, uint64_t);
+typedef void(__cdecl *InputFn)(int, unsigned char, uint64_t, int, int, int, int);
+
+/* DLLInterface.h InputRequestEnum. */
+enum { INPUT_REQUEST_COMMAND_AT_POSITION = 9 };
 
 /* DLLInterface.h DllObjectTypeEnum and UnitRequestEnum. */
 enum { DLL_INFANTRY = 1, DLL_UNIT = 2, DLL_AIRCRAFT = 3, DLL_BUILDING = 4 };
@@ -146,7 +150,10 @@ static int read_commands(const char *path)
         char kind[16] = "";
         int fields = sscanf(p, "%d %15s %15s %d", &c.tick, c.verb, kind, &c.id);
         int ok = fields >= 2;
-        if (ok && strcmp(c.verb, "select") == 0) {
+        if (ok && strcmp(c.verb, "move") == 0) {
+            /* move CELL: a left click on the cell's centre. */
+            ok = sscanf(p, "%d %15s %d", &c.tick, c.verb, &c.id) == 3;
+        } else if (ok && strcmp(c.verb, "select") == 0) {
             ok = fields == 4;
             c.kind = strcmp(kind, "infantry") == 0   ? DLL_INFANTRY
                      : strcmp(kind, "unit") == 0     ? DLL_UNIT
@@ -347,7 +354,7 @@ static void usage(void)
             "  --every N    only read and print the state every N ticks (and the last)\n"
             "  --shroud     draw the player's shroud: # mapped, a-l shadow icon 0-11, . neither\n"
             "  --commands   a command log (td_sim::command): lines of `TICKS COMMAND`, e.g.\n"
-            "               `30 select unit 0`, `30 guard`, `60 stop`, `61 clear`, `90 scatter`\n");
+            "               `30 select unit 0`, `30 guard`, `60 stop`, `61 clear`, `90 scatter`, `90 move 1428`\n");
 }
 
 int main(int argc, char **argv)
@@ -468,8 +475,9 @@ int main(int argc, char **argv)
     SelectFn select_object = (SelectFn)GetProcAddress(dll, "CNC_Select_Object");
     ClearSelectionFn clear_selection = (ClearSelectionFn)GetProcAddress(dll, "CNC_Clear_Object_Selection");
     UnitRequestFn unit_request = (UnitRequestFn)GetProcAddress(dll, "CNC_Handle_Unit_Request");
+    InputFn input = (InputFn)GetProcAddress(dll, "CNC_Handle_Input");
     if (!version || !add_mod_path || !init || !start || !start_custom || !advance || !state || !select_object ||
-        !clear_selection || !unit_request) {
+        !clear_selection || !unit_request || !input) {
         fprintf(stderr, "missing CNC_* exports\n");
         return 1;
     }
@@ -518,6 +526,14 @@ int main(int argc, char **argv)
         return 1;
     }
     int shroud_width = ((int *)buffer)[2];
+    /*
+     * The Remaster's Set_Tactical_Position always puts the view at the map's
+     * top-left corner, so a click is measured in pixels (24 per cell) from
+     * there, with no tab bar above it.
+     */
+    /* The export's rectangle has a one-cell border round the playable area. */
+    int map_x = ((int *)buffer)[0] + 1;
+    int map_y = ((int *)buffer)[1] + 1;
     int next_command = 0;
     for (int tick = 0; tick <= ticks; tick++) {
         /* The commands given after the previous tick's line. */
@@ -533,6 +549,10 @@ int main(int argc, char **argv)
                 unit_request(INPUT_UNIT_STOP, 0);
             } else if (strcmp(c->verb, "scatter") == 0) {
                 unit_request(INPUT_UNIT_SCATTER, 0);
+            } else if (strcmp(c->verb, "move") == 0) {
+                int px = (c->id % 64 - map_x) * 24 + 12;
+                int py = (c->id / 64 - map_y) * 24 + 12;
+                input(INPUT_REQUEST_COMMAND_AT_POSITION, 0, 0, px, py, 0, 0);
             }
         }
         if (tick > 0 && !advance(0)) {

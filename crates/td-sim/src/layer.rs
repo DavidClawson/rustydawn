@@ -12,6 +12,7 @@ pub enum ObjectRef {
     Infantry(usize),
     Building(usize),
     Aircraft(usize),
+    Anim(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +61,15 @@ impl Layer {
             if self.entries[i + 1].sort_y < self.entries[i].sort_y {
                 self.entries.swap(i, i + 1);
             }
+        }
+    }
+
+    /// Takes an object out of the layer, keeping the others' order.
+    ///
+    /// port: LAYER.CPP LayerClass::Delete (through MapClass::Remove)
+    pub fn remove(&mut self, object: ObjectRef) {
+        if let Some(at) = self.entries.iter().position(|e| e.object == object) {
+            self.entries.remove(at);
         }
     }
 

@@ -148,6 +148,7 @@ impl World {
             ObjectRef::Infantry(i) => self.infantry[i].coord,
             ObjectRef::Building(i) => self.buildings[i].coord,
             ObjectRef::Aircraft(i) => self.aircraft[i].coord,
+            ObjectRef::Anim(i) => self.anims[i].coord,
         }
     }
 
@@ -168,6 +169,7 @@ impl World {
             ObjectRef::Infantry(i) => Some(self.infantry[i].house),
             ObjectRef::Building(i) => Some(self.buildings[i].house),
             ObjectRef::Aircraft(i) => Some(self.aircraft[i].house),
+            ObjectRef::Anim(i) => self.anims[i].owner,
         }
     }
 
@@ -178,6 +180,8 @@ impl World {
             ObjectRef::Infantry(i) => self.infantry[i].next,
             ObjectRef::Building(i) => self.buildings[i].next,
             ObjectRef::Aircraft(i) => self.aircraft[i].next,
+            // Animations don't occupy cells.
+            ObjectRef::Anim(_) => None,
         }
     }
 
@@ -188,13 +192,14 @@ impl World {
             ObjectRef::Infantry(i) => self.infantry[i].next = next,
             ObjectRef::Building(i) => self.buildings[i].next = next,
             ObjectRef::Aircraft(i) => self.aircraft[i].next = next,
+            ObjectRef::Anim(_) => unreachable!("animations don't occupy cells"),
         }
     }
 
     /// Which houses have discovered the object (none for trees and rocks).
     pub fn discovered_by(&self, object: ObjectRef) -> u16 {
         match object {
-            ObjectRef::Terrain(_) => 0,
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) => 0,
             ObjectRef::Unit(i) => self.units[i].discovered,
             ObjectRef::Infantry(i) => self.infantry[i].discovered,
             ObjectRef::Building(i) => self.buildings[i].discovered,
@@ -205,7 +210,7 @@ impl World {
     fn set_discovered(&mut self, object: ObjectRef, house: House) {
         let bit = house.bit();
         match object {
-            ObjectRef::Terrain(_) => {}
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) => {}
             ObjectRef::Unit(i) => self.units[i].discovered |= bit,
             ObjectRef::Infantry(i) => self.infantry[i].discovered |= bit,
             ObjectRef::Building(i) => self.buildings[i].discovered |= bit,
@@ -262,8 +267,54 @@ impl World {
         if self.cells[c].is_visible(player) {
             self.revealed(object, player);
         }
-        if let ObjectRef::Terrain(_) = object {
-            self.cells[c].has_terrain = true;
+        match object {
+            ObjectRef::Building(_) => self.cells[c].building = true,
+            ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => self.cells[c].vehicle = true,
+            ObjectRef::Terrain(_) => self.cells[c].has_terrain = true,
+            ObjectRef::Infantry(_) | ObjectRef::Anim(_) => {}
+        }
+    }
+
+    /// Takes an object out of the cells it covers.
+    ///
+    /// port: MAP.CPP MapClass::Pick_Up
+    pub(crate) fn pick_up(&mut self, object: ObjectRef) {
+        let origin = i32::from(coord_cell(self.coord_of(object)));
+        for &offset in self.occupy_list(object) {
+            let n = origin + i32::from(offset);
+            if (0..MAP_CELL_TOTAL as i32).contains(&n) {
+                self.occupy_up(n as CellNumber, object);
+                self.cells[n as usize].recalc_attributes();
+            }
+        }
+    }
+
+    /// Removes an object from a cell's list.
+    ///
+    /// port: CELL.CPP CellClass::Occupy_Up
+    fn occupy_up(&mut self, cell: CellNumber, object: ObjectRef) {
+        let c = usize::from(cell);
+        if self.cells[c].occupier == Some(object) {
+            self.cells[c].occupier = self.next_of(object);
+            self.set_next(object, None);
+        } else {
+            let mut cursor = self.cells[c].occupier;
+            while let Some(o) = cursor {
+                let next = self.next_of(o);
+                if next == Some(object) {
+                    let after = self.next_of(object);
+                    self.set_next(o, after);
+                    self.set_next(object, None);
+                    break;
+                }
+                cursor = next;
+            }
+        }
+        match object {
+            ObjectRef::Building(_) => self.cells[c].building = false,
+            ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => self.cells[c].vehicle = false,
+            ObjectRef::Terrain(_) => self.cells[c].has_terrain = false,
+            ObjectRef::Infantry(_) | ObjectRef::Anim(_) => {}
         }
     }
 
@@ -312,7 +363,7 @@ impl World {
         if house == self.scenario.player {
             self.set_discovered(object, house);
             if owner == house {
-                self.look(object);
+                self.look(object, false);
             }
         }
         if let ObjectRef::Building(id) = object {
@@ -324,11 +375,13 @@ impl World {
         true
     }
 
-    /// Maps the cells around an object that belongs to a person.
+    /// Maps the cells around an object that belongs to a person. An
+    /// `incremental` look (a soldier stepping into a new cell) only maps the
+    /// sight circle's rim.
     ///
     /// port: UNIT.CPP UnitClass::Look, INFANTRY.CPP InfantryClass::Look,
     /// BUILDING.CPP BuildingClass::Look (aircraft and trees don't look)
-    fn look(&mut self, object: ObjectRef) {
+    pub(crate) fn look(&mut self, object: ObjectRef, incremental: bool) {
         let (house, cell, range) = match object {
             ObjectRef::Unit(i) => {
                 let u = &self.units[i];
@@ -348,10 +401,10 @@ impl World {
                 self.sight_from(b.house, coord_cell(b.center_coord()), range, false);
                 return;
             }
-            ObjectRef::Terrain(_) | ObjectRef::Aircraft(_) => return,
+            ObjectRef::Terrain(_) | ObjectRef::Aircraft(_) | ObjectRef::Anim(_) => return,
         };
         if self.is_human(house) && range > 0 {
-            self.sight_from(house, cell, range, false);
+            self.sight_from(house, cell, range, incremental);
         }
     }
 

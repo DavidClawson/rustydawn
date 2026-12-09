@@ -6,6 +6,8 @@
 
 #[rustfmt::skip] // generated; see tools/gen_aircraft.py
 mod aircraft;
+#[rustfmt::skip] // generated; see tools/gen_anims.py
+mod anims;
 #[rustfmt::skip] // generated; see tools/gen_buildings.py
 mod buildings;
 #[rustfmt::skip] // generated; see tools/gen_infantry.py
@@ -22,6 +24,7 @@ mod terrains;
 mod units;
 
 pub use aircraft::AIRCRAFT;
+pub use anims::ANIMS;
 pub use buildings::BUILDINGS;
 pub use infantry::INFANTRY;
 pub use overlays::OVERLAYS;
@@ -696,6 +699,9 @@ pub struct InfantryType {
     pub primary: i8,
     /// The second weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `secondary`).
     pub secondary: i8,
+    /// Top speed in leptons per tick at full throttle (C++ `MaxSpeed`, an
+    /// `MPHType`).
+    pub max_speed: u8,
     /// The animation sequences, [`DO_COUNT`] of them indexed by `DO_*` (C++ `DoControls`).
     /// The constructor copies them all from its `do_table` argument (the `*Dos` arrays);
     /// the per-sequence overrides after that loop are compiled out (`#ifdef cuts`).
@@ -975,5 +981,69 @@ mod tests {
         let chan = InfantryType::get(19).unwrap();
         assert_eq!((chan.name, chan.ammo), ("CHAN", 10));
         assert!(InfantryType::from_name("E7").is_none());
+    }
+}
+
+/// An animation type: an explosion, fire, smoke, the move flash, ...
+///
+/// port: TYPE.H AnimTypeClass
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnimTypeInfo {
+    /// The AnimType number.
+    pub id: i8,
+    /// The shape file's name (C++ `name`, member `IniName`).
+    pub name: &'static str,
+    /// The frame that covers the most ground, when craters and scorch marks are
+    /// left (C++ `Biggest`).
+    pub biggest: i16,
+    /// The frame rate follows the game speed (C++ `IsNormalized`).
+    pub is_normalized: bool,
+    /// Leaves a scorch mark (C++ `IsScorcher`).
+    pub is_scorcher: bool,
+    /// Leaves a crater (C++ `IsCraterForming`).
+    pub is_crater_forming: bool,
+    /// Sticks to a gunboat in its cell (C++ `IsSticky`).
+    pub is_sticky: bool,
+    /// Drawn in the ground layer rather than the air (C++ `IsGroundLayer`).
+    pub is_ground_layer: bool,
+    /// A flame thrower's flame (C++ `IsFlameThrower`).
+    pub is_flame_thrower: bool,
+    /// Damage per tick to the object it is attached to, in 1/256ths (C++
+    /// `Damage`).
+    pub damage: u16,
+    /// Ticks between frames (C++ `Delay`).
+    pub delay: u8,
+    /// First frame (C++ `Start`).
+    pub start: i16,
+    /// Frame a loop restarts at (C++ `LoopStart`).
+    pub loop_start: i16,
+    /// Frame a loop ends at; -1 means the last (C++ `LoopEnd`).
+    pub loop_end: i16,
+    /// Number of frames; -1 means as many as the shape file has (C++
+    /// `Stages`).
+    pub stages: i16,
+    /// Times it plays; -1 forever (C++ `Loops`).
+    pub loops: i8,
+    /// The animation that follows it, or [`ANIM_NONE`] (C++ `ChainTo`).
+    pub chain_to: i8,
+    /// C++ `VirtualStages` (the Remaster's high-resolution stand-ins).
+    pub virtual_stages: i16,
+    /// C++ `VirtualAnim`.
+    pub virtual_anim: i8,
+}
+
+/// No animation.
+pub const ANIM_NONE: i8 = -1;
+
+impl AnimTypeInfo {
+    /// Looks up an animation type by number. `None` for [`ANIM_NONE`] or an
+    /// unknown number.
+    pub fn get(id: i8) -> Option<&'static AnimTypeInfo> {
+        usize::try_from(id).ok().and_then(|i| ANIMS.get(i))
+    }
+
+    /// The first animation type with this shape name.
+    pub fn from_name(name: &str) -> Option<&'static AnimTypeInfo> {
+        ANIMS.iter().find(|a| a.name.eq_ignore_ascii_case(name))
     }
 }

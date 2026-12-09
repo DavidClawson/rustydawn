@@ -67,7 +67,8 @@ base = re.search(r"\)\s*:\s*TechnoTypeClass\s*\(", after)
 passed = dict(zip(constructor_params(techno, "TechnoTypeClass"), call_args(after, base.end() - 1)))
 for param, arg in [("bool is_theater", "is_theater"), ("int ammo", "ammo"),
                    ("unsigned short strength", "strength"), ("int sightrange", "sightrange"),
-                   ("WeaponType primary", "primary"), ("WeaponType secondary", "secondary")]:
+                   ("WeaponType primary", "primary"), ("WeaponType secondary", "secondary"),
+                   ("MPHType maxspeed", "maxspeed")]:
     if passed.get(param) != arg:
         fail(f"InfantryTypeClass passes {passed.get(param)} as TechnoTypeClass's {param}, expected {arg}")
 body_start = after.index("{", base.end())
@@ -116,6 +117,20 @@ if len(pointer_vars) != len(enum):
     fail(f"Pointers[] has {len(pointer_vars)} entries for {len(enum)} InfantryType values")
 
 
+mph_enum = re.search(r"typedef enum MPHType\s*:\s*unsigned char\s*\{(.*?)\}\s*MPHType;", defines, re.S)
+if not mph_enum:
+    fail("no MPHType enum in DEFINES.H")
+MPH = {name: int(value) for name, value in re.findall(r"(MPH_\w+)\s*=\s*(\d+)", mph_enum.group(1))}
+if len(MPH) != len(re.findall(r"MPH_\w+", mph_enum.group(1))):
+    fail("an MPHType value has no explicit number")
+
+
+def mph(var, v):
+    if v not in MPH:
+        fail(f"{var}: unknown speed {v}")
+    return MPH[v]
+
+
 def rust_name(name):
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).upper()
 
@@ -142,6 +157,7 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"is_civilian: {boolean(var, a['is_civilian'])}, is_theater: {boolean(var, a['is_theater'])}, "
         f"is_fraidy_cat: {boolean(var, a['is_fraidycat'])}, "
         f"primary: {weapon(var, a['primary'], defines)}, secondary: {weapon(var, a['secondary'], defines)}, "
+        f"max_speed: {mph(var, a['maxspeed'])}, "
         f"do_controls: &{rust_name(m.group(1))} }}, // {enum_name} ({var})"
     )
 if set(used) != set(tables):

@@ -16,6 +16,10 @@
 //! # Tank 0 guards the area it stands in.
 //! 30 select unit 0
 //! 30 guard
+//! # Soldier 2 walks to cell 1428.
+//! 60 clear
+//! 60 select infantry 2
+//! 60 move 1428
 //! ```
 //!
 //! port: DLLInterface.cpp (CNC_Select_Object, CNC_Clear_Object_Selection,
@@ -26,8 +30,13 @@ use std::fmt;
 
 use td_data::WEAPON_NONE;
 
+use crate::anim::ANIM_MOVE_FLASH;
+use crate::coord::{Coordinate, cell_coord};
+use crate::house::House;
 use crate::layer::ObjectRef;
+use crate::map::{CellNumber, MAP_CELL_TOTAL};
 use crate::mission::Mission;
+use crate::path::MoveType;
 use crate::target::Target;
 use crate::world::World;
 
@@ -46,6 +55,10 @@ pub enum Command {
     Stop,
     /// The selection scatters (`INPUT_UNIT_SCATTER`).
     Scatter,
+    /// A left click on the middle of a cell, which sends the selection there
+    /// (`INPUT_REQUEST_COMMAND_AT_POSITION`). Clicking on an object, to select
+    /// or attack it, isn't ported.
+    Move(CellNumber),
 }
 
 /// An order on its way to an object.
@@ -64,6 +77,38 @@ pub enum Event {
     Idle(ObjectRef),
     /// Get out of the way (`SCATTER`).
     Scatter(ObjectRef),
+    /// An animation to show, such as the flash where a move order lands
+    /// (`ANIMATION`).
+    Animation {
+        anim: i8,
+        owner: House,
+        coord: Coordinate,
+    },
+}
+
+/// What a click would have a selected object do.
+///
+/// port: DEFINES.H ActionType (the ones ported)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Action {
+    None,
+    /// Go there.
+    Move,
+    /// Go as near as it can: the cell itself is blocked.
+    NoMove,
+}
+
+impl Action {
+    /// Lower is preferred when choosing which selected object's action the
+    /// click means.
+    ///
+    /// port: DISPLAY.CPP _priority_actions, get_action_priority
+    fn priority(self) -> usize {
+        match self {
+            Action::Move => 5,
+            Action::None | Action::NoMove => usize::MAX,
+        }
+    }
 }
 
 impl World {
@@ -106,6 +151,160 @@ impl World {
                     }
                 }
             }
+            Command::Move(cell) => self.click_cell(cell),
+        }
+    }
+
+    /// A left click on open ground: if the selection can do something there,
+    /// each selected object does what it can, and the first to act answers.
+    ///
+    /// port: DISPLAY.CPP TacticalClass::Action (no object under the cursor),
+    /// Best_Object_With_Action, DisplayClass::Mouse_Left_Release
+    fn click_cell(&mut self, cell: CellNumber) {
+        let Some(&first) = self.selection.first() else {
+            return;
+        };
+        // The best action among the selected kinds of object, each kind asked
+        // once, in selection order.
+        let mut best = first;
+        let mut best_priority = usize::MAX;
+        let mut checked = Vec::new();
+        for &object in &self.selection {
+            let kind = self.type_key(object);
+            if checked.contains(&kind) {
+                continue;
+            }
+            checked.push(kind);
+            let priority = self.what_action(object, cell).priority();
+            if priority < best_priority {
+                best_priority = priority;
+                best = object;
+                if priority == 0 {
+                    break;
+                }
+            }
+        }
+        if self.what_action(best, cell) == Action::None {
+            return;
+        }
+        // The click is on the cell's middle pixel, which is its centre.
+        let coord = cell_coord(cell);
+        self.allow_voice = true;
+        for object in self.selection.clone() {
+            let action = self.what_action(object, cell);
+            self.active_click_with(object, action, cell, coord);
+            if action != Action::None {
+                self.allow_voice = false;
+            }
+        }
+        self.allow_voice = true;
+    }
+
+    /// Which kind of object this is, for asking each kind once.
+    fn type_key(&self, object: ObjectRef) -> (u8, i8) {
+        match object {
+            ObjectRef::Infantry(i) => (0, self.infantry[i].itype),
+            ObjectRef::Unit(i) => (1, self.units[i].utype),
+            ObjectRef::Aircraft(i) => (2, self.aircraft[i].class().id),
+            ObjectRef::Building(i) => (3, self.buildings[i].btype),
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) => (4, 0),
+        }
+    }
+
+    /// What a click on `cell` would have the object do.
+    ///
+    /// Not ported yet: vehicles and aircraft (which answer nothing for now),
+    /// attacking walls, and the keyboard modifiers (force move, force fire,
+    /// guard area).
+    ///
+    /// port: TECHNO.CPP TechnoClass::What_Action (CELL), INFANTRY.CPP
+    /// InfantryClass::What_Action (CELL)
+    fn what_action(&self, object: ObjectRef, cell: CellNumber) -> Action {
+        let ObjectRef::Infantry(id) = object else {
+            return Action::None;
+        };
+        if self.infantry[id].house != self.scenario.player || !self.can_player_move(object) {
+            return Action::None;
+        }
+        if self.infantry_can_enter_cell(id, i32::from(cell)) <= MoveType::Cloak {
+            Action::Move
+        } else {
+            Action::NoMove
+        }
+    }
+
+    /// Carries out a click for one selected object: a move order, with a flash
+    /// where it lands if this object answers for the selection.
+    ///
+    /// port: FOOT.CPP FootClass::Active_Click_With (CELL)
+    fn active_click_with(
+        &mut self,
+        object: ObjectRef,
+        action: Action,
+        cell: CellNumber,
+        coord: Coordinate,
+    ) {
+        if action == Action::None {
+            return;
+        }
+        let player = self.scenario.player;
+        if action == Action::Move && self.allow_voice {
+            self.queue_event(Event::Animation {
+                anim: ANIM_MOVE_FLASH,
+                owner: player,
+                coord,
+            });
+        }
+        let aircraft = matches!(object, ObjectRef::Aircraft(_));
+        if !aircraft || self.cells[usize::from(cell)].is_visible(player) {
+            self.player_assign_mission(object, Mission::Move, None, Some(Target::Cell(cell)));
+        }
+    }
+
+    /// An order from the player: the object answers (if it is the one to
+    /// speak), and the order is queued.
+    ///
+    /// port: TECHNO.CPP TechnoClass::Player_Assign_Mission
+    fn player_assign_mission(
+        &mut self,
+        object: ObjectRef,
+        mission: Mission,
+        target: Option<Target>,
+        destination: Option<Target>,
+    ) {
+        if self.allow_voice {
+            debug_assert!(mission != Mission::Attack, "attack orders come with combat");
+            self.response_move(object);
+        }
+        self.queue_event(Event::MegaMission {
+            whom: object,
+            mission,
+            target,
+            destination,
+        });
+    }
+
+    /// The object acknowledges a move order. Only the choice of words is
+    /// ported: it uses up sound random numbers.
+    ///
+    /// port: INFANTRY.CPP InfantryClass::Response_Move, UNIT.CPP
+    /// UnitClass::Response_Move, AIRCRAFT.CPP AircraftClass::Response_Move
+    fn response_move(&mut self, object: ObjectRef) {
+        let replies = match object {
+            ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => 6,
+            ObjectRef::Infantry(i) => {
+                let class = self.infantry[i].class();
+                match class.name {
+                    "RMBO" => 3,
+                    "MOEBIUS" => 2,
+                    _ if class.is_civilian => 0,
+                    _ => 8,
+                }
+            }
+            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => 0,
+        };
+        if replies > 0 {
+            self.sim_random.irandom(0, replies - 1);
         }
     }
 
@@ -138,7 +337,7 @@ impl World {
             ObjectRef::Aircraft(i) => self.aircraft[i].class().is_selectable,
             ObjectRef::Building(i) => self.buildings[i].class().is_selectable,
             ObjectRef::Infantry(_) => true,
-            ObjectRef::Terrain(_) => false,
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) => false,
         };
         if selectable {
             self.selection.push(object);
@@ -165,7 +364,7 @@ impl World {
                     _ => 7,
                 }
             }
-            ObjectRef::Building(_) | ObjectRef::Terrain(_) => 0,
+            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => 0,
         };
         if replies > 0 {
             self.sim_random.irandom(0, replies - 1);
@@ -182,7 +381,7 @@ impl World {
             ObjectRef::Infantry(i) => self.infantry[i].class().primary,
             ObjectRef::Aircraft(i) => self.aircraft[i].class().primary,
             ObjectRef::Building(i) => self.buildings[i].class().primary,
-            ObjectRef::Terrain(_) => return false,
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) => return false,
         };
         self.owner_of(object)
             .is_some_and(|house| self.is_human(house))
@@ -203,7 +402,7 @@ impl World {
             }
             ObjectRef::Infantry(i) => self.infantry[i].house == self.scenario.player,
             ObjectRef::Aircraft(i) => self.aircraft[i].house == self.scenario.player,
-            ObjectRef::Building(_) | ObjectRef::Terrain(_) => false,
+            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => false,
         }
     }
 
@@ -263,6 +462,11 @@ impl World {
             Event::Scatter(_) => {
                 // Not ported yet: Scatter.
             }
+            Event::Animation { anim, owner, coord } => {
+                if let Some(id) = self.create_anim(anim, coord, 0, 1) {
+                    self.anims[id].owner = Some(owner);
+                }
+            }
         }
     }
 
@@ -273,10 +477,16 @@ impl World {
             ObjectRef::Aircraft(i) => self.aircraft.get(i).is_some(),
             ObjectRef::Building(i) => self.buildings.get(i).is_some(),
             ObjectRef::Terrain(i) => self.terrains.get(i).is_some(),
+            ObjectRef::Anim(i) => self.anims.get(i).is_some(),
         }
     }
 
+    /// port: FOOT.CPP FootClass::Assign_Mission (a soldier forgets its
+    /// path), MISSION.CPP MissionClass::Assign_Mission
     pub(crate) fn assign_mission(&mut self, object: ObjectRef, mission: Mission) {
+        if let ObjectRef::Infantry(i) = object {
+            self.infantry[i].path[0] = crate::path::END;
+        }
         if let Some(missions) = self.missions_mut(object) {
             missions.assign(mission);
         }
@@ -290,22 +500,27 @@ impl World {
         debug_assert!(target.is_none(), "targets come with combat");
         match object {
             ObjectRef::Unit(i) => self.units[i].tar_com = target,
-            ObjectRef::Infantry(i) => self.infantry[i].tar_com = target,
+            // port: INFANTRY.CPP InfantryClass::Assign_Target (a soldier
+            // forgets its path)
+            ObjectRef::Infantry(i) => {
+                self.infantry[i].path[0] = crate::path::END;
+                self.infantry[i].tar_com = target;
+            }
             ObjectRef::Aircraft(i) => self.aircraft[i].tar_com = target,
-            ObjectRef::Building(_) | ObjectRef::Terrain(_) => {}
+            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => {}
         }
     }
 
-    /// Sets where the object is heading. Its side effects (a soldier getting
-    /// up, a harvester docking, ...) come with movement.
+    /// Sets where the object is heading. Vehicles' side effects (a harvester
+    /// docking, ...) come with their movement.
     ///
     /// port: FOOT.CPP FootClass::Assign_Destination
     pub(crate) fn assign_destination(&mut self, object: ObjectRef, target: Option<Target>) {
         match object {
             ObjectRef::Unit(i) => self.units[i].nav_com = target,
-            ObjectRef::Infantry(i) => self.infantry[i].nav_com = target,
+            ObjectRef::Infantry(i) => self.infantry_assign_destination(i, target),
             ObjectRef::Aircraft(i) => self.aircraft[i].nav_com = target,
-            ObjectRef::Building(_) | ObjectRef::Terrain(_) => {}
+            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => {}
         }
     }
 
@@ -314,7 +529,7 @@ impl World {
             ObjectRef::Unit(i) => self.units[i].archive_target = target,
             ObjectRef::Infantry(i) => self.infantry[i].archive_target = target,
             ObjectRef::Aircraft(i) => self.aircraft[i].archive_target = target,
-            ObjectRef::Building(_) | ObjectRef::Terrain(_) => {}
+            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => {}
         }
     }
 
@@ -326,8 +541,11 @@ impl World {
     fn enter_idle_mode(&mut self, object: ObjectRef) {
         match object {
             ObjectRef::Unit(i) => self.unit_enter_idle_mode(i, false),
-            ObjectRef::Infantry(_) => self.assign_mission(object, Mission::Guard),
-            ObjectRef::Aircraft(_) | ObjectRef::Building(_) | ObjectRef::Terrain(_) => {}
+            ObjectRef::Infantry(i) => self.infantry_enter_idle_mode(i),
+            ObjectRef::Aircraft(_)
+            | ObjectRef::Building(_)
+            | ObjectRef::Terrain(_)
+            | ObjectRef::Anim(_) => {}
         }
     }
 }
@@ -381,6 +599,14 @@ impl CommandLog {
                 "guard" => Command::Guard,
                 "stop" => Command::Stop,
                 "scatter" => Command::Scatter,
+                "move" => {
+                    let cell = words
+                        .next()
+                        .and_then(|w| w.parse::<CellNumber>().ok())
+                        .filter(|&c| usize::from(c) < MAP_CELL_TOTAL)
+                        .ok_or_else(|| fail("expected a cell number"))?;
+                    Command::Move(cell)
+                }
                 _ => return Err(fail("unknown command")),
             };
             if words.next().is_some() {
@@ -411,6 +637,7 @@ impl fmt::Display for Command {
                     ObjectRef::Aircraft(i) => ("aircraft", i),
                     ObjectRef::Building(i) => ("building", i),
                     ObjectRef::Terrain(i) => ("terrain", i),
+                    ObjectRef::Anim(i) => ("anim", i),
                 };
                 write!(f, "select {kind} {id}")
             }
@@ -418,6 +645,7 @@ impl fmt::Display for Command {
             Command::Guard => f.write_str("guard"),
             Command::Stop => f.write_str("stop"),
             Command::Scatter => f.write_str("scatter"),
+            Command::Move(cell) => write!(f, "move {cell}"),
         }
     }
 }
@@ -477,6 +705,51 @@ mod tests {
     }
 
     #[test]
+    fn a_move_order_flashes_where_it_lands_and_the_first_soldier_answers() {
+        let ini = Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[INFANTRY]\r\n\
+              0=GoodGuy,E1,256,1300,0,Guard,0,None\r\n1=GoodGuy,E1,256,1300,1,Guard,0,None\r\n\
+              [STRUCTURES]\r\n0=GoodGuy,NUKE,256,1436,0,None\r\n",
+        );
+        let mut world = World::for_scenario("WALK", &ini, Theater::Temperate);
+        crate::infantry::read_ini(&ini, &mut world);
+        crate::building::read_ini(&ini, &mut world);
+        world.command(Command::Select(ObjectRef::Infantry(0)));
+        world.command(Command::Select(ObjectRef::Infantry(1)));
+        let voices = world.sim_random.index();
+
+        world.command(Command::Move(1428));
+        // One reply, one flash, and both soldiers sent.
+        assert_eq!(world.sim_random.index(), voices + 1);
+        let flash = Event::Animation {
+            anim: ANIM_MOVE_FLASH,
+            owner: House::Good,
+            coord: cell_coord(1428),
+        };
+        let orders: Vec<_> = (0..2)
+            .map(|i| Event::MegaMission {
+                whom: ObjectRef::Infantry(i),
+                mission: Mission::Move,
+                target: None,
+                destination: Some(Target::Cell(1428)),
+            })
+            .collect();
+        assert_eq!(world.out_list, [(0, flash), (0, orders[0]), (0, orders[1])]);
+
+        // Onto the power plant: no flash, but they still go as near as they can.
+        world.out_list.clear();
+        world.command(Command::Move(1436));
+        assert_eq!(world.sim_random.index(), voices + 2);
+        assert_eq!(world.out_list.len(), 2);
+        assert!(
+            world
+                .out_list
+                .iter()
+                .all(|(_, e)| matches!(e, Event::MegaMission { .. }))
+        );
+    }
+
+    #[test]
     fn unarmed_soldiers_cannot_guard_but_can_stop() {
         let mut world = orders_map();
         world.command(Command::Select(ObjectRef::Infantry(0)));
@@ -488,9 +761,10 @@ mod tests {
 
     #[test]
     fn logs_round_trip() {
-        let text = "# a comment\n\n30 select unit 0\n30 select infantry 4\n30 guard\n60 stop\n61 clear\n90 scatter\n";
+        let text = "# a comment\n\n30 select unit 0\n30 select infantry 4\n30 guard\n60 stop\n61 clear\n90 scatter\n90 move 1428\n";
         let log = CommandLog::parse(text).unwrap();
-        assert_eq!(log.entries.len(), 6);
+        assert_eq!(log.entries.len(), 7);
+        assert_eq!(log.at(90)[1], Command::Move(1428));
         assert_eq!(log.at(30)[1], Command::Select(ObjectRef::Infantry(4)));
         assert_eq!(CommandLog::parse(&log.to_string()).unwrap(), log);
     }
@@ -504,6 +778,8 @@ mod tests {
             "30 select unit",
             "30 guard now",
             "30 stop\n29 stop",
+            "30 move",
+            "30 move 4096",
         ] {
             assert!(CommandLog::parse(bad).is_err(), "{bad}");
         }

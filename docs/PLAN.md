@@ -509,5 +509,41 @@ queues, patrols, pathfinding, AI fixes, ...
         a game plays out.
       - Result: `ORDERS.INI` with its log matches the real game for 3,000
         ticks, as do the other four test maps.
-  - Next: Phase 3, movement. Campaign maps part at tick 2 because soldiers
-    start walking.
+- **Phase 3, first slice (2026-12-08): move orders and soldiers walking:**
+  - Commands: `move CELL`, a left click on the middle of a cell. The oracle
+    driver sends it as `CNC_Handle_Input` (`INPUT_REQUEST_COMMAND_AT_POSITION`)
+    at the cell's pixel in the map's view. Ported:
+    - the click (`Best_Object_With_Action`, `Mouse_Left_Release`);
+    - a soldier's `What_Action` (move or go-as-near-as-you-can);
+    - `Active_Click_With`, `Player_Assign_Mission` and `Response_Move` (one
+      `Sim_Random` draw for the first object only);
+    - the `ANIMATION` event that puts the move flash where the order lands.
+  - Animations (`td_sim::anim`, from `tools/gen_anims.py`): `AnimClass` far
+    enough for the move flash (ground layer, stages, loops, chaining).
+  - Pathfinding (`td_sim::path`): `Find_Path`, `Follow_Edge`,
+    `Register_Cell`, `Unravel_Loop` and `Optimize_Moves`, line for line.
+  - Soldiers walking (`td_sim::foot`):
+    - `Can_Enter_Cell`, spots and occupy bits, `Closest_Free_Spot`, `Mark`;
+    - `Start_Driver`, `Stop_Driver`, `Basic_Path` (including its quirk of
+      copying the best path but with the last search's length);
+    - the movement half of `InfantryClass::AI`, `Per_Cell_Process` (look,
+      lock, reveal), `Mission_Move`, `Assign_Destination`,
+      `Enter_Idle_Mode`;
+    - the direction maths from the assembly (`Desired_Facing256`,
+      `Desired_Facing8`, `Coord_Move`), and house alliances.
+  - Drawing: the Remaster holds a soldier's walk pose for two frames after it
+    stops if it still has a path.
+  - Found on the way: `Target_Something_Nearby` assigns whatever it finds,
+    even nothing, and a soldier's `Assign_Target` always clears its path. So
+    a soldier stopped mid-step forgets the rest of its path once its guard
+    mission next wakes, which is what decides its pose when it stops.
+  - Result: `WALK.INI` with `WALK.CMD` matches the real game for 3,000 ticks,
+    as do the other five test maps. The command log covers:
+    - a rifleman walking round a line of trees and back;
+    - two soldiers sent to one cell;
+    - two sent onto a power plant;
+    - a civilian stopped partway.
+  - Not ported yet: vehicles and aircraft moving, crawling, fear and
+    scattering, and clicks on objects.
+  - Next: vehicles moving (DRIVE.CPP: tracks, turning, speed), then the
+    campaign maps' soldiers and vehicles setting off.

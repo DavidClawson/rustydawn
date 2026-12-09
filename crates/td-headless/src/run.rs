@@ -31,6 +31,7 @@ const UNIT: (i32, &str) = (2, "UNIT");
 const AIRCRAFT: (i32, &str) = (3, "AIR");
 const BUILDING: (i32, &str) = (4, "BLDG");
 const TERRAIN: (i32, &str) = (5, "TERR");
+const ANIM: (i32, &str) = (6, "ANIM");
 
 /// The objects on the map in ground-layer order, as `CNC_Get_Game_State(LAYERS)`
 /// reports them. The frame each object draws with needs the art: a damaged
@@ -110,7 +111,20 @@ fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
                     owner: f.house as i32,
                     center: f.coord,
                     strength: i32::from(f.strength),
-                    shape: i32::from(infantry_sprite(f).frame),
+                    shape: i32::from(infantry_sprite(f, world.frame).frame),
+                }
+            }
+            ObjectRef::Anim(i) => {
+                let a = &world.anims[i];
+                // Animations have ObjectClass's default strength.
+                Record {
+                    kind: ANIM,
+                    name: a.class().name,
+                    id: i,
+                    owner: a.owner.map_or(-1, |h| h as i32),
+                    center: a.coord,
+                    strength: 255,
+                    shape: i32::from(a.shape()),
                 }
             }
         })

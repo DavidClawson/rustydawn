@@ -158,6 +158,32 @@ pub static REMAP_LTBLUE: Remap = Remap {
     ]),
 };
 
+/// Each house's allies, one bit per house: itself, the houses its `Allies=`
+/// line names, and for GDI with no such line, the neutral house.
+///
+/// port: HOUSE.CPP HouseClass::HouseClass (Make_Ally(house)),
+/// HouseClass::Read_INI (Allies)
+pub fn read_allies(ini: &td_formats::Profile) -> [u16; House::ALL.len()] {
+    House::ALL.map(|house| {
+        let mut allies = house.bit();
+        let list = ini
+            .string(house.ini_name(), "Allies", 127)
+            .unwrap_or_default();
+        if list.is_empty() {
+            if house == House::Good {
+                allies |= House::Neutral.bit();
+            }
+        } else {
+            for name in td_formats::strtok(&list, ", \t") {
+                if let Some(other) = House::from_name(name) {
+                    allies |= other.bit();
+                }
+            }
+        }
+        allies
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -60,6 +60,16 @@ pub struct Cell {
     /// The first object occupying the cell; the rest follow through each object's
     /// `next` (C++ `OccupierPtr` and `ObjectClass::Next`).
     pub occupier: Option<ObjectRef>,
+    /// Which of the five infantry spots are taken: bit 0 the centre, then
+    /// top-left, top-right, bottom-left, bottom-right (C++ `Flag.Composite`
+    /// bits 0-4).
+    pub spots: u8,
+    /// A vehicle or aircraft occupies the cell (C++ `Flag.Occupy.Vehicle`).
+    pub vehicle: bool,
+    /// A building occupies the cell (C++ `Flag.Occupy.Building`).
+    pub building: bool,
+    /// Whose soldiers stand in the cell (C++ `InfType`).
+    pub inf_type: Option<House>,
     /// Which houses have mapped the cell (seen it at least once), one bit per
     /// house number (C++ `IsMappedByPlayerMask`).
     pub mapped: u16,
@@ -81,6 +91,10 @@ impl Default for Cell {
             smudge_data: 0,
             has_terrain: false,
             occupier: None,
+            spots: 0,
+            vehicle: false,
+            building: false,
+            inf_type: None,
             mapped: 0,
             visible: 0,
         }
@@ -91,6 +105,16 @@ impl Cell {
     /// port: CELL.CPP CellClass::Is_Mapped
     pub fn is_mapped(&self, house: House) -> bool {
         self.mapped & house.bit() != 0
+    }
+
+    /// All five spots are taken.
+    pub fn spots_full(&self) -> bool {
+        self.spots & 0x1F == 0x1F
+    }
+
+    /// port: CELL.H CellClass::Is_Spot_Free
+    pub fn is_spot_free(&self, spot: u8) -> bool {
+        self.spots & (1 << spot) == 0
     }
 
     /// port: CELL.CPP CellClass::Is_Visible
@@ -355,6 +379,12 @@ pub trait TemplateArt {
     /// The icon map entry for cell `icon` of template `ttype` (0xFF means "no icon"),
     /// or `None` if that template has no art loaded in this theater.
     fn icon_map_entry(&self, ttype: u8, icon: u8) -> Option<u8>;
+
+    /// How many frames an animation type's shape file has, for the types whose
+    /// frame count comes from their art. `None` if it isn't loaded.
+    fn anim_frames(&self, _anim: i8) -> Option<u16> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

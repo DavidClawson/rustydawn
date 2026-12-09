@@ -6,8 +6,9 @@
 //! logic has run: animations are on their first frame, nothing is moving, firing,
 //! harvesting or recoiling, and doors are shut.
 
-use td_data::{BSTATE_ACTIVE, BSTATE_AUX1, BSTATE_AUX2, BSTATE_IDLE, DO_STAND_READY};
+use td_data::{BSTATE_ACTIVE, BSTATE_AUX1, BSTATE_AUX2, BSTATE_IDLE, DO_STAND_READY, DO_WALK};
 
+use crate::anim::Anim;
 use crate::building::Building;
 use crate::coord::{Coordinate, coord_x, coord_y, lepton_to_pixel};
 use crate::dir::{BODY_SHAPE, Dir, HUMAN_SHAPE, dir_facing, facing_to_32};
@@ -29,6 +30,8 @@ pub enum Art {
     Wake,
     /// `WEAP2.SHP`: the weapons factory's door, drawn over the building.
     WarFactoryDoor,
+    /// `NAME.SHP` of an animation type.
+    Anim(i8),
 }
 
 /// One shape draw, centred on (`x`, `y`) in map pixels (SHAPE_CENTER).
@@ -117,6 +120,24 @@ pub fn building_frame(b: &Building, frame_count: u16) -> u16 {
         }
     }
     shapenum.max(0) as u16
+}
+
+/// An animation's frame, centred on its position.
+///
+/// Not ported yet: the translucent and white-translucent drawing some types use
+/// (the move flash is one), and the Remaster's high-resolution stand-ins.
+///
+/// port: ANIM.CPP AnimClass::Draw_It
+pub fn anim_sprite(a: &Anim) -> Sprite {
+    let (x, y) = coord_pixel(a.coord);
+    Sprite {
+        art: Art::Anim(a.atype),
+        frame: a.shape(),
+        x,
+        y,
+        remap: None,
+        shadow: false,
+    }
 }
 
 /// A building's shapes: the building, then (weapons factory only) its door.
@@ -272,18 +293,27 @@ pub fn unit_sprites(u: &Unit) -> Vec<Sprite> {
     out
 }
 
-/// A soldier's shape: its animation's frame for its facing, drawn 2 pixels left
-/// of and 4 below its spot.
+/// A soldier's shape at `frame`: its animation's frame for its facing, drawn 2
+/// pixels left of and 4 below its spot. As in the Remaster, a soldier who
+/// stopped walking within the last two frames but still has a path is drawn
+/// walking, so it doesn't flicker between steps.
 ///
-/// Not ported yet: holding the walk pose for two ticks after stopping, and the
-/// boxing frames.
+/// Not ported yet: the boxing frames.
 ///
-/// port: INFANTRY.CPP InfantryClass::Draw_It
-pub fn infantry_sprite(i: &Infantry) -> Sprite {
+/// port: INFANTRY.CPP InfantryClass::Draw_It (WINDOW_VIRTUAL)
+pub fn infantry_sprite(i: &Infantry, frame: u32) -> Sprite {
     let class = i.class();
     let (x, y) = coord_pixel(i.coord);
     let facenum = HUMAN_SHAPE[facing_to_32(i.facing)];
-    let control = class.do_controls[i.doing.unwrap_or(DO_STAND_READY)];
+    let mut doit = i.doing.unwrap_or(DO_STAND_READY);
+    if doit == DO_STAND_READY
+        && i.stop_driver_frame != -1
+        && frame as i32 - i.stop_driver_frame <= 2
+        && i.path[0] != crate::path::END
+    {
+        doit = DO_WALK;
+    }
+    let control = class.do_controls[doit];
     let mut shapenum = i32::from(i.stage.stage) % i32::from(control.count.max(1));
     if control.jump != 0 {
         shapenum += i32::from(facenum) * i32::from(control.jump);
@@ -451,8 +481,18 @@ mod tests {
             doing: None,
             stage: crate::stage::Stage::default(),
             is_a_lemon: false,
+            path: [crate::path::END; crate::foot::CONQUER_PATH_MAX],
+            head_to: 0,
+            is_driving: false,
+            speed: 0,
+            path_delay: crate::mission::Countdown::new(0, 0),
+            try_try_again: crate::foot::PATH_RETRY,
+            is_new_nav_com: false,
+            stop_driver_frame: -1,
+            is_down: false,
+            is_locked: true,
         };
-        let s = infantry_sprite(&soldier);
+        let s = infantry_sprite(&soldier, 0);
         let c = class.do_controls[DO_STAND_READY];
         assert_eq!(
             i32::from(s.frame),

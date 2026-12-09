@@ -5,13 +5,15 @@
 //! Ported so far: the mission state machine; the guard missions of vehicles,
 //! soldiers, landed aircraft and buildings, as far as they go without finding
 //! targets; buildings' animations; and soldiers' animations and fidgets (in
-//! [`crate::infantry`]). Looking for targets (`Greatest_Threat`) comes with
+//! [`crate::infantry`]); and soldiers' move mission (their walking is in
+//! [`crate::foot`]). Looking for targets (`Greatest_Threat`) comes with
 //! combat; until then [`World::target_something_nearby`] finds nothing. Every
-//! other mission, and the rest of each class's AI (movement, turrets,
-//! cloaking, ...), isn't ported yet, and its objects just sleep.
+//! other mission, and the rest of each class's AI (vehicles' and aircraft's
+//! movement, turrets, cloaking, ...), isn't ported yet, and its objects just
+//! sleep.
 //!
 //! port: LOGIC.CPP LogicClass::AI, MISSION.CPP MissionClass::AI, each class's
-//! Mission_Guard and Enter_Idle_Mode
+//! Mission_Guard and Enter_Idle_Mode, FOOT.CPP FootClass::Mission_Move
 
 use td_data::{BSTATE_CONSTRUCTION, BSTATE_IDLE, LandType, WEAPON_NONE};
 
@@ -63,6 +65,7 @@ impl World {
             ObjectRef::Terrain(_) => {}
             ObjectRef::Building(id) => self.building_ai(id),
             ObjectRef::Infantry(id) => self.infantry_ai(id),
+            ObjectRef::Anim(id) => self.anim_ai(id),
             ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => {
                 // A vehicle takes up new orders when it's at a cell's centre
                 // (not driving) and its door (if any) is shut; an aircraft
@@ -205,7 +208,7 @@ impl World {
 
     fn missions(&self, object: ObjectRef) -> Option<&Missions> {
         match object {
-            ObjectRef::Terrain(_) => None,
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) => None,
             ObjectRef::Unit(i) => Some(&self.units[i].missions),
             ObjectRef::Infantry(i) => Some(&self.infantry[i].missions),
             ObjectRef::Building(i) => Some(&self.buildings[i].missions),
@@ -215,7 +218,7 @@ impl World {
 
     pub(crate) fn missions_mut(&mut self, object: ObjectRef) -> Option<&mut Missions> {
         match object {
-            ObjectRef::Terrain(_) => None,
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) => None,
             ObjectRef::Unit(i) => Some(&mut self.units[i].missions),
             ObjectRef::Infantry(i) => Some(&mut self.infantry[i].missions),
             ObjectRef::Building(i) => Some(&mut self.buildings[i].missions),
@@ -225,7 +228,7 @@ impl World {
 
     fn strength_of(&self, object: ObjectRef) -> i16 {
         match object {
-            ObjectRef::Terrain(_) => 0,
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) => 0,
             ObjectRef::Unit(i) => self.units[i].strength,
             ObjectRef::Infantry(i) => self.infantry[i].strength,
             ObjectRef::Building(i) => self.buildings[i].strength,
@@ -252,6 +255,7 @@ impl World {
             {
                 self.foot_mission_guard_area(object)
             }
+            Some(Mission::Move) => self.foot_mission_move(object),
             // Not ported yet: MissionClass's own handlers sleep for 30 seconds.
             _ => TICKS_PER_SECOND * 30,
         };
@@ -269,7 +273,7 @@ impl World {
             ObjectRef::Infantry(_) => self.foot_mission_guard(object),
             ObjectRef::Aircraft(i) => self.aircraft_mission_guard(i),
             ObjectRef::Building(i) => self.building_mission_guard(i),
-            ObjectRef::Terrain(_) => TICKS_PER_SECOND * 30,
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) => TICKS_PER_SECOND * 30,
         }
     }
 
@@ -290,8 +294,8 @@ impl World {
     /// back to it after straying, and otherwise idle there.
     ///
     /// Not ported yet: weapon ranges (taken as 0, so a unit counts as strayed
-    /// when it is more than a cell from its post; it can't be until movement is
-    /// ported), and approaching a target.
+    /// when it is more than a cell from its post; nothing strays until it can
+    /// chase a target), and approaching a target.
     ///
     /// port: FOOT.CPP FootClass::Mission_Guard_Area
     fn foot_mission_guard_area(&mut self, object: ObjectRef) -> i32 {
@@ -435,13 +439,24 @@ impl World {
         TICKS_PER_SECOND * 5
     }
 
-    /// Whether the object has, or now finds, something to attack.
+    /// Whether the object has, or now finds, something to attack. With no
+    /// target it always assigns what it finds, even nothing, which makes a
+    /// soldier forget its path.
     ///
-    /// Not ported yet: target acquisition (`Greatest_Threat`), which comes with
-    /// combat. Until then nothing is ever found.
+    /// Not ported yet: target acquisition (`Greatest_Threat`) and dropping a
+    /// target out of range, which come with combat. Until then nothing is
+    /// ever found.
     ///
     /// port: TECHNO.CPP TechnoClass::Target_Something_Nearby
-    pub(crate) fn target_something_nearby(&mut self, _object: ObjectRef) -> bool {
+    pub(crate) fn target_something_nearby(&mut self, object: ObjectRef) -> bool {
+        let tar_com = match object {
+            ObjectRef::Unit(i) => self.units[i].tar_com,
+            ObjectRef::Infantry(i) => self.infantry[i].tar_com,
+            ObjectRef::Aircraft(i) => self.aircraft[i].tar_com,
+            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => None,
+        };
+        debug_assert!(tar_com.is_none(), "targets come with combat");
+        self.assign_target(object, None);
         false
     }
 

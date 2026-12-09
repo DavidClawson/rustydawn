@@ -9,11 +9,13 @@
 #![deny(clippy::float_arithmetic)]
 
 pub mod aircraft;
+pub mod anim;
 pub mod building;
 pub mod command;
 pub mod coord;
 pub mod dir;
 pub mod fixed;
+pub mod foot;
 pub mod heap;
 pub mod house;
 pub mod infantry;
@@ -22,6 +24,7 @@ pub mod logic;
 pub mod map;
 pub mod mission;
 pub mod overlay;
+pub mod path;
 pub mod random;
 pub mod scenario;
 pub mod shroud;

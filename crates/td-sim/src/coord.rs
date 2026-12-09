@@ -4,6 +4,7 @@
 //!
 //! port: FUNCTION.H / MiscAsm.cpp coordinate helpers
 
+use crate::dir::Dir;
 use crate::map::CellNumber;
 
 pub type Coordinate = u32;
@@ -102,6 +103,155 @@ pub fn lepton_to_pixel(lepton: i32) -> i32 {
     (lepton * CELL_PIXEL_W + CELL_LEPTON_W / 2) / CELL_LEPTON_W
 }
 
+/// The cosine of each direction, times 127 (signed bytes).
+///
+/// port: COORD.CPP Move_Point (CosTable)
+#[rustfmt::skip]
+const COS_TABLE: [i8; 256] = [
+    0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45,
+    48, 51, 54, 57, 59, 62, 65, 67, 70, 73, 75, 78, 80, 82, 85, 87,
+    89, 91, 94, 96, 98, 100, 101, 103, 105, 107, 108, 110, 111, 113, 114, 116,
+    117, 118, 119, 120, 121, 122, 123, 123, 124, 125, 125, 126, 126, 126, 126, 126,
+    127, 126, 126, 126, 126, 126, 125, 125, 124, 123, 123, 122, 121, 120, 119, 118,
+    117, 116, 114, 113, 112, 110, 108, 107, 105, 103, 102, 100, 98, 96, 94, 91,
+    89, 87, 85, 82, 80, 78, 75, 73, 70, 67, 65, 62, 59, 57, 54, 51,
+    48, 45, 42, 39, 36, 33, 30, 27, 24, 21, 18, 15, 12, 9, 6, 3,
+    0, -3, -6, -9, -12, -15, -18, -21, -24, -27, -30, -33, -36, -39, -42, -45,
+    -48, -51, -54, -57, -59, -62, -65, -67, -70, -73, -75, -78, -80, -82, -85, -87,
+    -89, -91, -94, -96, -98, -100, -102, -103, -105, -107, -108, -110, -111, -113, -114, -116,
+    -117, -118, -119, -120, -121, -122, -123, -123, -124, -125, -125, -126, -126, -126, -126, -126,
+    -126, -126, -126, -126, -126, -126, -125, -125, -124, -123, -123, -122, -121, -120, -119, -118,
+    -117, -116, -114, -113, -112, -110, -108, -107, -105, -103, -102, -100, -98, -96, -94, -91,
+    -89, -87, -85, -82, -80, -78, -75, -73, -70, -67, -65, -62, -59, -57, -54, -51,
+    -48, -45, -42, -39, -36, -33, -30, -27, -24, -21, -18, -15, -12, -9, -6, -3,
+];
+
+/// The sine of each direction, times 127 (signed bytes; upward is positive).
+///
+/// port: COORD.CPP Move_Point (SinTable)
+#[rustfmt::skip]
+const SIN_TABLE: [i8; 256] = [
+    127, 126, 126, 126, 126, 126, 125, 125, 124, 123, 123, 122, 121, 120, 119, 118,
+    117, 116, 114, 113, 112, 110, 108, 107, 105, 103, 102, 100, 98, 96, 94, 91,
+    89, 87, 85, 82, 80, 78, 75, 73, 70, 67, 65, 62, 59, 57, 54, 51,
+    48, 45, 42, 39, 36, 33, 30, 27, 24, 21, 18, 15, 12, 9, 6, 3,
+    0, -3, -6, -9, -12, -15, -18, -21, -24, -27, -30, -33, -36, -39, -42, -45,
+    -48, -51, -54, -57, -59, -62, -65, -67, -70, -73, -75, -78, -80, -82, -85, -87,
+    -89, -91, -94, -96, -98, -100, -102, -103, -105, -107, -108, -110, -111, -113, -114, -116,
+    -117, -118, -119, -120, -121, -122, -123, -123, -124, -125, -125, -126, -126, -126, -126, -126,
+    -126, -126, -126, -126, -126, -126, -125, -125, -124, -123, -123, -122, -121, -120, -119, -118,
+    -117, -116, -114, -113, -112, -110, -108, -107, -105, -103, -102, -100, -98, -96, -94, -91,
+    -89, -87, -85, -82, -80, -78, -75, -73, -70, -67, -65, -62, -59, -57, -54, -51,
+    -48, -45, -42, -39, -36, -33, -30, -27, -24, -21, -18, -15, -12, -9, -6, -3,
+    0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45,
+    48, 51, 54, 57, 59, 62, 65, 67, 70, 73, 75, 78, 80, 82, 85, 87,
+    89, 91, 94, 96, 98, 100, 101, 103, 105, 107, 108, 110, 111, 113, 114, 116,
+    117, 118, 119, 120, 121, 122, 123, 123, 124, 125, 125, 126, 126, 126, 126, 126,
+];
+
+/// `value * distance / 128` as the original's 16-bit multiply computes it:
+/// the product's bits 7 to 22.
+///
+/// port: COORD.CPP calcx, calcy
+fn scale(value: i8, distance: u16) -> i16 {
+    let product = i32::from(value) * i32::from(distance as i16);
+    (product >> 7) as i16
+}
+
+/// Moves a coordinate `distance` leptons in direction `dir`.
+///
+/// port: COORD.CPP Coord_Move, Move_Point
+pub fn coord_move(start: Coordinate, dir: Dir, distance: u16) -> Coordinate {
+    let x = coord_x(start).wrapping_add(scale(COS_TABLE[usize::from(dir)], distance));
+    let y = coord_y(start).wrapping_sub(scale(SIN_TABLE[usize::from(dir)], distance));
+    xy_coord(x as u16, y as u16)
+}
+
+/// The direction (0-255, north 0, clockwise) from one point to another, as the
+/// original's assembly computes it. Due east comes out 63 and due south 127,
+/// and from a point to itself 255.
+///
+/// port: MiscAsm.cpp Desired_Facing256
+pub fn desired_facing256(srcx: i32, srcy: i32, dstx: i32, dsty: i32) -> Dir {
+    let mut quadrant: u32 = 0;
+    let mut major = dstx.wrapping_sub(srcx) as u32;
+    if (major as i32) < 0 {
+        major = major.wrapping_neg();
+        quadrant = 0xC0;
+    }
+    let mut minor = srcy.wrapping_sub(dsty) as u32;
+    if (minor as i32) < 0 {
+        quadrant ^= 0x40;
+        minor = minor.wrapping_neg();
+    }
+    let mut flip = (quadrant & 0x40) ^ 0x40;
+    if minor >= major {
+        std::mem::swap(&mut minor, &mut major);
+        flip ^= 0x40;
+    }
+    if minor & 0xFFFF_FF00 == 0 {
+        while major & 0xFFFF_FF00 != 0 {
+            major >>= 1;
+            minor >>= 1;
+        }
+    }
+    let mut value = if major == 0 {
+        0xFFFF_FFFF
+    } else {
+        ((u64::from(minor) << 8) / u64::from(major)) as u32
+    };
+    value >>= 3;
+    if flip != 0 {
+        flip -= 1;
+        value = value.wrapping_neg();
+    }
+    value.wrapping_add(flip).wrapping_add(quadrant) as u8
+}
+
+/// The nearest of the eight compass directions from one point to another.
+///
+/// port: MiscAsm.cpp Desired_Facing8
+pub fn desired_facing8(x1: i32, y1: i32, x2: i32, y2: i32) -> Dir {
+    const NEW_FACING8: [u8; 16] = [1, 2, 1, 0, 7, 6, 7, 0, 3, 2, 3, 4, 5, 6, 5, 4];
+    let mut index = 0;
+    let mut dy = y1.wrapping_sub(y2) as u32;
+    if (dy as i32) < 0 {
+        index += 1;
+        dy = dy.wrapping_neg();
+    }
+    index <<= 1;
+    let mut dx = x2.wrapping_sub(x1) as u32;
+    if (dx as i32) < 0 {
+        index += 1;
+        dx = dx.wrapping_neg();
+    }
+    let y_is_bigger = dx < dy;
+    let (small, big) = if y_is_bigger { (dx, dy) } else { (dy, dx) };
+    index = (index << 1) | usize::from(y_is_bigger);
+    index = (index << 1) | usize::from(small < big.wrapping_add(1) >> 1);
+    NEW_FACING8[index] << 5
+}
+
+/// port: FUNCTION.H Direction (COORDINATE)
+pub fn direction(from: Coordinate, to: Coordinate) -> Dir {
+    desired_facing256(
+        i32::from(coord_x(from)),
+        i32::from(coord_y(from)),
+        i32::from(coord_x(to)),
+        i32::from(coord_y(to)),
+    )
+}
+
+/// port: FUNCTION.H Direction8
+pub fn direction8(from: Coordinate, to: Coordinate) -> Dir {
+    desired_facing8(
+        i32::from(coord_x(from)),
+        i32::from(coord_y(from)),
+        i32::from(coord_x(to)),
+        i32::from(coord_y(to)),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,5 +297,46 @@ mod tests {
         assert_eq!(lepton_to_pixel(128), 12);
         assert_eq!(lepton_to_pixel(5), 0);
         assert_eq!(lepton_to_pixel(6), 1);
+    }
+
+    #[test]
+    fn facings_of_the_compass_points() {
+        // The assembly's quirks: east and south come out one short.
+        assert_eq!(desired_facing256(100, 100, 100, 0), 0);
+        assert_eq!(desired_facing256(100, 100, 200, 0), 32);
+        assert_eq!(desired_facing256(100, 100, 200, 100), 63);
+        assert_eq!(desired_facing256(100, 100, 100, 200), 127);
+        assert_eq!(desired_facing256(100, 100, 0, 100), 192);
+        assert_eq!(desired_facing256(100, 100, 100, 100), 255);
+        for (dx, dy, dir) in [
+            (0, -9, 0),
+            (9, -9, 32),
+            (9, 0, 64),
+            (9, 9, 96),
+            (0, 9, 128),
+            (-9, 9, 160),
+            (-9, 0, 192),
+            (-9, -9, 224),
+        ] {
+            assert_eq!(
+                desired_facing8(50, 50, 50 + dx, 50 + dy),
+                dir,
+                "({dx},{dy})"
+            );
+        }
+        // Nearer east than north-east.
+        assert_eq!(desired_facing8(50, 50, 60, 46), 64);
+    }
+
+    #[test]
+    fn moving_along_the_axes() {
+        // The tables run from -126 to 127, not to 128: a cell's move falls 2
+        // leptons short going north or east, and 4 going south or west.
+        let (x, y) = (9344, 9344);
+        let start = xy_coord(x, y);
+        assert_eq!(coord_move(start, 0, 0x100), xy_coord(x, y - 254));
+        assert_eq!(coord_move(start, 64, 0x100), xy_coord(x + 254, y));
+        assert_eq!(coord_move(start, 128, 0x100), xy_coord(x, y + 252));
+        assert_eq!(coord_move(start, 192, 0x100), xy_coord(x - 252, y));
     }
 }

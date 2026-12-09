@@ -10,6 +10,7 @@ use td_data::Theater;
 use td_formats::Profile;
 
 use crate::aircraft::Aircraft;
+use crate::anim::Anim;
 use crate::building::{self, Building};
 use crate::command::{Command, Event};
 use crate::coord::Coordinate;
@@ -35,6 +36,8 @@ pub const INFANTRY_MAX: usize = 500;
 pub const BUILDING_MAX: usize = 500;
 pub const TERRAIN_MAX: usize = 500;
 pub const AIRCRAFT_MAX: usize = 100;
+/// port: DEFINES.H ANIM_MAX
+pub const ANIM_MAX: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LoadError {
@@ -61,6 +64,13 @@ pub struct World {
     pub infantry: Heap<Infantry>,
     pub buildings: Heap<Building>,
     pub aircraft: Heap<Aircraft>,
+    pub anims: Heap<Anim>,
+    /// Each house's allies, one bit per house (C++ `HouseClass::Allies`).
+    pub allies: [u16; House::ALL.len()],
+    /// Each animation type's frame count, its art's where the table leaves it
+    /// to the art (C++ `AnimTypeClass::Stages`, filled in from
+    /// `Get_Build_Frame_Count`).
+    pub anim_stages: Vec<i16>,
     /// The ground layer (C++ `Map.Layer[LAYER_GROUND]`): draw order, and the order
     /// objects are listed in the digest.
     pub layer: Layer,
@@ -104,6 +114,9 @@ impl World {
             infantry: Heap::new(INFANTRY_MAX),
             buildings: Heap::new(BUILDING_MAX),
             aircraft: Heap::new(AIRCRAFT_MAX),
+            anims: Heap::new(ANIM_MAX),
+            allies: House::ALL.map(House::bit),
+            anim_stages: td_data::ANIMS.iter().map(|a| a.stages).collect(),
             layer: Layer::new(),
             logic: Vec::new(),
             selection: Vec::new(),
@@ -149,11 +162,18 @@ impl World {
             None if !ini.entries("TEMPLATE").is_empty() => return Err(LoadError::Templates),
             None => {}
         }
+        world.allies = crate::house::read_allies(ini);
         terrain::read_ini(ini, &mut world);
         unit::read_ini(ini, &mut world);
         infantry::read_ini(ini, &mut world);
         building::read_ini(ini, &mut world);
         overlay::read_ini(ini, &mut world.cells, false)?;
+        // AnimTypeClass::Stages of -1 means the art's frame count.
+        for (id, stages) in world.anim_stages.iter_mut().enumerate() {
+            if *stages == -1 {
+                *stages = art.anim_frames(id as i8).map_or(-1, |n| n as i16);
+            }
+        }
         smudge::read_ini(ini, &world.bounds, &mut world.cells);
         overpass(&mut world.cells, &world.bounds, &mut world.rand);
         Ok(world)
@@ -178,6 +198,7 @@ impl World {
             ObjectRef::Infantry(i) => self.infantry[i].sort_y(),
             ObjectRef::Building(i) => self.buildings[i].sort_y(),
             ObjectRef::Aircraft(i) => self.aircraft[i].sort_y(),
+            ObjectRef::Anim(i) => self.anims[i].sort_y(),
         }
     }
 
@@ -240,6 +261,15 @@ impl World {
             height: 62,
         };
         Self::new(ScenarioInfo::new(name, ini), bounds, theater, 1)
+    }
+}
+
+impl World {
+    /// Whether `house` counts `other` as a friend.
+    ///
+    /// port: HOUSE.CPP HouseClass::Is_Ally
+    pub fn is_ally(&self, house: House, other: Option<House>) -> bool {
+        other.is_some_and(|o| self.allies[house as usize] & o.bit() != 0)
     }
 }
 
