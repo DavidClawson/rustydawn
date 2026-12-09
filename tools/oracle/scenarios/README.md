@@ -54,12 +54,20 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `A10.INI` | Two A10s, the computer's reinforcements with no team: lent, they hunt, all going for the first one's target, and leave once out of bombs. |
 | `TRAN.INI` | Transport helicopters with no team, from the computer (east) and the player (north): each flies to the reinforcement waypoint (27), lands, lets its soldiers out one at a time (each held until clear of it), and, lent, flies home off the map. |
 | `TRANTEAM.INI` | Transport helicopters in teams: each side's moves to a waypoint (a clear landing zone near it), unloads for the team and leaves; the soldiers guard. A third, empty and alone, flies to a waypoint by the player's tank and lands. |
+| `HOVER.INI` | Hovercraft bringing reinforcements from the south onto a beach: the player's (two riflemen and a jeep, no team) lands, puts everyone down at once and stalls there with the jeep in front of it, as in the real game; the computer's (two grenadiers in a team) lands beside it, unloads and goes back off the map, and the team guards. Uses `HOVER.BIN`. |
+| `SHIP.INI` | Gunboats brought in by sea: one alone, lent, sails in from the east edge along the top row of water and on across the map; another, in a team, comes in the same way and heads for a waypoint on the water. Uses `SHIP.BIN`. |
 
 A map can have a command log beside it with the same name ending `.CMD`
 (the format is in `td_sim::command`); `compare.py` plays it in both engines.
 
 They are plain scenario INI files with CRLF line endings, like the game's own.
-There is no `[TEMPLATE]` or BIN file, so every cell is clear ground. Neither INI
+There is no `[TEMPLATE]` section, and no BIN file except `HOVER.BIN` and
+`SHIP.BIN`, so every cell is clear ground. Those two are written by a short
+script rather than in an editor: two bytes a cell (template, icon) for the
+whole 64x64 grid, water (`W1`, bytes 1, 0) on some rows and clear ground
+(0xFF, 0) on the rest. `HOVER.BIN` has water on rows 44 and down (the map's
+bottom four rows), which gives the hovercraft its beach; `SHIP.BIN` has it on
+rows 19 and up (the top four), the gunboats' shipping lane. Neither INI
 parser takes comments, so notes about a map go here rather than in the file.
 
 Keep each map to what is ported. Anything that isn't will make the two engines
@@ -85,10 +93,12 @@ part, often far from where the map's subject is. Things to keep out so far:
   player's men die, the real game makes no `rand()` call where ours breaks
   a tie between the bodies. Not understood yet; each weapon on its own
   matches.
-- **Reinforcements by sea, and special weapons.** The hovercraft (beach)
-  and gunboat (shipping) aren't ported, nor the Airstrike, Nuclear Missile
-  and Ion Cannon trigger actions, nor the computer's production (a factory
-  once "Production" has started it). Air reinforcements need waypoint 27.
+- **Special weapons, and the computer's production.** The Airstrike,
+  Nuclear Missile and Ion Cannon trigger actions aren't ported, nor the
+  computer's production (a factory once "Production" has started it).
+  Air reinforcements need waypoint 27, the hovercraft needs water at the
+  bottom of the map with land above it, and the gunboat a row of water
+  right across it.
 - **Teams that need what isn't ported.** Missions aimed at objects rather
   than cells, and the cargo plane. Also give any map with team types a
   `[Triggers]` section, even a trigger that never fires: without one the

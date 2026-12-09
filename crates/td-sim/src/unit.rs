@@ -72,6 +72,8 @@ pub struct Unit {
     pub radio: Option<ObjectRef>,
     /// Held in place by its radio contact while docking (C++ `IsTethered`).
     pub is_tethered: bool,
+    /// A loaned hovercraft heading off the map, done (C++ `IsReturning`).
+    pub is_returning: bool,
     /// Off the map: inside a refinery, or not yet brought on (C++
     /// `IsInLimbo`).
     pub is_in_limbo: bool,
@@ -123,6 +125,7 @@ impl Unit {
             drive: Drive::default(),
             radio: None,
             is_tethered: false,
+            is_returning: false,
             is_in_limbo: false,
             cargo: Vec::new(),
             door: crate::aircraft::Door::default(),
@@ -145,8 +148,14 @@ impl Unit {
     /// Vehicles sort half a cell below their centre, so they draw over infantry and
     /// trees just below them.
     ///
-    /// port: UNIT.CPP UnitClass::Sort_Y (not tethered hovercraft)
+    /// A hovercraft holding a passenger getting out sorts half a cell above
+    /// its centre instead, so the passenger draws over it.
+    ///
+    /// port: UNIT.CPP UnitClass::Sort_Y
     pub fn sort_y(&self) -> Coordinate {
+        if self.is_tethered && self.class().name == "LST" {
+            return coord_add(self.coord, 0xFF80_0000);
+        }
         coord_add(self.coord, 0x0080_0000)
     }
 }
@@ -185,6 +194,8 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         // The gunboat always starts heading west, to sail off the map.
         if class.name == "BOAT" {
             unit.facing = Facing::new(DIR_W);
+            // UnitClass::Unlimbo: its wake animates.
+            unit.stage.set_rate(2);
         }
         // `new UnitClass`: a heap slot, then the constructor's lemon roll.
         let house = unit.house;
@@ -293,8 +304,15 @@ impl World {
                     }
                 }
             }
-            debug_assert!(class.name != "LST", "the hovercraft's cargo isn't ported");
-            self.unit_lose_passengers(id, source);
+            if class.name == "LST" {
+                // Kill_Cargo: the hovercraft's passengers go down with it.
+                while let Some(passenger) = self.unit_detach_object(id) {
+                    self.record_the_kill(passenger, source);
+                    self.delete_limbo_object(passenger);
+                }
+            } else {
+                self.unit_lose_passengers(id, source);
+            }
             debug_assert!(
                 class.name != "MHQ",
                 "the MHQ's house giving up isn't ported"
@@ -361,10 +379,7 @@ impl World {
     /// port: UNIT.CPP UnitClass::~UnitClass (see [`World::unit_limbo`])
     pub(crate) fn delete_unit(&mut self, id: usize) {
         while let Some(passenger) = self.unit_detach_object(id) {
-            let ObjectRef::Infantry(p) = passenger else {
-                unreachable!("only soldiers ride in vehicles");
-            };
-            self.delete_limbo_infantry(p);
+            self.delete_limbo_object(passenger);
         }
         self.leave_team(ObjectRef::Unit(id));
         self.unit_limbo(id);

@@ -308,6 +308,15 @@ impl World {
         self.rand.irandom(0, 255) < house.lemon()
     }
 
+    /// Map.Layer[LAYER_GROUND].Sort(): one bubble pass, not a full sort.
+    ///
+    /// port: LAYER.CPP LayerClass::Sort
+    pub(crate) fn sort_ground_layer(&mut self) {
+        let mut layer = std::mem::take(&mut self.layer);
+        layer.sort_pass(|object| self.sort_y(object));
+        self.layer = layer;
+    }
+
     /// The coordinate `object` sorts by in its layer, as it is now.
     ///
     /// port: OBJECT.H ObjectClass::operator< (each class's Sort_Y)
@@ -315,7 +324,18 @@ impl World {
         match object {
             ObjectRef::Terrain(i) => self.terrains[i].sort_y(),
             ObjectRef::Unit(i) => self.units[i].sort_y(),
-            ObjectRef::Infantry(i) => self.infantry[i].sort_y(),
+            // A soldier getting out of a vehicle sorts a cell lower.
+            // port: FOOT.CPP FootClass::Sort_Y
+            ObjectRef::Infantry(i) => {
+                let soldier = &self.infantry[i];
+                if soldier.foot.is_unloading
+                    || (soldier.is_tethered && matches!(soldier.radio, Some(ObjectRef::Unit(_))))
+                {
+                    crate::coord::coord_add(soldier.coord, 0x0100_0000)
+                } else {
+                    soldier.sort_y()
+                }
+            }
             ObjectRef::Building(i) => self.buildings[i].sort_y(),
             ObjectRef::Aircraft(i) => self.aircraft[i].sort_y(),
             ObjectRef::Anim(i) => self.anim_sort_y(i),
@@ -354,10 +374,7 @@ impl World {
             self.command(command);
         }
 
-        // Map.Layer[LAYER_GROUND].Sort(): one bubble pass, not a full sort.
-        let mut layer = std::mem::take(&mut self.layer);
-        layer.sort_pass(|object| self.sort_y(object));
-        self.layer = layer;
+        self.sort_ground_layer();
 
         if !self.first_update {
             self.logic_ai();

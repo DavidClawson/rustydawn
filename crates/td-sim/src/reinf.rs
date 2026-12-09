@@ -8,8 +8,7 @@
 //! The first transport carries the others in. Aircraft carrying others, and
 //! the A10, are lent, and leave when done.
 //!
-//! Not ported yet: the hovercraft and the gunboat (by sea), and the cargo
-//! plane.
+//! Not ported yet: the cargo plane.
 //!
 //! port: REINF.CPP, DISPLAY.CPP DisplayClass::Calculated_Cell
 
@@ -119,7 +118,8 @@ impl World {
     /// port: UDATA.CPP UnitTypeClass::Create_One_Of, UNIT.CPP
     /// UnitClass::UnitClass
     pub(crate) fn create_unit(&mut self, class: &UnitType, house: House) -> Option<usize> {
-        let mut unit = Unit::new(class, house, 0, 0, self.frame);
+        // ObjectClass starts it at a bogus coordinate, all ones.
+        let mut unit = Unit::new(class, house, 0xFFFF_FFFF, 0, self.frame);
         unit.is_in_limbo = true;
         unit.foot.is_locked = false;
         let id = self.units.alloc(unit).ok()?;
@@ -223,6 +223,8 @@ impl World {
                         }
                     }
                 }
+                Source::Beach => return self.beach_cell(),
+                Source::Shipping => return self.shipping_cell(),
                 Source::EnemyBase | Source::HomeBase => return 0,
                 _ => {
                     debug_assert!(false, "reinforcements from {source:?} aren't ported");
@@ -233,6 +235,90 @@ impl World {
             if cell != 0 && self.cell_techno(cell as CellNumber).is_some() {
                 cell = 0;
             }
+        }
+        cell as CellNumber
+    }
+
+    /// Where a gunboat comes in: just off the east edge, on the first row
+    /// from the top that is water all the way across the map. 0 if there is
+    /// none.
+    ///
+    /// port: DISPLAY.CPP DisplayClass::Calculated_Cell (SOURCE_SHIPPING)
+    fn shipping_cell(&self) -> CellNumber {
+        let b = self.bounds;
+        let water =
+            |x: i32, y: i32| self.cells[(y * 64 + x) as usize].land == td_data::LandType::Water;
+        (0..b.height)
+            .find(|&y| (0..b.width).all(|x| water(b.x + x, b.y + y)))
+            .map_or(0, |y| ((b.y + y) * 64 + b.x + b.width) as CellNumber)
+    }
+
+    /// Where a hovercraft lands: of the columns with water along the bottom
+    /// of the map, the first land up from the water that is beach, clear
+    /// ground or road with nothing on it or the two cells above; preferring
+    /// columns with such neighbours both sides, the last one, or (with four
+    /// or more) one a quarter of the way back from the last. A row lower in
+    /// the desert. 0 if there is none.
+    ///
+    /// port: DISPLAY.CPP DisplayClass::Calculated_Cell (SOURCE_BEACH)
+    fn beach_cell(&self) -> CellNumber {
+        use td_data::LandType;
+        let b = self.bounds;
+        let xy = |x: i32, y: i32| y * 64 + x;
+        let land = |cell: i32| self.cells[(cell & 0xFFF) as usize].land;
+        let techno = |cell: i32| self.cell_techno((cell & 0xFFF) as CellNumber).is_some();
+        let terrain = |cell: i32| self.cells[(cell & 0xFFF) as usize].has_terrain;
+        let mut cells = Vec::new();
+        for x in 0..b.width {
+            if land(xy(x + b.x, b.height + b.y)) != LandType::Water
+                || land(xy(x + b.x, b.height + b.y - 1)) != LandType::Water
+            {
+                continue;
+            }
+            let mut newcell = 0;
+            for y in (0..=b.height).rev() {
+                newcell = xy(x + b.x, y + b.y);
+                if techno(newcell) || land(newcell) != LandType::Water {
+                    break;
+                }
+            }
+            if matches!(
+                land(newcell),
+                LandType::Beach | LandType::Clear | LandType::Road
+            ) && !techno(newcell)
+                && !terrain(newcell)
+                && !techno(newcell - 64)
+                && !terrain(newcell - 64)
+                && !terrain(newcell - 128)
+                && !techno(newcell - 128)
+            {
+                cells.push(newcell);
+                if cells.len() >= 64 {
+                    break;
+                }
+            }
+        }
+        let column = |c: i32| c & 63;
+        let alternate: Vec<i32> = (1..cells.len().saturating_sub(1))
+            .filter(|&i| {
+                column(cells[i - 1]) + 1 == column(cells[i])
+                    && column(cells[i + 1]) - 1 == column(cells[i])
+            })
+            .map(|i| cells[i])
+            .collect();
+        let pick = |list: &[i32]| {
+            let n = list.len();
+            if n < 4 { list[n - 1] } else { list[n - n / 4] }
+        };
+        let mut cell = if !alternate.is_empty() {
+            pick(&alternate)
+        } else if !cells.is_empty() {
+            pick(&cells)
+        } else {
+            0
+        };
+        if cell != 0 && self.theater == td_data::Theater::Desert {
+            cell += 64;
         }
         cell as CellNumber
     }
@@ -287,10 +373,6 @@ impl World {
         } else {
             self.houses[house as usize].edge
         };
-        debug_assert!(
-            !matches!(source, Source::Beach | Source::Shipping),
-            "reinforcements by sea aren't ported"
-        );
 
         // Make them all (as at the start, so the team takes them in limbo):
         // transports in one list, the rest in another.
@@ -393,6 +475,61 @@ impl World {
                 }
                 for rest in pending {
                     self.delete_reinforcement(rest);
+                }
+            }
+            // The hovercraft comes up from the bottom edge of the map,
+            // below its landing cell, carrying the rest.
+            Source::Beach => {
+                debug_assert!(made.len() == 1, "more than one hovercraft isn't ported");
+                let o = made[0];
+                let Made::Unit(u) = o else {
+                    unreachable!("the hovercraft is a vehicle")
+                };
+                let cell = self.calculated_cell(Source::Beach);
+                // (With no beach the original leaves it in limbo.)
+                debug_assert!(cell != 0, "a hovercraft with no beach isn't ported");
+                if cell != 0 {
+                    let b = self.bounds;
+                    let edge = (b.y + b.height) * 64 + (i32::from(cell) & 63);
+                    if self.reinforcement_unlimbo(o, edge, crate::dir::DIR_N) {
+                        if team.is_none() {
+                            let object = o.object();
+                            self.units[u].foot.is_locked = false;
+                            self.assign_mission(object, Mission::Unload);
+                            self.commence(object);
+                            self.assign_destination(object, Some(Target::Cell(cell)));
+                        }
+                    } else {
+                        if let Some(t) = team {
+                            self.delete_team(t);
+                        }
+                        self.delete_reinforcement(o);
+                        return false;
+                    }
+                }
+            }
+            // The gunboat sails in from the east edge, heading for the west.
+            Source::Shipping => {
+                debug_assert!(made.len() == 1, "more than a gunboat by sea isn't ported");
+                let o = made[0];
+                let Made::Unit(u) = o else {
+                    unreachable!("the gunboat is a vehicle")
+                };
+                let cell = i32::from(self.calculated_cell(Source::Shipping));
+                debug_assert!(cell != 0, "a gunboat with no shipping lane isn't ported");
+                self.units[u].is_a_loaner = true;
+                if self.reinforcement_unlimbo(o, cell, crate::dir::DIR_W) {
+                    let object = o.object();
+                    self.assign_mission(object, Mission::Guard);
+                    let y = i32::from(coord_cell(self.units[u].coord)) / 64;
+                    let west = (y * 64 + self.bounds.x - 1) as CellNumber;
+                    self.assign_destination(object, Some(Target::Cell(west)));
+                } else {
+                    if let Some(t) = team {
+                        self.delete_team(t);
+                    }
+                    self.delete_reinforcement(o);
+                    return false;
                 }
             }
             Source::Air => {

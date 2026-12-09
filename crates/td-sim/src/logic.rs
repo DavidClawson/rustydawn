@@ -752,7 +752,9 @@ impl World {
         }
     }
 
-    /// Not ported yet: the hovercraft (which unloads or leaves the map).
+    /// The hovercraft unloads (finding a beach first) if it has passengers,
+    /// else leaves the map; the gunboat hunts; the computer's harvesters
+    /// harvest.
     ///
     /// port: UNIT.CPP UnitClass::Mission_Guard
     fn unit_mission_guard(&mut self, id: usize) -> i32 {
@@ -760,6 +762,12 @@ impl World {
         let class = unit.class();
         let human = self.is_human(unit.house);
         if class.name == "LST" {
+            if !unit.cargo.is_empty() {
+                self.assign_mission(ObjectRef::Unit(id), Mission::Unload);
+                self.find_lz(id);
+            } else {
+                self.exit_map(id);
+            }
             return TICKS_PER_SECOND;
         }
         if class.name == "BOAT" {
@@ -823,9 +831,8 @@ impl World {
     /// An unarmed one forgets its target and destination and guards; a
     /// harvester (unless docking, or harvesting already) harvests instead if
     /// this is its first order, it is the computer's, or it is on Tiberium.
-    /// One that has arrived from a move ends any radio contact.
-    ///
-    /// Not ported yet: a loaned transport unloading.
+    /// One that has arrived from a move ends any radio contact. A loaned
+    /// transport with passengers and no team unloads.
     ///
     /// port: UNIT.CPP UnitClass::Enter_Idle_Mode (single player)
     pub(crate) fn unit_enter_idle_mode(&mut self, id: usize, initial: bool) {
@@ -850,11 +857,13 @@ impl World {
                 self.assign_target(object, None);
                 self.assign_destination(object, None);
                 order
+            } else if unit.is_a_loaner
+                && class.is_transporter
+                && !unit.cargo.is_empty()
+                && unit.foot.team.is_none()
+            {
+                Mission::Unload
             } else {
-                debug_assert!(
-                    !(unit.is_a_loaner && class.is_transporter),
-                    "a loaned transport unloading isn't ported"
-                );
                 self.assign_target(object, None);
                 self.assign_destination(object, None);
                 Mission::Guard
@@ -893,6 +902,11 @@ impl World {
         // TechnoClass::AI: the animation frame counter.
         unit.stage.graphic_logic();
         self.drive_ai(id);
+        // Gone off the map. (The original carries on with the deleted
+        // vehicle, which does nothing more.)
+        if self.units.get(id).is_none() {
+            return;
+        }
         self.turret_ai(id);
         self.tarcom_ai(id);
         // A vehicle left on guard outside the map, in no team, goes away.

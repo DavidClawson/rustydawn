@@ -472,7 +472,8 @@ impl World {
             return None;
         }
         let is_a_lemon = self.roll_lemon(house);
-        let mut soldier = Infantry::new(class, house, 0, 0, self.frame);
+        // ObjectClass starts it at a bogus coordinate, all ones.
+        let mut soldier = Infantry::new(class, house, 0xFFFF_FFFF, 0, self.frame);
         soldier.is_a_lemon = is_a_lemon;
         self.infantry.alloc(soldier).ok()
     }
@@ -817,7 +818,9 @@ impl Infantry {
         coord_cell(self.coord)
     }
 
-    /// port: FOOT.CPP FootClass::Sort_Y (not unloading or tethered)
+    /// See [`crate::world::World::sort_y`] for one getting out of a vehicle.
+    ///
+    /// port: FOOT.CPP FootClass::Sort_Y
     pub fn sort_y(&self) -> Coordinate {
         coord_add(self.coord, 0x0030_0000)
     }

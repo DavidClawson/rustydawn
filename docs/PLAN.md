@@ -917,3 +917,25 @@ queues, patrols, pathfinding, AI fixes, ...
   - Not ported yet: the hovercraft and gunboat, the cargo plane, and
     vehicles boarding transports.
   - Next: reinforcements by sea.
+- **Phase 5, fourth slice (2026-12-09): reinforcements by sea:**
+  - By beach: the hovercraft comes in from the bottom edge to the beach
+    (`Calculated_Cell`'s first land cell above the water), puts all its
+    passengers down at once in front of it, and goes back off the map,
+    lent; one in a team unloads for the team instead.
+  - By shipping lane: the gunboat comes in off the east edge on the first
+    row of water right across the map, lent, heading for the west edge.
+    Its wake animation is set going too, which only shows in drawing.
+  - Passengers are listed after the hovercraft while it carries them, as
+    the real game draws them. Soldiers still held by their transport keep
+    their destination when blocked, so they wait instead of falling back to
+    guard.
+  - Result: `HOVER.INI` and `SHIP.INI` (each with a script-written BIN for
+    its water) match the real game for 3,000 ticks; the other test maps
+    still match. Campaign maps matching for 300 ticks: seventeen, up from
+    fifteen (SCG01EA and SCG06EA, both to 1,500); SCG07EA, SCG11EA and
+    SCJ01EA match for longer.
+  - A debug build now stops on 35 of 71 campaign maps: the computer's
+    production (31), its repairs (2) and calling defenders (2).
+  - Not ported yet: the cargo plane, and vehicles boarding transports.
+    SCG09EA's gunboat reinforcement isn't reached in 3,000 ticks, so only
+    the test map checks it in a team.

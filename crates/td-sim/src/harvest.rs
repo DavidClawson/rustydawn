@@ -1062,10 +1062,10 @@ impl World {
         if matches!(unit.class().name, "BOAT" | "LST") {
             unit.is_a_loaner = true;
         }
-        debug_assert!(
-            unit.class().name != "BOAT",
-            "the gunboat's animation isn't ported"
-        );
+        // The gunboat's wake animates.
+        if unit.class().name == "BOAT" {
+            unit.stage.set_rate(2);
+        }
         let h = &mut self.houses[house as usize];
         h.uscan |= 1 << utype;
         h.active_uscan |= 1 << utype;

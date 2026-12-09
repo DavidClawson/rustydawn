@@ -544,6 +544,9 @@ impl World {
                     // Entering the next cell part way along a corner.
                     if index != 0 && raw.cell == index {
                         self.unit_per_cell_process(id, false);
+                        if self.units.get(id).is_none() {
+                            return false;
+                        }
                     }
 
                     // Switching onto the turning track for the next move.
@@ -578,6 +581,12 @@ impl World {
 
                                 self.unit_stop_driver(id);
                                 self.unit_per_cell_process(id, true);
+                                // (The original carries on with a vehicle
+                                // deleted here.)
+                                debug_assert!(
+                                    self.units.get(id).is_some(),
+                                    "a vehicle deleted turning into a cell isn't ported"
+                                );
                                 if self.unit_start_driver(id, c) {
                                     let foot = &mut self.units[id].foot;
                                     foot.speed = oldspeed;
@@ -606,6 +615,9 @@ impl World {
                     break;
                 }
             }
+            if self.units.get(id).is_none() {
+                return false;
+            }
             self.foot_mark(object, true);
         }
         self.units[id].drive.speed_accum = actual as u8;
@@ -629,14 +641,20 @@ impl World {
         if !self.unit_per_cell_dock(id, center) {
             return;
         }
-        // A loaned gunboat that has sailed off the map turns back across it.
+        // A loaned gunboat that has sailed off the map turns back across it;
+        // a loaned hovercraft, done, is gone.
         let unit = &self.units[id];
         let cell = unit.cell();
-        if center && unit.is_a_loaner && !self.bounds.contains(i32::from(cell)) {
-            debug_assert!(
-                unit.class().name == "BOAT",
-                "the hovercraft leaving isn't ported"
-            );
+        if center
+            && unit.is_a_loaner
+            && !self.bounds.contains(i32::from(cell))
+            && (unit.is_returning || unit.cargo.is_empty())
+        {
+            if unit.class().name != "BOAT" {
+                self.stun(object);
+                self.delete_unit(id);
+                return;
+            }
             let row = i32::from(cell) >> 6;
             let (edge, dir) = if i32::from(cell) & 63 <= self.bounds.x {
                 (row * 64 + self.bounds.x + self.bounds.width, DIR_E)
@@ -823,7 +841,9 @@ impl World {
     pub(crate) fn drive_ai(&mut self, id: usize) {
         if self.units[id].drive.track_number != -1 {
             self.while_moving(id);
-            let unit = &self.units[id];
+            let Some(unit) = self.units.get(id) else {
+                return;
+            };
             if unit.drive.track_number == -1 && (unit.nav_com.is_some() || unit.foot.path[0] != END)
             {
                 self.start_of_move(id);

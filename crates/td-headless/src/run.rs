@@ -58,6 +58,18 @@ fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
             }
             _ => Some(object),
         })
+        // The hovercraft draws its passengers on its deck, so they are
+        // listed after it (where they are: nowhere, until put down).
+        // port: UNIT.CPP UnitClass::Draw_It (UNIT_HOVER)
+        .flat_map(|object| {
+            let mut drawn = vec![object];
+            if let ObjectRef::Unit(i) = object
+                && world.units[i].class().name == "LST"
+            {
+                drawn.extend(world.units[i].cargo.iter().copied());
+            }
+            drawn
+        })
         .map(|object| match object {
             ObjectRef::Terrain(i) => {
                 let t = &world.terrains[i];
@@ -187,8 +199,9 @@ fn digest(records: &[Record]) -> u64 {
             r.kind.0,
             r.id as i32,
             r.owner,
-            i32::from(coord_x(r.center)),
-            i32::from(coord_y(r.center)),
+            // The driver's fields are unsigned shorts.
+            i32::from(coord_x(r.center) as u16),
+            i32::from(coord_y(r.center) as u16),
             r.strength,
             r.shape,
         ] {
@@ -257,8 +270,8 @@ fn tick_lines(world: &World, art: &TheaterArt, tick: u32, objects: bool) -> Vec<
                 r.name,
                 r.id,
                 r.owner,
-                coord_x(r.center),
-                coord_y(r.center),
+                coord_x(r.center) as u16,
+                coord_y(r.center) as u16,
                 r.strength,
                 r.shape
             ));

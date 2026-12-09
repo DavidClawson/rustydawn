@@ -13,7 +13,7 @@
 //! (the helicopter), AircraftClass::Exit_Object
 
 use crate::aircraft::FLIGHT_LEVEL;
-use crate::coord::{coord_cell, coord_move};
+use crate::coord::{coord_add, coord_cell, coord_move};
 use crate::dir::{DIR_N, DIR_NE, DIR_S, Dir, dir_facing, facing_dir};
 use crate::harvest::Radio;
 use crate::layer::ObjectRef;
@@ -44,7 +44,11 @@ impl World {
             return;
         };
         debug_assert!(
-            matches!(first, ObjectRef::Infantry(i) if !self.infantry[i].foot.is_down),
+            match first {
+                ObjectRef::Infantry(i) => !self.infantry[i].foot.is_down,
+                ObjectRef::Unit(u) => self.units[u].is_in_limbo,
+                _ => false,
+            },
             "boarding a vehicle isn't ported"
         );
         self.units[carrier]
@@ -162,6 +166,9 @@ impl World {
     /// port: UNIT.CPP UnitClass::Mission_Unload (the APC)
     pub(crate) fn unit_mission_unload(&mut self, id: usize) -> i32 {
         let class = self.units[id].class();
+        if class.name == "LST" {
+            return self.hovercraft_mission_unload(id);
+        }
         debug_assert!(
             class.name == "APC",
             "unloading a {} isn't ported",
@@ -257,15 +264,14 @@ impl World {
     pub(crate) fn unit_lose_passengers(&mut self, id: usize, source: Option<ObjectRef>) {
         let coord = self.units[id].coord;
         while let Some(passenger) = self.unit_detach_object(id) {
-            let ObjectRef::Infantry(p) = passenger else {
-                unreachable!("only soldiers ride in vehicles");
-            };
-            if self.infantry_unlimbo(p, coord, DIR_N, false) {
+            if let ObjectRef::Infantry(p) = passenger
+                && self.infantry_unlimbo(p, coord, DIR_N, false)
+            {
                 self.look(passenger, false);
                 self.infantry_scatter(p, 0, true, false);
             } else {
                 self.record_the_kill(passenger, source);
-                self.delete_limbo_infantry(p);
+                self.delete_limbo_object(passenger);
             }
         }
     }
@@ -424,6 +430,171 @@ impl World {
             _ => unreachable!("no other unload step"),
         }
         10
+    }
+
+    /// The hovercraft unloading: once all its passengers are off, it leaves
+    /// the map (out of any team).
+    ///
+    /// port: UNIT.CPP UnitClass::Mission_Unload (the hovercraft)
+    fn hovercraft_mission_unload(&mut self, id: usize) -> i32 {
+        match self.units[id].missions.status {
+            0 => {
+                if self.unload_hovercraft_process(id) {
+                    self.units[id].missions.status = 1;
+                }
+            }
+            _ => {
+                self.leave_team(ObjectRef::Unit(id));
+                self.exit_map(id);
+            }
+        }
+        TICKS_PER_SECOND
+    }
+
+    /// Once landed (nowhere left to go, not turning, not holding anyone),
+    /// the hovercraft puts all its passengers down at once on its own cell,
+    /// spread over the five spots, each heading straight on for the cell
+    /// ahead of it at half speed; the second out (or the only one) is held
+    /// by radio until clear. Nothing happens if the cell ahead is off the
+    /// map, holds a vehicle, or the first passenger couldn't go there.
+    /// True once it is empty.
+    ///
+    /// port: UNIT.CPP UnitClass::Unload_Hovercraft_Process
+    fn unload_hovercraft_process(&mut self, id: usize) -> bool {
+        let object = ObjectRef::Unit(id);
+        let unit = &self.units[id];
+        if unit.is_tethered || unit.drive.is_rotating {
+            return false;
+        }
+        let Some(&first) = unit.cargo.first() else {
+            return true;
+        };
+        if self.target_legal(unit.nav_com) {
+            return false;
+        }
+        let (coord, facing) = (unit.coord, unit.facing.current);
+        let cell = adjacent(i32::from(coord_cell(coord)), dir_facing(facing) as i8);
+        self.foot_mark(object, false);
+        let has_unit = self
+            .occupiers((cell & 0xFFF) as CellNumber)
+            .any(|o| matches!(o, ObjectRef::Unit(_)));
+        if self.bounds.contains(cell)
+            && !has_unit
+            && self.can_enter_cell(first, cell) == MoveType::Ok
+        {
+            let mut count = 0;
+            let mut secondary = None;
+            while let Some(u) = self.unit_detach_object(id) {
+                if u != first && secondary.is_none() {
+                    secondary = Some(u);
+                }
+                debug_assert!(count < 5, "more than five on a hovercraft isn't ported");
+                let at = coord_add(
+                    coord & 0xFF00_FF00,
+                    crate::infantry::STOPPING_COORD_ABS[count],
+                );
+                self.scenario_init += 1;
+                let placed = match u {
+                    ObjectRef::Infantry(i) => self.infantry_unlimbo(i, at, DIR_N, true),
+                    ObjectRef::Unit(v) => self.unit_unlimbo(v, at, DIR_N, true),
+                    _ => unreachable!("only soldiers and vehicles are carried"),
+                };
+                if placed {
+                    self.assign_mission(u, Mission::Move);
+                    let target = Some(Target::Cell(cell as CellNumber));
+                    let heading = match u {
+                        ObjectRef::Infantry(i) => {
+                            self.infantry[i].nav_com = target;
+                            self.infantry[i].facing
+                        }
+                        ObjectRef::Unit(v) => {
+                            self.units[v].nav_com = target;
+                            self.units[v].facing.current
+                        }
+                        _ => unreachable!(),
+                    };
+                    let foot = self.foot_mut(u);
+                    foot.path[0] = dir_facing(heading) as i8;
+                    foot.path[1] = crate::path::END;
+                    foot.speed = 0x80;
+                    foot.is_unloading = true;
+                    self.look(u, false);
+                } else {
+                    self.delete_limbo_object(u);
+                }
+                self.scenario_init -= 1;
+                count += 1;
+            }
+            let held = secondary.unwrap_or(first);
+            if self.transmit(object, Radio::Hello, Some(held)) == Radio::Roger {
+                self.transmit(object, Radio::Unload, None);
+            }
+            self.foot_mark(object, true);
+            for _ in 0..3 {
+                self.sort_ground_layer();
+            }
+            return false;
+        }
+        self.foot_mark(object, true);
+        false
+    }
+
+    /// The hovercraft, with nowhere to go and passengers aboard, heads for
+    /// a beach.
+    ///
+    /// port: UNIT.CPP UnitClass::Find_LZ
+    pub(crate) fn find_lz(&mut self, id: usize) {
+        let unit = &self.units[id];
+        if unit.class().name == "LST"
+            && !unit.drive.is_rotating
+            && !unit.cargo.is_empty()
+            && !self.target_legal(unit.nav_com)
+        {
+            let cell = self.calculated_cell(crate::reinf::Source::Beach);
+            self.assign_destination(ObjectRef::Unit(id), Some(Target::Cell(cell)));
+        }
+    }
+
+    /// The hovercraft, with nowhere to go, heads straight down off the
+    /// bottom of the map, once nothing stands in the three columns below
+    /// it. (Only the hovercraft does anything.)
+    ///
+    /// port: DRIVE.CPP DriveClass::Exit_Map
+    pub(crate) fn exit_map(&mut self, id: usize) {
+        let object = ObjectRef::Unit(id);
+        let unit = &self.units[id];
+        if unit.class().name != "LST" || self.target_legal(unit.nav_com) {
+            return;
+        }
+        self.foot_mark(object, false);
+        let here = i32::from(coord_cell(self.center_coord_of(object)));
+        let (cx, cy) = (here & 63, here >> 6);
+        let b = self.bounds;
+        for x in cx - 1..=cx + 1 {
+            for y in cy + 1..b.y + b.height {
+                if self
+                    .cell_techno(((y * 64 + x) & 0xFFF) as CellNumber)
+                    .is_some()
+                {
+                    self.foot_mark(object, true);
+                    return;
+                }
+            }
+        }
+        self.foot_mark(object, true);
+        let cell = (b.y + b.height) * 64 + (i32::from(self.units[id].cell()) & 63);
+        self.units[id].is_returning = true;
+        self.assign_destination(object, Some(Target::Cell(cell as CellNumber)));
+    }
+
+    /// Deletes a soldier or vehicle that isn't on the map (carried, or never
+    /// placed).
+    pub(crate) fn delete_limbo_object(&mut self, object: ObjectRef) {
+        match object {
+            ObjectRef::Infantry(i) => self.delete_limbo_infantry(i),
+            ObjectRef::Unit(u) => self.delete_unit(u),
+            _ => unreachable!("only soldiers and vehicles are carried"),
+        }
     }
 
     /// Deletes a soldier that isn't on the map (carried, or never placed).

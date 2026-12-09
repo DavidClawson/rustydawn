@@ -80,6 +80,9 @@ pub struct Foot {
     /// Has joined its team where the team is, and takes part in its
     /// missions (C++ `IsInitiated`).
     pub is_initiated: bool,
+    /// Just put down by a hovercraft, until it reaches the next cell (C++
+    /// `IsUnloading`).
+    pub is_unloading: bool,
 }
 
 impl Foot {
@@ -101,6 +104,7 @@ impl Foot {
             team: None,
             member: None,
             is_initiated: false,
+            is_unloading: false,
         }
     }
 }
@@ -866,7 +870,7 @@ impl World {
                         return;
                     }
                     if !self.basic_path(object) {
-                        if self.nav_distance(object) < 0x0280 {
+                        if self.nav_distance(object) < 0x0280 && !self.infantry[id].is_tethered {
                             self.infantry_assign_destination(id, None);
                         } else if self.infantry[id].foot.try_try_again > 0 {
                             self.infantry[id].foot.try_try_again -= 1;
@@ -888,6 +892,7 @@ impl World {
                 if can != MoveType::Ok {
                     let soldier = &self.infantry[id];
                     if soldier.missions.current == Some(Mission::Move)
+                        && !soldier.is_tethered
                         && self.is_human(soldier.house)
                         && self.nav_distance(object) < 0x0200
                     {
@@ -1026,6 +1031,7 @@ impl World {
     /// port: FOOT.CPP FootClass::Per_Cell_Process, TECHNO.CPP
     /// TechnoClass::Per_Cell_Process
     pub(crate) fn foot_per_cell_process(&mut self, object: ObjectRef) {
+        self.foot_mut(object).is_unloading = false;
         // FootClass's part first: stop short of a target now in range.
         let gunboat = matches!(object, ObjectRef::Unit(i) if self.units[i].class().name == "BOAT");
         if !gunboat {
