@@ -20,7 +20,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # no tools/__pycache__ from importing cpp_source
 from cpp_source import (boolean, call_args, check_macros, constructor_params, enum_values, fail,
                         ini_name, integer, lib_consts, objects, pointers, preprocess, read_source,
-                        strip_comments, text_id)
+                        strip_comments, text_id, weapon)
 
 src = Path(sys.argv[1])
 check_macros(src)
@@ -66,7 +66,8 @@ after = code[ctor.end() - 1:]
 base = re.search(r"\)\s*:\s*TechnoTypeClass\s*\(", after)
 passed = dict(zip(constructor_params(techno, "TechnoTypeClass"), call_args(after, base.end() - 1)))
 for param, arg in [("bool is_theater", "is_theater"), ("int ammo", "ammo"),
-                   ("unsigned short strength", "strength"), ("int sightrange", "sightrange")]:
+                   ("unsigned short strength", "strength"), ("int sightrange", "sightrange"),
+                   ("WeaponType primary", "primary"), ("WeaponType secondary", "secondary")]:
     if passed.get(param) != arg:
         fail(f"InfantryTypeClass passes {passed.get(param)} as TechnoTypeClass's {param}, expected {arg}")
 body_start = after.index("{", base.end())
@@ -77,7 +78,7 @@ for i in range(body_start, len(after)):
         body = after[body_start:i]
         break
 for member, arg in [("IsFemale", "is_female"), ("IsCrawling", "is_crawling"),
-                    ("IsCivilian", "is_civilian")]:
+                    ("IsCivilian", "is_civilian"), ("IsFraidyCat", "is_fraidycat")]:
     if not re.search(rf"\b{member}\s*=\s*{arg}\s*;", body):
         fail(f"the constructor no longer sets {member} = {arg}")
 loop = re.compile(r"for\s*\(\s*int i\s*=\s*0\s*;\s*i\s*<\s*DO_COUNT\s*;\s*i\+\+\s*\)\s*\{\s*"
@@ -139,6 +140,8 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"sight_range: {integer(var, a['sightrange'], 0, 255)}, "
         f"is_female: {boolean(var, a['is_female'])}, is_crawling: {boolean(var, a['is_crawling'])}, "
         f"is_civilian: {boolean(var, a['is_civilian'])}, is_theater: {boolean(var, a['is_theater'])}, "
+        f"is_fraidy_cat: {boolean(var, a['is_fraidycat'])}, "
+        f"primary: {weapon(var, a['primary'], defines)}, secondary: {weapon(var, a['secondary'], defines)}, "
         f"do_controls: &{rust_name(m.group(1))} }}, // {enum_name} ({var})"
     )
 if set(used) != set(tables):

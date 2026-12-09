@@ -272,17 +272,19 @@ pub fn unit_sprites(u: &Unit) -> Vec<Sprite> {
     out
 }
 
-/// A soldier's shape: the "stand ready" pose for its facing, drawn 2 pixels left
+/// A soldier's shape: its animation's frame for its facing, drawn 2 pixels left
 /// of and 4 below its spot.
+///
+/// Not ported yet: holding the walk pose for two ticks after stopping, and the
+/// boxing frames.
 ///
 /// port: INFANTRY.CPP InfantryClass::Draw_It
 pub fn infantry_sprite(i: &Infantry) -> Sprite {
     let class = i.class();
     let (x, y) = coord_pixel(i.coord);
     let facenum = HUMAN_SHAPE[facing_to_32(i.facing)];
-    let control = class.do_controls[DO_STAND_READY];
-    // Fetch_Stage() % count is 0 at the start.
-    let mut shapenum: i32 = 0;
+    let control = class.do_controls[i.doing.unwrap_or(DO_STAND_READY)];
+    let mut shapenum = i32::from(i.stage.stage) % i32::from(control.count.max(1));
     if control.jump != 0 {
         shapenum += i32::from(facenum) * i32::from(control.jump);
     }
@@ -440,6 +442,8 @@ mod tests {
             facing: 64,
             strength: 50,
             missions: crate::mission::Missions::new(0),
+            doing: None,
+            stage: crate::stage::Stage::default(),
             is_a_lemon: false,
         };
         let s = infantry_sprite(&soldier);

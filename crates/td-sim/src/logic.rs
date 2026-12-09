@@ -2,12 +2,13 @@
 //! was placed, and each runs its current mission when that mission's timer is
 //! due.
 //!
-//! Ported so far: the mission state machine, and the guard missions of
-//! vehicles, soldiers, landed aircraft and buildings, as far as they go
-//! without finding targets. Looking for targets (`Greatest_Threat`) comes with
+//! Ported so far: the mission state machine; the guard missions of vehicles,
+//! soldiers, landed aircraft and buildings, as far as they go without finding
+//! targets; buildings' animations; and soldiers' animations and fidgets (in
+//! [`crate::infantry`]). Looking for targets (`Greatest_Threat`) comes with
 //! combat; until then [`World::target_something_nearby`] finds nothing. Every
 //! other mission, and the rest of each class's AI (movement, turrets,
-//! animation, cloaking, ...), isn't ported yet, and its objects just sleep.
+//! cloaking, ...), isn't ported yet, and its objects just sleep.
 //!
 //! port: LOGIC.CPP LogicClass::AI, MISSION.CPP MissionClass::AI, each class's
 //! Mission_Guard and Enter_Idle_Mode
@@ -57,6 +58,7 @@ impl World {
         match object {
             ObjectRef::Terrain(_) => {}
             ObjectRef::Building(id) => self.building_ai(id),
+            ObjectRef::Infantry(id) => self.infantry_ai(id),
             _ => self.mission_ai(object),
         }
     }
@@ -215,7 +217,7 @@ impl World {
     /// long as the handler asks.
     ///
     /// port: MISSION.CPP MissionClass::AI
-    fn mission_ai(&mut self, object: ObjectRef) {
+    pub(crate) fn mission_ai(&mut self, object: ObjectRef) {
         let frame = self.frame;
         let Some(missions) = self.missions(object) else {
             return;
@@ -246,15 +248,15 @@ impl World {
         }
     }
 
-    /// Stand still, attack anything that comes in range, and otherwise idle.
-    ///
-    /// Not ported yet: soldiers' idle animations (`InfantryClass::Random_Animate`,
-    /// which also draws random numbers).
+    /// Stand still, attack anything that comes in range, and otherwise idle:
+    /// soldiers fidget, vehicles and aircraft do nothing.
     ///
     /// port: FOOT.CPP FootClass::Mission_Guard
     fn foot_mission_guard(&mut self, object: ObjectRef) -> i32 {
-        if !self.target_something_nearby(object) {
-            // Random_Animate: nothing for vehicles and aircraft.
+        if !self.target_something_nearby(object)
+            && let ObjectRef::Infantry(id) = object
+        {
+            self.infantry_random_animate(id);
         }
         TICKS_PER_SECOND + self.rand.irandom(0, 4)
     }

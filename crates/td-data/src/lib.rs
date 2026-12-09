@@ -683,6 +683,13 @@ pub struct InfantryType {
     pub is_civilian: bool,
     /// Theater-specific art (C++ `is_theater`).
     pub is_theater: bool,
+    /// Panics under fire, and a computer-owned one wanders about (C++
+    /// `is_fraidycat`).
+    pub is_fraidy_cat: bool,
+    /// The main weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `primary`).
+    pub primary: i8,
+    /// The second weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `secondary`).
+    pub secondary: i8,
     /// The animation sequences, [`DO_COUNT`] of them indexed by `DO_*` (C++ `DoControls`).
     /// The constructor copies them all from its `do_table` argument (the `*Dos` arrays);
     /// the per-sequence overrides after that loop are compiled out (`#ifdef cuts`).

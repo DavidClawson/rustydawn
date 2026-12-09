@@ -101,9 +101,9 @@ listed.
   player, so they depend on the shroud. Since Phase 2's first steps all 71
   match, shroud included.
 - **Later, the logic.** The test maps in `scenarios/` match for 3,000 ticks
-  (200 seconds) with missions, guard timers and building animations ported.
-  Campaign maps still part at tick 2, the first tick of object logic, where
-  soldiers fidget and the first shots are fired.
+  (200 seconds) with missions, guard timers, building animations and soldiers'
+  fidgets ported. Campaign maps still part at tick 2, the first tick of object
+  logic, where soldiers start walking and the first shots are fired.
 - **One wrinkle.** `CNC_Init` registers `CCLOCAL.MIX` and loads fonts before any
   content directory is set. The driver therefore registers the content folder as
   a mod path first, the only search path the DLL honours at that point.

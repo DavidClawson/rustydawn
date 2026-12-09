@@ -478,12 +478,18 @@ queues, patrols, pathfinding, AI fixes, ...
     - A guard mission wakes every 15 to 19 ticks. `Random_Pick(0, 4)` masks
       with 7 and draws again past 4, so a wake-up costs one or two `rand()`
       calls.
-    - Result: the three test maps (two tanks; tanks with the player's helipad,
+    - Soldiers then gained their animations: `Doing` and its stage,
+      `MasterDoControls`, `Do_Action`, the end-of-animation return to standing
+      and `Random_Animate`'s fidgets (salutes, gestures, idles and turning to
+      look about). `td-data` gained infantry weapons and `IsFraidyCat`.
+    - Result: the four test maps (two tanks; tanks with the player's helipad,
       an armed and an unarmed building and power plants; the computer's
-      helicopter on its pad) match the real game for 3,000 ticks. Campaign maps
-      part at tick 2 (soldiers fidget, and the first shots are fired).
+      helicopter on its pad; soldiers of both sides fidgeting) match the real
+      game for 3,000 ticks. Campaign maps part at tick 2, where soldiers start
+      walking and the first shots are fired.
     - Not ported, each noted where it belongs: target acquisition (nothing is
-      ever found), every mission besides guard, infantry fidgets, flying
-      aircraft, the house AI (power damage included) and the trees' logic.
+      ever found), every mission besides guard, movement (computer civilians
+      wandering off included), fear, flying aircraft, the house AI (power
+      damage included) and the trees' logic.
   - Next: the rest of the object logic, one class at a time, each checked
     against small test maps and unit tests (see "How exact, and where").

@@ -3,7 +3,10 @@
 //!
 //! port: INFANTRY.CPP InfantryClass (placement only)
 
-use td_data::InfantryType;
+use td_data::{
+    DO_COUNT, DO_GESTURE1, DO_GESTURE2, DO_IDLE1, DO_IDLE2, DO_SALUTE1, DO_SALUTE2, DO_STAND_GUARD,
+    DO_STAND_READY, InfantryType,
+};
 use td_formats::{Profile, atoi, strtok};
 
 use crate::coord::{Coordinate, cell_coord, coord_add, coord_cell, spot_index};
@@ -13,7 +16,131 @@ use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::CellNumber;
 use crate::mission::{Mission, Missions};
+use crate::stage::Stage;
 use crate::world::{INFANTRY_MAX, World};
+
+impl World {
+    /// A soldier's turn: its mission and animation frame (the parts of
+    /// `TechnoClass::AI` ported so far), then its own logic.
+    ///
+    /// Not ported yet: leaving the map from guard, fear (lying down, getting
+    /// up, a computer civilian's panic), scattering off buildings, the victory
+    /// dance, firing and boxing, dying, and moving.
+    ///
+    /// port: INFANTRY.CPP InfantryClass::AI, TECHNO.CPP TechnoClass::AI
+    pub(crate) fn infantry_ai(&mut self, id: usize) {
+        self.mission_ai(ObjectRef::Infantry(id));
+        self.infantry[id].stage.graphic_logic();
+
+        // A soldier between moves takes up any new orders.
+        let frame = self.frame;
+        let soldier = &mut self.infantry[id];
+        if soldier
+            .doing
+            .is_none_or(|d| MASTER_DO_CONTROLS[d].interrupt)
+        {
+            soldier.missions.commence(frame);
+        }
+
+        // At the end of an animation (or before the first), stand ready.
+        let class = soldier.class();
+        let finished = match soldier.doing {
+            None => true,
+            Some(d) => usize::from(soldier.stage.stage) >= usize::from(class.do_controls[d].count),
+        };
+        if finished {
+            self.infantry_do_action(id, DO_STAND_READY, true);
+        }
+    }
+
+    /// Starts an animation, unless the current one can't be cut short (and
+    /// `force` isn't set). Returns whether it started.
+    ///
+    /// Not ported yet: the side effects of lying down, getting up, readying a
+    /// weapon and boxing, and stopping a dying soldier.
+    ///
+    /// port: INFANTRY.CPP InfantryClass::Do_Action
+    pub(crate) fn infantry_do_action(&mut self, id: usize, todo: usize, force: bool) -> bool {
+        let doing = self.infantry[id].doing;
+        let may = match doing {
+            None => true,
+            Some(d) => force || MASTER_DO_CONTROLS[d].interrupt,
+        };
+        if doing == Some(todo) || !may {
+            return false;
+        }
+        let rate = i32::from(MASTER_DO_CONTROLS[todo].rate);
+        let rate = if todo == DO_IDLE1 || todo == DO_IDLE2 {
+            self.normalize_delay(rate)
+        } else {
+            rate
+        };
+        let soldier = &mut self.infantry[id];
+        soldier.doing = Some(todo);
+        soldier.stage.set_rate(rate as u8);
+        soldier.stage.stage = 0;
+        true
+    }
+
+    /// A soldier standing about does something now and then: salutes,
+    /// gestures, stretches, or turns to look another way.
+    ///
+    /// Not ported yet: a scared computer civilian scattering, and a computer
+    /// civilian wandering off (cases 5 to 9). The speech (Moebius, Rambo) is
+    /// sound only, but its `Sim_Random_Pick` calls are made.
+    ///
+    /// port: INFANTRY.CPP InfantryClass::Random_Animate
+    pub(crate) fn infantry_random_animate(&mut self, id: usize) {
+        let soldier = &self.infantry[id];
+        // Not driving, prone or firing: none of those is ported yet.
+        if !matches!(soldier.doing, Some(DO_STAND_GUARD | DO_STAND_READY)) {
+            return;
+        }
+        let class = soldier.class();
+        let house = soldier.house;
+        if class.name == "C10" && self.rand.irandom(0, 3) == 0 {
+            // Nikoomba.
+            self.infantry_do_action(id, DO_IDLE2, false);
+        }
+        match self.rand.irandom(0, 55) {
+            10 => _ = self.infantry_do_action(id, DO_SALUTE1, false),
+            11 => _ = self.infantry_do_action(id, DO_SALUTE2, false),
+            12 => _ = self.infantry_do_action(id, DO_GESTURE1, false),
+            13 => _ = self.infantry_do_action(id, DO_GESTURE2, false),
+            0 | 3 | 4 => self.infantry_face_randomly(id),
+            1 => {
+                self.infantry_do_action(id, DO_IDLE1, false);
+                self.infantry_face_randomly(id);
+                // Moebius sometimes speaks; the first pick is made for anyone.
+                let player = self.scenario.player;
+                if self.sim_random.irandom(1, 20) == 1
+                    && class.name == "MOEBIUS"
+                    && self.infantry[id].discovered & player.bit() != 0
+                {
+                    self.sim_random.irandom(0, 1);
+                }
+            }
+            2 => {
+                self.infantry_do_action(id, DO_IDLE2, false);
+                self.infantry_face_randomly(id);
+                // The player's Rambo sometimes speaks.
+                if house == self.scenario.player && class.name == "RMBO" {
+                    self.sim_random.irandom(0, 2);
+                }
+            }
+            5..=9 if !self.is_human(house) && class.is_fraidy_cat => {
+                // A computer civilian wanders off. Not ported yet: Scatter.
+            }
+            _ => {}
+        }
+    }
+
+    /// port: INFANTRY.CPP InfantryClass::Random_Animate (PrimaryFacing.Set(Facing_Dir(Random_Pick(FACING_N, FACING_NW))))
+    fn infantry_face_randomly(&mut self, id: usize) {
+        let facing = self.rand.irandom(0, 7);
+        self.infantry[id].facing = (facing << 5) as Dir;
+    }
+}
 
 /// Offsets from a cell's top-left corner to its five spots: centre, top-left,
 /// top-right, bottom-left, bottom-right.
@@ -27,6 +154,69 @@ pub const STOPPING_COORD_ABS: [Coordinate; 5] = [
     0x00C0_00C0,
 ];
 
+/// How each animation behaves, whatever the soldier: whether another action may
+/// cut it short, whether the soldier can move during it, whether it starts on
+/// a random frame, and its ticks per frame.
+///
+/// port: DEFINES.H DoStruct
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DoControl {
+    pub interrupt: bool,
+    pub is_mobile: bool,
+    pub random_start: bool,
+    pub rate: u8,
+}
+
+const fn dc(interrupt: bool, is_mobile: bool, random_start: bool, rate: u8) -> DoControl {
+    DoControl {
+        interrupt,
+        is_mobile,
+        random_start,
+        rate,
+    }
+}
+
+/// Indexed by `DO_*`.
+///
+/// port: INFANTRY.CPP InfantryClass::MasterDoControls
+#[rustfmt::skip]
+pub const MASTER_DO_CONTROLS: [DoControl; DO_COUNT] = [
+    dc(true,  false, false, 0), // DO_STAND_READY
+    dc(true,  false, false, 0), // DO_STAND_GUARD
+    dc(true,  false, false, 0), // DO_PRONE
+    dc(true,  true,  true,  2), // DO_WALK
+    dc(true,  false, false, 1), // DO_FIRE_WEAPON
+    dc(false, true,  false, 2), // DO_LIE_DOWN
+    dc(true,  true,  true,  2), // DO_CRAWL
+    dc(false, false, false, 3), // DO_GET_UP
+    dc(true,  false, false, 1), // DO_FIRE_PRONE
+    dc(true,  false, false, 2), // DO_IDLE1
+    dc(true,  false, false, 2), // DO_IDLE2
+    dc(false, false, false, 2), // DO_ON_GUARD
+    dc(true,  false, false, 2), // DO_FIGHT_READY
+    dc(false, false, false, 2), // DO_PUNCH
+    dc(false, false, false, 2), // DO_KICK
+    dc(false, false, false, 2), // DO_PUNCH_HIT1
+    dc(false, false, false, 2), // DO_PUNCH_HIT2
+    dc(false, false, false, 1), // DO_PUNCH_DEATH
+    dc(false, false, false, 2), // DO_KICK_HIT1
+    dc(false, false, false, 2), // DO_KICK_HIT2
+    dc(false, false, false, 1), // DO_KICK_DEATH
+    dc(false, false, false, 2), // DO_READY_WEAPON
+    dc(false, false, false, 2), // DO_GUN_DEATH
+    dc(false, false, false, 2), // DO_EXPLOSION_DEATH
+    dc(false, false, false, 2), // DO_EXPLOSION2_DEATH
+    dc(false, false, false, 2), // DO_GRENADE_DEATH
+    dc(false, false, false, 2), // DO_FIRE_DEATH
+    dc(false, false, false, 2), // DO_GESTURE1
+    dc(false, false, false, 2), // DO_SALUTE1
+    dc(false, false, false, 2), // DO_GESTURE2
+    dc(false, false, false, 2), // DO_SALUTE2
+    dc(true,  false, false, 2), // DO_PULL_GUN
+    dc(true,  false, false, 2), // DO_PLEAD
+    dc(true,  false, false, 2), // DO_PLEAD_DEATH
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Infantry {
     pub itype: i8,
@@ -36,6 +226,11 @@ pub struct Infantry {
     pub facing: Dir,
     pub strength: i16,
     pub missions: Missions,
+    /// The animation it is playing (a `DO_*` number), `None` before its first
+    /// turn (C++ `Doing`, `DO_NOTHING`).
+    pub doing: Option<usize>,
+    /// The animation's frame count and pace.
+    pub stage: Stage,
     /// Rolled when the soldier is made (see [`World::roll_lemon`]); never true.
     pub is_a_lemon: bool,
     /// The next object in the same cell (C++ `ObjectClass::Next`).
@@ -122,6 +317,8 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             facing: dir,
             strength: fixed_to_cardinal(u32::from(class.strength), strength as u32) as i16,
             missions: Missions::new(world.frame),
+            doing: None,
+            stage: Stage::default(),
             is_a_lemon,
         };
         let sort_y = soldier.sort_y();
@@ -149,13 +346,56 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
 mod tests {
     use super::*;
 
-    use td_data::Theater;
+    use td_data::{DO_SALUTE1, Theater};
 
     fn load(ini: &[u8], name: &str) -> Vec<Infantry> {
         let ini = Profile::new(ini);
         let mut world = World::for_scenario(name, &ini, Theater::Temperate);
         read_ini(&ini, &mut world);
         world.infantry.values().cloned().collect()
+    }
+
+    fn one_soldier() -> World {
+        let ini = Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[INFANTRY]\r\n0=GoodGuy,E1,256,1300,0,Guard,0,None\r\n",
+        );
+        let mut world = World::for_scenario("T", &ini, Theater::Temperate);
+        read_ini(&ini, &mut world);
+        world
+    }
+
+    #[test]
+    fn a_soldier_stands_ready_after_its_first_turn() {
+        let mut world = one_soldier();
+        assert_eq!(world.infantry[0].doing, None);
+        world.tick(); // the first update skips the logic
+        world.tick();
+        assert_eq!(world.infantry[0].doing, Some(DO_STAND_READY));
+    }
+
+    #[test]
+    fn salutes_cannot_be_cut_short_but_idles_can() {
+        let mut world = one_soldier();
+        assert!(world.infantry_do_action(0, DO_SALUTE1, false));
+        assert!(!world.infantry_do_action(0, DO_IDLE1, false));
+        assert!(world.infantry_do_action(0, DO_IDLE1, true));
+        // Idling follows the game speed: rate 2 stays 2 at speed 3.
+        assert_eq!(world.infantry[0].stage.rate(), 2);
+        assert!(world.infantry_do_action(0, DO_STAND_READY, false));
+        assert!(!world.infantry_do_action(0, DO_STAND_READY, false));
+    }
+
+    #[test]
+    fn fidgets_end_back_at_stand_ready() {
+        let mut world = one_soldier();
+        world.tick();
+        world.tick();
+        world.infantry_do_action(0, DO_SALUTE1, false);
+        let count = world.infantry[0].class().do_controls[DO_SALUTE1].count;
+        for _ in 0..u32::from(count) * 2 + 1 {
+            world.infantry_ai(0);
+        }
+        assert_eq!(world.infantry[0].doing, Some(DO_STAND_READY));
     }
 
     #[test]
