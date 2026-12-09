@@ -73,6 +73,13 @@ pub struct Foot {
     /// with something in the way (C++ `SuspendedTarCom`, `SuspendedNavCom`).
     pub suspended_tar_com: Option<Target>,
     pub suspended_nav_com: Option<Target>,
+    /// The team it belongs to (C++ `Team`), and the next member after it
+    /// (C++ `Member`): a team's members are a list through this field.
+    pub team: Option<usize>,
+    pub member: Option<ObjectRef>,
+    /// Has joined its team where the team is, and takes part in its
+    /// missions (C++ `IsInitiated`).
+    pub is_initiated: bool,
 }
 
 impl Foot {
@@ -91,6 +98,9 @@ impl Foot {
             is_locked,
             suspended_tar_com: None,
             suspended_nav_com: None,
+            team: None,
+            member: None,
+            is_initiated: false,
         }
     }
 }
@@ -121,16 +131,24 @@ pub(crate) fn adjacent_cell_coord(coord: Coordinate, facing: FacingType) -> Coor
 struct FootMover<'a> {
     world: &'a World,
     object: ObjectRef,
+    /// Where the search is headed (C++ `DestLocation`).
+    dest: i32,
 }
 
+/// Cells from the destination within which threat is ignored (C++
+/// `THREAT_THRESHOLD`).
+const THREAT_THRESHOLD: i32 = 5;
+
 impl PathMover for FootMover<'_> {
-    /// port: FINDPATH.CPP FootClass::Passable_Cell (threat ignored: it is
-    /// always -1 for now)
+    /// Members of round-about teams also keep out of regions their house
+    /// rates above `threat`, but for near the destination.
+    ///
+    /// port: FINDPATH.CPP FootClass::Passable_Cell
     fn passable(
         &mut self,
         cell: i32,
         _face: FacingType,
-        _threat: i32,
+        threat: i32,
         mut threshold: MoveType,
     ) -> i32 {
         let movement = self.world.can_enter_cell(self.object, cell);
@@ -141,12 +159,31 @@ impl PathMover for FootMover<'_> {
         if movement > threshold {
             return 0;
         }
+        if threat != -1 && cell_distance_i32(cell, self.dest) > THREAT_THRESHOLD {
+            let owner = self
+                .world
+                .owner_of(self.object)
+                .expect("movers have owners");
+            if self.world.cell_threat(cell as CellNumber, owner) > threat {
+                return 0;
+            }
+        }
         match movement {
             MoveType::Ok | MoveType::Cloak => 1,
             MoveType::MovingBlock => 3,
             MoveType::Destroyable => 8,
             MoveType::Temp => 10,
             MoveType::No => 0,
+        }
+    }
+
+    fn begin(&mut self, dest: i32) -> i32 {
+        self.dest = dest;
+        match self.world.foot(self.object).team {
+            Some(team) if self.world.team_types[self.world.teams[team].class].is_round_about => {
+                self.world.teams[team].risk
+            }
+            _ => -1,
         }
     }
 }
@@ -401,6 +438,7 @@ impl World {
             return;
         }
         self.foot_mut(object).is_down = down;
+        self.mark_threat(object, down);
         // Planes are never in a cell's list.
         if matches!(object, ObjectRef::Aircraft(i) if self.aircraft[i].class().is_fixed_wing) {
             return;
@@ -741,6 +779,7 @@ impl World {
         let mut mover = FootMover {
             world: self,
             object,
+            dest: cell,
         };
         // Each search's result; Basic_Path copies the best one's moves, but
         // as many as the last search's length (the original reads the length

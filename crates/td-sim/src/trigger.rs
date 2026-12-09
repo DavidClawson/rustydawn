@@ -572,9 +572,21 @@ impl World {
                     }
                 }
             },
-            Action::CreateTeam | Action::DestroyTeam | Action::Reinforcements => {
-                debug_assert!(team.is_none(), "teams and reinforcements aren't ported");
-                if action == Action::Reinforcements && team.is_some() {
+            Action::CreateTeam => {
+                if let Some(team) = team {
+                    self.scenario_init += 1;
+                    self.create_one_of(team);
+                    self.scenario_init -= 1;
+                }
+            }
+            Action::DestroyTeam => {
+                if let Some(team) = team {
+                    self.destroy_all_of(team);
+                }
+            }
+            Action::Reinforcements => {
+                debug_assert!(team.is_none(), "reinforcements aren't ported");
+                if team.is_some() {
                     success = false;
                 }
             }
@@ -681,12 +693,14 @@ impl World {
         for u in self.units.ids().to_vec() {
             let unit = &self.units[u];
             if !self.is_human(unit.house) && unit.foot.is_down && !unit.is_in_limbo {
+                self.leave_team(ObjectRef::Unit(u));
                 self.assign_mission(ObjectRef::Unit(u), Mission::Hunt);
             }
         }
         for s in self.infantry.ids().to_vec() {
             let soldier = &self.infantry[s];
             if !self.is_human(soldier.house) && soldier.foot.is_down {
+                self.leave_team(ObjectRef::Infantry(s));
                 self.assign_mission(ObjectRef::Infantry(s), Mission::Hunt);
             }
         }

@@ -1610,7 +1610,7 @@ impl World {
     /// fights back. The computer's hunts
     /// down whoever shot it; the player's shoots back if it can reach.
     ///
-    /// Not ported yet: teams told of the damage, and the sticky mission.
+    /// A team member hurt by an enemy tells its team instead.
     ///
     /// port: FOOT.CPP FootClass::Take_Damage
     pub(crate) fn foot_take_damage(
@@ -1622,6 +1622,19 @@ impl World {
         source: Option<ObjectRef>,
     ) -> DamageResult {
         let result = self.techno_take_damage(object, damage, distance, warhead, source);
+        if result != DamageResult::None
+            && let Some(team) = self.foot(object).team
+        {
+            if let Some(source) = source
+                && !self.is_ally(
+                    self.owner_of(object).expect("technos have owners"),
+                    self.owner_of(source),
+                )
+            {
+                self.team_took_damage(team, Some(source));
+            }
+            return result;
+        }
         // Even a hit that does no damage (a near miss) gets a reaction.
         if result == DamageResult::Destroyed {
             return result;
@@ -1745,6 +1758,8 @@ impl World {
     ///
     /// port: OBJECT.CPP ObjectClass::Detach_All, FOOT.CPP FootClass::Detach_All
     pub(crate) fn detach_all(&mut self, object: ObjectRef) {
+        // FootClass::Detach_All.
+        self.leave_team(object);
         self.selection.retain(|&o| o != object);
         self.detach_this_from_all(Target::Object(object), true);
     }
@@ -1753,6 +1768,9 @@ impl World {
     ///
     /// port: OBJECT.CPP ObjectClass::Detach_This_From_All
     pub(crate) fn detach_this_from_all(&mut self, target: Target, all: bool) {
+        for t in self.teams.ids().to_vec() {
+            self.team_detach(t, target);
+        }
         let units: Vec<usize> = self.units.ids().to_vec();
         for i in units {
             self.foot_detach(ObjectRef::Unit(i), target, all);

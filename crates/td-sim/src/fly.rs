@@ -114,6 +114,7 @@ impl World {
         if !a.class().is_fixed_wing {
             self.place_down(object);
         }
+        self.mark_threat(object, true);
         self.submit_to_layer(object);
         self.logic.push(object);
         self.aircraft[id].facing.set(dir);
@@ -721,7 +722,7 @@ impl World {
     }
 
     /// The cell a target is in (C++ `As_Cell`).
-    fn target_cell(&self, target: Option<Target>) -> CellNumber {
+    pub(crate) fn target_cell(&self, target: Option<Target>) -> CellNumber {
         match target {
             Some(Target::Cell(cell)) => cell,
             Some(target) => coord_cell(self.target_coord(target)),
@@ -1293,6 +1294,7 @@ impl World {
     /// port: AIRCRAFT.CPP AircraftClass::~AircraftClass, AircraftClass::operator
     /// delete
     pub(crate) fn delete_aircraft(&mut self, id: usize) {
+        self.leave_team(ObjectRef::Aircraft(id));
         self.aircraft_limbo(id);
         self.aircraft.retire(id);
     }

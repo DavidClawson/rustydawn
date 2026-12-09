@@ -566,6 +566,7 @@ impl World {
         self.transmit(object, crate::harvest::Radio::OverOut, None);
         // ObjectClass::Limbo.
         self.detach_all(object);
+        self.mark_threat(object, false);
         self.pick_up(object);
         // BuildingClass::Mark (MARK_UP): its concrete goes too, except under
         // a wall.

@@ -98,8 +98,13 @@ pub struct World {
     /// Each house's script state: winning and losing, alerts, losses and
     /// object scans.
     pub houses: [crate::house::HouseState; House::ALL.len()],
+    /// Each house's threat map (C++ `HouseClass::Regions`); see
+    /// [`crate::threat`].
+    pub regions: Vec<[i32; crate::threat::MAP_TOTAL_REGIONS]>,
     /// The scenario's team types (C++ `TeamTypes`).
     pub team_types: Heap<crate::team::TeamType>,
+    /// The teams under way (C++ `Teams`).
+    pub teams: Heap<crate::team::Team>,
     /// The scenario's triggers (C++ `Triggers`).
     pub triggers: Heap<crate::trigger::Trigger>,
     /// The triggers each house's turn springs, in order (C++
@@ -198,7 +203,9 @@ impl World {
             bscan: [0; House::ALL.len()],
             new_bscan: [0; House::ALL.len()],
             houses: std::array::from_fn(|_| crate::house::HouseState::default()),
+            regions: vec![[0; crate::threat::MAP_TOTAL_REGIONS]; House::ALL.len()],
             team_types: Heap::new(crate::team::TEAMTYPE_MAX),
+            teams: Heap::new(crate::team::TEAM_MAX),
             triggers: Heap::new(crate::trigger::TRIGGER_MAX),
             house_triggers: std::array::from_fn(|_| Vec::new()),
             cell_triggers: vec![None; MAP_CELL_TOTAL],

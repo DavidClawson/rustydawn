@@ -190,6 +190,7 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         let object = ObjectRef::Unit(id);
         world.place_down(object);
         world.units[id].foot.is_down = true;
+        world.mark_threat(object, true);
         world.layer_add(object);
         world.logic.push(object);
         world.unit_enter_idle_mode(id, true);
@@ -219,8 +220,8 @@ impl World {
     /// from close by drives over the soldier who did it.
     ///
     /// Not ported yet: the harvester running home to its refinery and
-    /// calling for help, transports' passengers, the MHQ's house giving up,
-    /// and teams.
+    /// calling for help, transports' passengers, and the MHQ's house giving
+    /// up.
     ///
     /// port: UNIT.CPP UnitClass::Take_Damage
     pub(crate) fn unit_take_damage(
@@ -316,6 +317,8 @@ impl World {
         // its crusher hit by a soldier close by (not with a flamethrower), runs
         // the soldier down. (The oracle plays on normal difficulty.)
         if let Some(source) = source
+            && self.units[id].foot.team.is_none()
+            && !self.units[id].is_tethered
             && !self.is_human(house)
             && !self.is_ally(house, self.owner_of(source))
         {
@@ -348,6 +351,7 @@ impl World {
     ///
     /// port: UNIT.CPP UnitClass::~UnitClass (see [`World::unit_limbo`])
     pub(crate) fn delete_unit(&mut self, id: usize) {
+        self.leave_team(ObjectRef::Unit(id));
         self.unit_limbo(id);
         self.units.free(id);
     }

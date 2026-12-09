@@ -10,7 +10,7 @@
 //! Faithful details worth knowing: a cell's "visited" bit for cells whose
 //! number is a multiple of 32 lands in bit 31 of the same word (the original
 //! shifts by -1), which is still one bit per cell; and the threat stages only
-//! run for team members on round-about routes (never yet, so `threat` is -1).
+//! run for members of round-about teams (for everyone else `threat` is -1).
 //!
 //! port: FINDPATH.CPP
 
@@ -120,6 +120,14 @@ pub trait PathMover {
     ///
     /// port: FINDPATH.CPP FootClass::Passable_Cell
     fn passable(&mut self, cell: i32, face: FacingType, threat: i32, threshold: MoveType) -> i32;
+
+    /// A search to `dest` is starting: the threat the mover braves, or -1
+    /// to ignore threat (all but members of round-about teams).
+    ///
+    /// port: FINDPATH.CPP FootClass::Find_Path (unit_threat, DestLocation)
+    fn begin(&mut self, _dest: i32) -> i32 {
+        -1
+    }
 }
 
 /// Which cells a path has entered: one bit per cell.
@@ -200,9 +208,10 @@ pub fn find_path(
     maxlen: usize,
     threshold: MoveType,
 ) -> Path {
-    // Only team members on round-about routes weigh threat (not ported).
-    let unit_threat = -1;
-    let mut threat = -1;
+    // Only members of round-about teams weigh threat: none at first, then
+    // half their team's risk, then one and a half times it, then any.
+    let unit_threat = mover.begin(dest);
+    let mut threat = if unit_threat == -1 { -1 } else { 0 };
     let mut threat_stage = 0;
 
     let mut path = Path {

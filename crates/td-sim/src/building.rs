@@ -293,6 +293,7 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         if let Ok(id) = world.buildings.alloc(building) {
             let object = ObjectRef::Building(id);
             world.place_down(object);
+            world.mark_threat(object, true);
             world.layer_add(object);
             world.logic.push(object);
             // Enter_Idle_Mode while the scenario loads: idle and guarding, not

@@ -47,6 +47,8 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `TRIGCELL.INI` | From `TRIGCELL.CMD`: the player's jeep drives over a cell trigger (once) and a persistent one on two cells (each time), then finds a computer tank, whose "discovered" trigger and its house's "house discovered" trigger put up flares. |
 | `TRIGWIN.INI` | A win held back by two "allow win" triggers. Destroying one of them (`Dstry Trig 'XXXX'`) deletes it twice in the original, so the house's count of blockers drops by two and the win goes ahead four seconds later. |
 | `TRIGLOSE.INI` | Two computer light tanks hunt the player's communications centre. Hits spring the player's "attacked" house trigger (at most every 70 seconds); the player having no factory springs "no factories"; the centre's destruction springs its "destroyed = lose" trigger, and the player loses. |
+| `TEAMMOVE.INI` | Two computer team types, made every 90 ticks up to their limit of one each (no autocreate). The first recruits two of the three riflemen and the light tank, gathers them, then moves between waypoints, guards for a tenth of a minute, and loops back; the lower-priority second gets the last rifleman, walks to a waypoint and guards. Its "Dstry Teams" trigger deletes it, and the house makes it again. The player's tank, far off, sees nothing. |
+| `TEAMATK.INI` | A computer round-about team of two light tanks and two riflemen attacking the player's units: it recruits, sets out, picks its targets with `Greatest_Threat`, and the members find their way round the regions their house's threat map rates above the team's risk. Three of the four die; reinforcable, the team is then under strength and falls back towards the house's hand of Nod (`Safety_Point`). |
 
 A map can have a command log beside it with the same name ending `.CMD`
 (the format is in `td_sim::command`); `compare.py` plays it in both engines.
@@ -78,11 +80,14 @@ part, often far from where the map's subject is. Things to keep out so far:
   player's men die, the real game makes no `rand()` call where ours breaks
   a tie between the bodies. Not understood yet; each weapon on its own
   matches.
-- **Trigger actions that need teams or special weapons.** Create Team,
-  Dstry Teams, Reinforce., Airstrike, Nuclear Missile and Ion Cannon aren't
-  ported, nor is the computer making teams on its own (any team type the
-  computer may make), its production (a factory once "Production" has
-  started it), or its alerts.
+- **Reinforcements and special weapons.** The Reinforce., Airstrike,
+  Nuclear Missile and Ion Cannon trigger actions aren't ported, nor is the
+  computer's production (a factory once "Production" has started it).
+- **Teams that need what isn't ported.** Aircraft in teams (they only come
+  as reinforcements), transports unloading, and missions aimed at objects
+  rather than cells. Also give any map with team types a `[Triggers]`
+  section, even a trigger that never fires: without one the real game
+  crashes as the scenario starts.
 - **Computer civilians.** They wander off at random (`Scatter`), which isn't
   ported. The player's own civilians are fine.
 - **Anything in a vehicle's way.** A vehicle blocked by a friend asks it to

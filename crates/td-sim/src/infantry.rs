@@ -50,8 +50,9 @@ impl World {
             soldier.is_firing = false;
         }
 
-        // A soldier left on guard outside the map goes away.
-        if soldier.missions.current == Some(Mission::Guard)
+        // A soldier left on guard outside the map, in no team, goes away.
+        if soldier.foot.team.is_none()
+            && soldier.missions.current == Some(Mission::Guard)
             && !self.bounds.contains(i32::from(soldier.cell()))
         {
             self.foot_stun(object);
@@ -540,6 +541,10 @@ impl World {
         let coord = self.infantry[id].coord;
         self.clear_occupy_bit(coord);
         self.detach_all(object);
+        if self.infantry[id].foot.is_down {
+            self.infantry[id].foot.is_down = false;
+            self.mark_threat(object, false);
+        }
         self.pick_up(object);
         self.layer.remove(object);
         if let Some(at) = self.logic.iter().position(|&o| o == object) {
@@ -876,6 +881,7 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             let object = ObjectRef::Infantry(id);
             world.place_down(object);
             world.infantry[id].foot.is_down = true;
+            world.mark_threat(object, true);
             world.set_occupy_bit(id, coord);
             world.layer_add(object);
             world.logic.push(object);

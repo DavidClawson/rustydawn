@@ -862,3 +862,32 @@ queues, patrols, pathfinding, AI fixes, ...
     autocreate teams), reinforcements, the special weapons and air strike,
     the computer's production, and civilian evacuation.
   - Next: teams, then reinforcements.
+- **Phase 5, second slice (2026-12-09): teams:**
+  - Teams under way: recruiting the house's soldiers and vehicles of the
+    kinds wanted (by priority), gathering, setting out at full strength (or
+    forced), and the missions in turn: attacking bases, units, civilians or
+    anything, moving to cells and waypoints, guarding, retreating, defending
+    and looping, each timed one ending on time. A member hurt by an enemy
+    turns its team on the attacker; a beaten reinforcable team falls back
+    towards the house's least threatened unarmed building.
+  - The houses make teams: every 90 ticks the best team type they may have
+    more of, and on alert a few autocreate ones; the Create Team and Dstry
+    Teams trigger actions too. Members leave teams on dying, going into
+    limbo, and all-to-hunt; a team member is never deleted for guarding off
+    the map, and never runs down whoever shot it.
+  - The houses' threat maps (4x4-cell regions rated by enemy risk as objects
+    go down onto the map and come up off it), and members of round-about
+    teams (541 of the campaign's 666 team types) finding paths round the
+    regions rated above their team's risk.
+  - Found along the way: with team types but no `[Triggers]` section, the
+    real game crashes as the scenario starts.
+  - Result: `TEAMMOVE.INI` and `TEAMATK.INI` match the real game for 3,000
+    ticks; the other test maps still match. Campaign maps matching for 300
+    ticks: twelve, up from eight (SCB06EA, SCB06EC, SCB07EC and SCG04WB);
+    SCB10EB, SCB37EA, SCG01EA and SCG02EA match for longer.
+  - A debug build now stops on 52 of 71 campaign maps: the computer's
+    production (25), reinforcements (23), its repairs (2) and calling
+    defenders (2). None stops on teams.
+  - Not ported yet: aircraft in teams, transports unloading for a team, and
+    team missions aimed at objects (none comes up in the campaign yet).
+  - Next: reinforcements.

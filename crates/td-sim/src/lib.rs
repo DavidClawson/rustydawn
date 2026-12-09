@@ -40,6 +40,7 @@ pub mod stage;
 pub mod target;
 pub mod team;
 pub mod terrain;
+pub mod threat;
 pub mod tiberium;
 pub mod trigger;
 pub mod unit;

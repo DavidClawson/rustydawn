@@ -47,6 +47,7 @@ impl World {
     ///
     /// port: LOGIC.CPP LogicClass::AI
     pub(crate) fn logic_ai(&mut self) {
+        self.teams_ai();
         let mut index: isize = 0;
         while (index as usize) < self.logic.len() {
             let count = self.logic.len() as isize;
@@ -163,20 +164,20 @@ impl World {
             let level = self.scenario.build_level.wrapping_sub(1) / 3 + 1;
             let maxteams = self.rand.irandom(2, level as i32);
             for _ in 0..maxteams {
-                debug_assert!(
-                    self.suggested_new_team(house, true).is_none(),
-                    "making teams isn't ported"
-                );
+                if let Some(ttype) = self.suggested_new_team(house, true) {
+                    self.scenario_init += 1;
+                    self.create_one_of(ttype);
+                    self.scenario_init -= 1;
+                }
             }
             let minutes = self.rand.irandom(5, 20);
             self.houses[h].alert_time = Countdown::new(frame, TICKS_PER_SECOND * 60 * minutes);
         }
         // Every few seconds, a team.
         if self.houses[h].team_time.expired(frame) {
-            debug_assert!(
-                self.suggested_new_team(house, false).is_none(),
-                "making teams isn't ported"
-            );
+            if let Some(ttype) = self.suggested_new_team(house, false) {
+                self.create_one_of(ttype);
+            }
             self.houses[h].team_time = Countdown::new(frame, crate::house::TEAM_DELAY);
         }
         if self.damage_time[h].expired(frame) {
@@ -889,9 +890,10 @@ impl World {
         self.drive_ai(id);
         self.turret_ai(id);
         self.tarcom_ai(id);
-        // A vehicle left on guard outside the map goes away.
+        // A vehicle left on guard outside the map, in no team, goes away.
         let unit = &self.units[id];
-        if unit.missions.current == Some(Mission::Guard)
+        if unit.foot.team.is_none()
+            && unit.missions.current == Some(Mission::Guard)
             && unit.missions.queued.is_none()
             && !self.bounds.contains(i32::from(unit.cell()))
         {
