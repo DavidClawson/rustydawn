@@ -57,28 +57,59 @@ impl World {
             }
             index = (index + 1).max(0);
         }
-        // Each house notes the kinds of building it has: all of the
-        // computer's, and those of the player's they have discovered. (Every
-        // building is locked down once placed.)
+        // Each house notes the kinds of object it has, once locked inside the
+        // map: all of the computer's, and those of the player's they have
+        // discovered; and which of those aren't in limbo.
         let player = self.scenario.player;
+        let counts =
+            |house: House, discovered: u16| house != player || discovered & player.bit() != 0;
+        for (_, u) in self.units.iter() {
+            if u.foot.is_locked && counts(u.house, u.discovered) {
+                let h = &mut self.houses[u.house as usize];
+                h.new_uscan |= 1 << u.utype;
+                if !u.is_in_limbo {
+                    h.new_active_uscan |= 1 << u.utype;
+                }
+            }
+        }
+        for (_, i) in self.infantry.iter() {
+            if i.foot.is_locked && counts(i.house, i.discovered) {
+                let h = &mut self.houses[i.house as usize];
+                h.new_iscan |= 1 << i.itype;
+                h.new_active_iscan |= 1 << i.itype;
+            }
+        }
+        for (_, a) in self.aircraft.iter() {
+            if a.foot.is_locked && counts(a.house, a.discovered) {
+                let h = &mut self.houses[a.house as usize];
+                h.new_ascan |= 1 << a.atype;
+                if !a.is_in_limbo {
+                    h.new_active_ascan |= 1 << a.atype;
+                }
+            }
+        }
+        // (Every building is locked down once placed, and none is in limbo.)
         for (_, b) in self.buildings.iter() {
-            if !self.is_human(b.house) || b.discovered & player.bit() != 0 {
+            if counts(b.house, b.discovered) {
                 self.new_bscan[b.house as usize] |= 1 << b.btype;
+                self.houses[b.house as usize].new_active_bscan |= 1 << b.btype;
             }
         }
         self.map_logic();
-        // Not ported yet: the teams' turns before the objects', the other
-        // scans (soldiers, vehicles, aircraft), and the factories' turns.
+        // Not ported yet: the teams' turns before the objects', and the
+        // factories' turns.
         for house in House::ALL {
             self.house_ai(house);
         }
     }
 
-    /// A house's turn. Once a minute, a house short of power has each of its
-    /// buildings that uses power and is above half strength lose a point.
+    /// A house's turn. It takes up the kinds of object it noted; wins or
+    /// loses once its borrowed time is up; once a minute, short of power,
+    /// has each of its buildings that uses power and is above half strength
+    /// lose a point; and springs its triggers.
     ///
-    /// Not ported yet: winning and losing, the computer's teams and alerts,
-    /// the free harvester, the player's warnings, triggers, and the special
+    /// Not ported yet: blowing up a dying house, the computer's teams and
+    /// alerts, the free harvester, the player's warnings, and the special
     /// weapons.
     ///
     /// port: HOUSE.CPP HouseClass::AI
@@ -86,9 +117,68 @@ impl World {
         let h = house as usize;
         self.bscan[h] = self.new_bscan[h];
         self.new_bscan[h] = 0;
+        let s = &mut self.houses[h];
+        (s.iscan, s.uscan, s.ascan) = (s.new_iscan, s.new_uscan, s.new_ascan);
+        (
+            s.active_iscan,
+            s.active_uscan,
+            s.active_ascan,
+            s.active_bscan,
+        ) = (
+            s.new_active_iscan,
+            s.new_active_uscan,
+            s.new_active_ascan,
+            s.new_active_bscan,
+        );
+        (s.new_iscan, s.new_uscan, s.new_ascan) = (0, 0, 0);
+        (
+            s.new_active_iscan,
+            s.new_active_uscan,
+            s.new_active_ascan,
+            s.new_active_bscan,
+        ) = (0, 0, 0, 0);
+        // Winning or losing, once the borrowed time is up (and nothing
+        // blocks a win).
+        let frame = self.frame;
+        let player = self.scenario.player;
+        let s = &mut self.houses[h];
+        if s.is_to_win && s.borrowed_time.expired(frame) && s.blockage <= 0 {
+            s.is_to_win = false;
+            self.end_game(house == player);
+        }
+        let s = &mut self.houses[h];
+        if s.is_to_lose && s.borrowed_time.expired(frame) {
+            s.is_to_lose = false;
+            self.end_game(house != player);
+        }
+        debug_assert!(
+            !(self.houses[h].is_to_die && self.houses[h].borrowed_time.expired(frame)),
+            "blowing up a house isn't ported"
+        );
         self.power[h] = self.power[h].max(0);
         self.drain[h] = self.drain[h].max(0);
-        let frame = self.frame;
+        // Alerted, the computer sends a few of its autocreate teams now and
+        // then. (The oracle plays on normal difficulty.)
+        if self.houses[h].is_alerted && self.houses[h].alert_time.expired(frame) {
+            let level = self.scenario.build_level.wrapping_sub(1) / 3 + 1;
+            let maxteams = self.rand.irandom(2, level as i32);
+            for _ in 0..maxteams {
+                debug_assert!(
+                    self.suggested_new_team(house, true).is_none(),
+                    "making teams isn't ported"
+                );
+            }
+            let minutes = self.rand.irandom(5, 20);
+            self.houses[h].alert_time = Countdown::new(frame, TICKS_PER_SECOND * 60 * minutes);
+        }
+        // Every few seconds, a team.
+        if self.houses[h].team_time.expired(frame) {
+            debug_assert!(
+                self.suggested_new_team(house, false).is_none(),
+                "making teams isn't ported"
+            );
+            self.houses[h].team_time = Countdown::new(frame, crate::house::TEAM_DELAY);
+        }
         if self.damage_time[h].expired(frame) {
             if self.power_fraction(house) < 0x100 {
                 let ids: Vec<usize> = self.buildings.iter().map(|(id, _)| id).collect();
@@ -109,6 +199,95 @@ impl World {
                 }
             }
             self.damage_time[h] = Countdown::new(frame, DAMAGE_DELAY);
+        }
+        self.house_triggers_ai(house);
+    }
+
+    /// The game ends, the player winning or not. A win the same tick as a
+    /// loss wins.
+    fn end_game(&mut self, player_wins: bool) {
+        if self.game_over != Some(true) {
+            self.game_over = Some(player_wins);
+        }
+    }
+
+    /// The house's turn at its triggers: each in order, with the first of
+    /// its events that is due (a trigger removed has the next one skipped
+    /// this turn, as in the original). Time is counted every tenth of a
+    /// minute; the "destroyed" events wait out the first 30 seconds.
+    ///
+    /// port: HOUSE.CPP HouseClass::AI (the triggers)
+    fn house_triggers_ai(&mut self, house: House) {
+        use crate::trigger::Event;
+        let h = house as usize;
+        let frame = self.frame;
+        let is_time = self.houses[h].trigger_time.expired(frame);
+        if is_time {
+            self.houses[h].trigger_time = Countdown::new(frame, TICKS_PER_SECOND * 6);
+        }
+        let unit_bit = |name| td_data::UnitType::from_name(name).map_or(0, |u| 1u64 << u.id);
+        let air_bit = |name| td_data::AircraftType::from_name(name).map_or(0, |a| 1u64 << a.id);
+        let building_bit =
+            |name| td_data::BuildingType::from_name(name).map_or(0, |b| 1u64 << b.id);
+        let gunboat = unit_bit("BOAT");
+        let transports = air_bit("TRAN") | air_bit("C17") | air_bit("A10");
+        let factories = building_bit("AFLD")
+            | building_bit("HAND")
+            | building_bit("WEAP")
+            | building_bit("PYLE");
+        let mut index = 0;
+        while index < self.house_triggers[h].len() {
+            let t = self.house_triggers[h][index];
+            index += 1;
+            if let Some(built) = self.houses[h].just_built
+                && self.spring_house_trigger(t, Event::Build, house, i32::from(built))
+            {
+                self.houses[h].just_built = None;
+                continue;
+            }
+            // (No civilian is evacuated yet.)
+            let lost = self.houses[h].buildings_lost as i32;
+            if self.spring_house_trigger(t, Event::NBuildingsDestroyed, house, lost) {
+                continue;
+            }
+            let lost = self.houses[h].units_lost as i32;
+            if self.spring_house_trigger(t, Event::NUnitsDestroyed, house, lost) {
+                continue;
+            }
+            if self.houses[h].is_discovered
+                && self.spring_house_trigger(t, Event::HouseDiscovered, house, 0)
+            {
+                self.houses[h].is_discovered = false;
+                continue;
+            }
+            if self.end_count_down == 0 {
+                let s = &self.houses[h];
+                let units = (s.active_uscan & !gunboat) | s.iscan | (s.active_ascan & !transports);
+                let buildings = s.active_bscan;
+                if buildings == 0
+                    && self.spring_house_trigger(t, Event::BuildingsDestroyed, house, 0)
+                {
+                    continue;
+                }
+                if units == 0 && self.spring_house_trigger(t, Event::UnitsDestroyed, house, 0) {
+                    continue;
+                }
+                if buildings | units == 0
+                    && self.spring_house_trigger(t, Event::AllDestroyed, house, 0)
+                {
+                    continue;
+                }
+            }
+            let credits = self.credits[h];
+            if self.spring_house_trigger(t, Event::Credits, house, credits) {
+                continue;
+            }
+            if is_time && self.spring_house_trigger(t, Event::Time, house, 0) {
+                continue;
+            }
+            if self.bscan[h] & factories == 0 {
+                self.spring_house_trigger(t, Event::NoFactories, house, 0);
+            }
         }
     }
 
@@ -314,7 +493,7 @@ impl World {
         // The computer repairs a badly damaged building if it can afford to,
         // and otherwise, if angry, may sell it off (more likely in later
         // missions).
-        // Not ported yet: repairing, factories, and the computer's building.
+        // Not ported yet: repairing, selling, and the computer's production.
         let b = &self.buildings[id];
         let house = b.house;
         if !self.is_human(house) && !building_up {
@@ -328,10 +507,25 @@ impl World {
                 let ticked_off = b.arms.is_ticked_off;
                 if self.credits[house as usize] >= REPAIR_THRESHHOLD {
                     debug_assert!(false, "the computer repairing its buildings isn't ported");
-                } else if ticked_off && number > 2 && self.rand.irandom(0, 50) < number {
+                } else if ticked_off
+                    && number > 2
+                    && self.rand.irandom(0, 50) < number
+                    && self.buildings[id].trigger.is_none()
+                {
                     debug_assert!(false, "the computer selling its buildings isn't ported");
                 }
             }
+            // A factory, once the house is started, builds what the house
+            // suggests while there is money for it.
+            let h = house as usize;
+            debug_assert!(
+                !(matches!(
+                    class.name,
+                    "FACT" | "PYLE" | "HAND" | "WEAP" | "AFLD" | "HPAD"
+                ) && self.houses[h].is_started
+                    && self.credits[h] + self.tiberium[h] > 10),
+                "the computer's production isn't ported"
+            );
         }
 
         let b = &mut self.buildings[id];

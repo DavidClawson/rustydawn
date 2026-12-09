@@ -16,11 +16,17 @@ pub struct ScenarioInfo {
     pub number: u16,
     /// 0 for A, 1 for B, and so on.
     pub variant: u8,
+    /// How far up the build tree the scenario reaches: its number, up to
+    /// 15; past that `[Basic] BuildLevel` (C++ `BuildLevel`).
+    pub build_level: u32,
+    /// The scenario's file name, up to eight characters, for the
+    /// Remaster's fixes to single scenarios (C++ `ScenarioName`).
+    name: [u8; 8],
 }
 
 impl ScenarioInfo {
-    /// port: INI.CPP Read_Scenario_Ini (the `Player` key), SCENARIO.CPP
-    /// Set_Scenario_Name (the name pattern)
+    /// port: INI.CPP Read_Scenario_Ini (the `Player` key, `BuildLevel`),
+    /// SCENARIO.CPP Set_Scenario_Name (the name pattern)
     pub fn new(name: &str, ini: &Profile) -> Self {
         let player = ini
             .string("Basic", "Player", 127)
@@ -35,11 +41,36 @@ impl ScenarioInfo {
             .get(6)
             .map(|v| v.to_ascii_uppercase().saturating_sub(b'A'))
             .unwrap_or_default();
-        Self {
+        let mut stored = [0; 8];
+        for (to, from) in stored.iter_mut().zip(bytes) {
+            *to = *from;
+        }
+        let mut info = Self {
             player,
             number,
             variant,
-        }
+            build_level: 0,
+            name: stored,
+        };
+        // Three later missions need level 15 whatever their INI says.
+        info.build_level = if number <= 15 {
+            u32::from(number)
+        } else if ["scg30ea", "scg90ea", "scb22ea"]
+            .iter()
+            .any(|n| info.is_named(n))
+        {
+            15
+        } else {
+            ini.int("Basic", "BuildLevel", i32::from(number)) as u32
+        };
+        info
+    }
+
+    /// Whether the scenario's file name is `name`, ignoring case (C++
+    /// `_stricmp(ScenarioName, name) == 0`).
+    pub fn is_named(&self, name: &str) -> bool {
+        let len = self.name.iter().position(|&b| b == 0).unwrap_or(8);
+        self.name[..len].eq_ignore_ascii_case(name.as_bytes())
     }
 
     /// A GDI single-player mission with this number and variant.

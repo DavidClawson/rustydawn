@@ -7,9 +7,8 @@
 //! to it being dropped). Vehicles, buildings and aircraft can be hit, but don't
 //! pick targets or fire yet, and dying doesn't destroy them yet.
 //!
-//! Not ported yet: the house statistics a kill updates (units lost and killed,
-//! who last hurt a house), triggers sprung by attacks and deaths, teams told
-//! of damage, radio contact, cloaking, and the computer's choice of enemy
+//! Not ported yet: the house statistics only multiplayer reads (units
+//! killed, who last hurt a house), teams told of damage, radio contact, cloaking, and the computer's choice of enemy
 //! house (which only the multiplayer AI makes).
 //!
 //! port: TECHNO.CPP TechnoClass (targeting, firing, damage), COMBAT.CPP,
@@ -1569,7 +1568,10 @@ impl World {
             1 => result = DamageResult::Major,
             _ => {}
         }
-        // (A trigger attached to the object springs when it is attacked.)
+        // A trigger attached to the object springs when it is attacked.
+        if source.is_some() && result != DamageResult::Destroyed {
+            self.spring_object_trigger(object, crate::trigger::Event::Attacked);
+        }
         result
     }
 
@@ -1678,22 +1680,40 @@ impl World {
         result
     }
 
-    /// Credits the kill to whoever made it.
+    /// Springs the dead object's trigger (attacked and discovered if
+    /// something killed it, then destroyed), credits the kill to whoever
+    /// made it, and counts the loss against the owner.
     ///
-    /// Not ported yet: triggers sprung by the death, and the house
-    /// statistics.
+    /// A building's loss counts unless it was sold, which isn't ported.
+    /// Not ported either: the house noting who last hurt it, and the
+    /// killer's house counting its kills, which only the multiplayer score
+    /// and AI read.
     ///
     /// port: TECHNO.CPP TechnoClass::Record_The_Kill (OBJECT.CPP
     /// ObjectClass::Record_The_Kill does nothing)
     pub(crate) fn record_the_kill(&mut self, object: ObjectRef, source: Option<ObjectRef>) {
         // Only a soldier, vehicle, building or aircraft counts as a kill.
-        let Some(source) = source.filter(|_| World::is_techno(object)) else {
+        if !World::is_techno(object) {
             return;
-        };
-        if let ObjectRef::Infantry(i) = source {
-            self.infantry_made_a_kill(i);
-        } else if let Some(arms) = self.arms_mut(source) {
-            arms.kills += 1;
+        }
+        // Each spring may take the trigger away before the next.
+        use crate::trigger::Event;
+        if source.is_some() {
+            self.spring_object_trigger(object, Event::Attacked);
+            self.spring_object_trigger(object, Event::Discovered);
+        }
+        self.spring_object_trigger(object, Event::Destroyed);
+        if let Some(source) = source {
+            if let ObjectRef::Infantry(i) = source {
+                self.infantry_made_a_kill(i);
+            } else if let Some(arms) = self.arms_mut(source) {
+                arms.kills += 1;
+            }
+        }
+        let owner = self.owner_of(object).expect("technos have owners") as usize;
+        match object {
+            ObjectRef::Building(_) => self.houses[owner].buildings_lost += 1,
+            _ => self.houses[owner].units_lost += 1,
         }
     }
 

@@ -825,3 +825,40 @@ queues, patrols, pathfinding, AI fixes, ...
     ordering aircraft to attack.
   - Next: the computer's bases (production, the sidebar), or Phase 5's
     triggers and teams.
+- **Phase 5, first slice (2026-12-09): triggers:**
+  - Scenarios now load their team types (`[TeamTypes]`, kept for the teams
+    to come), triggers, waypoints and cell triggers, in the original's
+    order, and each object's trigger. The Remaster's fixes to Nod missions
+    7A, 9A, 10B, 13B and 13C are made after loading.
+  - Triggers spring as in the original's three `Spring`s: from an object
+    (attacked, destroyed, discovered by the player), from a cell (a unit of
+    the trigger's house moving in), and from each house's turn (time in
+    90-tick steps, credits, losses, house discovered, buildings, units or
+    everything destroyed after the first 30 seconds, no factories, built
+    it), and the player's "attacked" triggers when one of their buildings is
+    hit (at most every 70 seconds).
+  - Actions ported: win, lose, the drop-zone flare, all to hunt, autocreate
+    (the alert), production, destroying the `XXXX`/`YYYY`/`ZZZZ` triggers,
+    allow win, and win on capture / lose on destruction. A won or lost game
+    stops before the frame counts, as the oracle's driver sees.
+  - Found along the way, and kept: the original deletes a trigger destroyed
+    by `Dstry Trig 'XXXX'` twice, so an "allow win" trigger lowers its
+    house's count of blockers by two; a trigger removed during a house's
+    turn has the next one in the list skipped that turn; 13B's added cell
+    trigger never springs, as its cells aren't marked; and test maps must
+    have CRLF line endings, or the DLL reads nothing.
+  - Fixed along the way: an object put into the ground layer was placed by
+    the others' sort coordinates as of the last sort, not where they stand
+    now, so a moving tank's muzzle flash could land on the wrong side of it.
+  - Result: `TRIGTIME.INI`, `TRIGKILL.INI`, `TRIGCELL.INI`, `TRIGWIN.INI`
+    and `TRIGLOSE.INI` match the real game for 3,000 ticks, ending on the
+    same tick where they end; the other test maps still match (`ROCKET.INI`
+    for 500). Campaign maps match as before (eight for 300 ticks); SCB10EB
+    now parts at tick 4 rather than 2.
+  - A debug build now stops on 62 of 71 campaign maps, nearly all on what
+    comes next: making teams and reinforcements (42) and the computer's
+    production (17).
+  - Not ported yet: teams (making them, their missions, the house's
+    autocreate teams), reinforcements, the special weapons and air strike,
+    the computer's production, and civilian evacuation.
+  - Next: teams, then reinforcements.

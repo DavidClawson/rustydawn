@@ -184,6 +184,107 @@ pub fn read_allies(ini: &td_formats::Profile) -> [u16; House::ALL.len()] {
     })
 }
 
+/// A house's state for the scenario's script: winning and losing, alerts,
+/// losses, and the kinds of object it has (the houses' other state is kept
+/// field by field on the [`crate::world::World`]).
+///
+/// port: HOUSE.H HouseClass (those fields)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HouseState {
+    /// The house is to win, lose, or blow up once its borrowed time runs
+    /// out (C++ `IsToWin`, `IsToLose`, `IsToDie`, `BorrowedTime`).
+    pub is_to_win: bool,
+    pub is_to_lose: bool,
+    pub is_to_die: bool,
+    pub borrowed_time: crate::mission::Countdown,
+    /// "Allow win" triggers still standing: winning waits for them (C++
+    /// `Blockage`).
+    pub blockage: i32,
+    /// The computer may build (C++ `IsStarted`).
+    pub is_started: bool,
+    /// The computer sends its autocreate teams (C++ `IsAlerted`).
+    pub is_alerted: bool,
+    /// The player has found one of the house's objects, for its "house
+    /// discovered" triggers (C++ `IsDiscovered`).
+    pub is_discovered: bool,
+    /// Buildings lost to an enemy, and units lost (C++ `BuildingsLost`,
+    /// `UnitsLost`).
+    pub buildings_lost: u32,
+    pub units_lost: u32,
+    /// The house's triggers count time in tenths of a minute (C++
+    /// `TriggerTime`).
+    pub trigger_time: crate::mission::Countdown,
+    /// When the house next makes a team, and, alerted, its next
+    /// autocreate teams (C++ `TeamTime`, `AlertTime`).
+    pub team_time: crate::mission::Countdown,
+    pub alert_time: crate::mission::Countdown,
+    /// The kind of building the house last had revealed outside the
+    /// scenario's loading, for its "built it" triggers (C++ `JustBuilt`).
+    pub just_built: Option<i8>,
+    /// Holds off the player's "base under attack" warning, and the
+    /// "attacked" house triggers with it (C++ `SpeakAttackDelay`).
+    pub speak_attack_delay: crate::mission::Countdown,
+    /// The kinds of soldier, vehicle and aircraft the house had at its last
+    /// turn, one bit per type, and those of them not in limbo (C++ `IScan`,
+    /// `UScan`, `AScan`, `ActiveIScan` and so on); the `new_` ones gather
+    /// during a turn. Buildings not in limbo too (`ActiveBScan`).
+    pub iscan: u64,
+    pub uscan: u64,
+    pub ascan: u64,
+    pub active_iscan: u64,
+    pub active_uscan: u64,
+    pub active_ascan: u64,
+    pub active_bscan: u64,
+    pub new_iscan: u64,
+    pub new_uscan: u64,
+    pub new_ascan: u64,
+    pub new_active_iscan: u64,
+    pub new_active_uscan: u64,
+    pub new_active_ascan: u64,
+    pub new_active_bscan: u64,
+}
+
+/// How often a house makes a team (C++ `TEAM_DELAY`).
+pub const TEAM_DELAY: i32 = crate::logic::TICKS_PER_SECOND * 6;
+
+impl Default for HouseState {
+    /// port: HOUSE.CPP HouseClass::HouseClass (at frame 0)
+    fn default() -> Self {
+        use crate::mission::Countdown;
+        Self {
+            is_to_win: false,
+            is_to_lose: false,
+            is_to_die: false,
+            borrowed_time: Countdown::new(0, 0),
+            blockage: 0,
+            is_started: false,
+            is_alerted: false,
+            is_discovered: false,
+            buildings_lost: 0,
+            units_lost: 0,
+            trigger_time: Countdown::new(0, 0),
+            team_time: Countdown::new(0, TEAM_DELAY),
+            alert_time: Countdown::new(0, 0),
+            just_built: None,
+            speak_attack_delay: Countdown::new(0, 1),
+            iscan: 0,
+            uscan: 0,
+            ascan: 0,
+            active_iscan: 0,
+            active_uscan: 0,
+            active_ascan: 0,
+            active_bscan: 0,
+            new_iscan: 0,
+            new_uscan: 0,
+            new_ascan: 0,
+            new_active_iscan: 0,
+            new_active_uscan: 0,
+            new_active_ascan: 0,
+            new_active_bscan: 0,
+        }
+    }
+}
+
 /// Each house's starting money: `Credits` in its section, in hundreds.
 ///
 /// port: HOUSE.CPP HouseClass::Read_INI (Credits)

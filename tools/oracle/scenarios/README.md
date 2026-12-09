@@ -42,6 +42,11 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `PLANE.INI` | Two computer A10s hunting the player's units and buildings: each turns on its target, drops its napalm in three runs (reloading between them), and leaves off the north edge; the player's SAM site fires at them and misses. |
 | `HUNT.INI` | A computer light tank hunting: of a SAM site 28 cells off and a medium tank 14 off, it goes for the tank. A target's worth is its reward plus its risk, and the game works the risk out from the main weapon (damage, reach and rate of fire: 120 for the SAM site's missiles, 45 for the tank's gun) rather than taking the type tables' figures (300 and 80), which would pick the SAM site. |
 | `HUNT2.INI` | The same hunter with a rifleman 10 cells off and a medium tank 13 off: it goes for the tank, so a map-wide scan divides a target's worth by its distance in cells (squaring the distance would pick the rifleman). |
+| `TRIGTIME.INI` | Time triggers: a flare at the drop zone (waypoint 25) after two tenths of a minute, a persistent one every three, a credits trigger at once, and a win after ten. The houses count time in 90-tick steps from their first turn, and the game ends (the oracle's advance returns false) the second after the win. |
+| `TRIGKILL.INI` | A rifleman whose "destroyed" trigger sends every computer unit hunting; the computer's light tank, far off, comes in, and its "attacked" trigger and the computer's "# units destroyed" put up flares. Once the computer has nothing left, past the first 30 seconds, its "all destroyed" trigger wins the game for the player. |
+| `TRIGCELL.INI` | From `TRIGCELL.CMD`: the player's jeep drives over a cell trigger (once) and a persistent one on two cells (each time), then finds a computer tank, whose "discovered" trigger and its house's "house discovered" trigger put up flares. |
+| `TRIGWIN.INI` | A win held back by two "allow win" triggers. Destroying one of them (`Dstry Trig 'XXXX'`) deletes it twice in the original, so the house's count of blockers drops by two and the win goes ahead four seconds later. |
+| `TRIGLOSE.INI` | Two computer light tanks hunt the player's communications centre. Hits spring the player's "attacked" house trigger (at most every 70 seconds); the player having no factory springs "no factories"; the centre's destruction springs its "destroyed = lose" trigger, and the player loses. |
 
 A map can have a command log beside it with the same name ending `.CMD`
 (the format is in `td_sim::command`); `compare.py` plays it in both engines.
@@ -73,6 +78,11 @@ part, often far from where the map's subject is. Things to keep out so far:
   player's men die, the real game makes no `rand()` call where ours breaks
   a tie between the bodies. Not understood yet; each weapon on its own
   matches.
+- **Trigger actions that need teams or special weapons.** Create Team,
+  Dstry Teams, Reinforce., Airstrike, Nuclear Missile and Ion Cannon aren't
+  ported, nor is the computer making teams on its own (any team type the
+  computer may make), its production (a factory once "Production" has
+  started it), or its alerts.
 - **Computer civilians.** They wander off at random (`Scatter`), which isn't
   ported. The player's own civilians are fine.
 - **Anything in a vehicle's way.** A vehicle blocked by a friend asks it to

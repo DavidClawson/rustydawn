@@ -47,6 +47,23 @@ impl Layer {
         self.entries.insert(at, LayerEntry { sort_y, object });
     }
 
+    /// [`Layer::sorted_add`], comparing with each entry's sort coordinate as
+    /// it is now (`live`), as the original does, rather than as it was at
+    /// the last sort.
+    pub fn sorted_add_live(
+        &mut self,
+        sort_y: Coordinate,
+        object: ObjectRef,
+        live: impl Fn(ObjectRef) -> Coordinate,
+    ) {
+        let at = self
+            .entries
+            .iter()
+            .position(|e| live(e.object) > sort_y)
+            .unwrap_or(self.entries.len());
+        self.entries.insert(at, LayerEntry { sort_y, object });
+    }
+
     /// One bubble-sort pass with each object's current sort coordinate: an object
     /// that moved moves at most one place per call towards where it belongs,
     /// except that a single item can be carried along to the end. The game calls

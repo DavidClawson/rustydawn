@@ -295,6 +295,13 @@ fn run_lines(
         if tick > 0 {
             // The commands given after the previous tick's line.
             world.tick(&log.at(tick - 1));
+            // As the oracle's driver reports the game ending.
+            if world.game_over.is_some() {
+                lines.push(format!(
+                    "# advance returned false at tick {tick} (game over)"
+                ));
+                break;
+            }
         }
         if tick % every == 0 || tick == ticks {
             lines.extend(tick_lines(&world, &art, tick, objects));

@@ -56,6 +56,8 @@ pub struct Unit {
     /// On loan: the gunboat and hovercraft, which come and go across the
     /// map's edge (C++ `IsALoaner`).
     pub is_a_loaner: bool,
+    /// The scenario trigger attached to it (C++ `ObjectClass::Trigger`).
+    pub trigger: Option<usize>,
     /// The next object in the same cell (C++ `ObjectClass::Next`).
     pub next: Option<ObjectRef>,
     /// Which houses have discovered it, one bit per house (C++
@@ -110,6 +112,7 @@ impl Unit {
             archive_target: None,
             is_a_lemon: false,
             is_a_loaner: false,
+            trigger: None,
             foot: Foot::new(frame, true),
             drive: Drive::default(),
             radio: None,
@@ -145,8 +148,6 @@ impl Unit {
 /// type are skipped. Scenario loading skips the "can it go here" check, so units
 /// can share cells.
 ///
-/// Not ported yet: the trigger.
-///
 /// port: UNIT.CPP UnitClass::Read_INI, UnitClass::UnitClass, UnitClass::Unlimbo,
 /// TURRET.CPP TurretClass::Unlimbo, TECHNO.CPP TechnoClass::Unlimbo
 pub fn read_ini(ini: &Profile, world: &mut World) {
@@ -163,6 +164,7 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         let cell = atoi(tokens.next().unwrap_or_default()) as CellNumber;
         let dir = atoi(tokens.next().unwrap_or_default()) as Dir;
         let mission = Mission::from_name(tokens.next().unwrap_or_default());
+        let trigger = tokens.next().unwrap_or_default();
 
         // Units start facing one of the eight compass points, turret included.
         let dir = facing_dir(dir_facing(dir));
@@ -182,13 +184,13 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             continue;
         };
         world.units[id].is_a_lemon = world.roll_lemon(house);
+        world.units[id].trigger = world.attach_trigger(trigger);
         // Unlimbo: into its cells, onto the ground layer, and then (FootClass)
         // revealed to its own house, which has the player's units look around.
         let object = ObjectRef::Unit(id);
         world.place_down(object);
         world.units[id].foot.is_down = true;
-        let sort_y = world.units[id].sort_y();
-        world.layer.sorted_add(sort_y, object);
+        world.layer_add(object);
         world.logic.push(object);
         world.unit_enter_idle_mode(id, true);
         world.units[id].missions.commence(world.frame);

@@ -95,6 +95,27 @@ pub struct World {
     /// type (C++ `BScan`), and the kinds found this turn (`NewBScan`).
     pub bscan: [u64; House::ALL.len()],
     pub new_bscan: [u64; House::ALL.len()],
+    /// Each house's script state: winning and losing, alerts, losses and
+    /// object scans.
+    pub houses: [crate::house::HouseState; House::ALL.len()],
+    /// The scenario's team types (C++ `TeamTypes`).
+    pub team_types: Heap<crate::team::TeamType>,
+    /// The scenario's triggers (C++ `Triggers`).
+    pub triggers: Heap<crate::trigger::Trigger>,
+    /// The triggers each house's turn springs, in order (C++
+    /// `HouseTriggers`).
+    pub house_triggers: [Vec<usize>; House::ALL.len()],
+    /// The trigger each cell holds (C++ `CellTriggers`); see
+    /// [`Cell::is_trigger`].
+    pub cell_triggers: Vec<Option<usize>>,
+    /// The scenario's numbered cells, -1 for none (C++ `Waypoint`).
+    pub waypoints: [i32; crate::trigger::WAYPT_COUNT],
+    /// Ticks until the houses' "all destroyed" triggers may spring: a
+    /// house with nothing at the start doesn't lose at once (C++
+    /// `EndCountDown`).
+    pub end_count_down: i32,
+    /// Set once the game is over: whether the player won. Ticking stops.
+    pub game_over: Option<bool>,
     /// The map's slow scan for Tiberium to grow and spread.
     pub tiberium_scan: crate::tiberium::TiberiumScan,
     /// Set while things happen as if the scenario were loading: placing
@@ -176,6 +197,14 @@ impl World {
             harvested_credits: [0; House::ALL.len()],
             bscan: [0; House::ALL.len()],
             new_bscan: [0; House::ALL.len()],
+            houses: std::array::from_fn(|_| crate::house::HouseState::default()),
+            team_types: Heap::new(crate::team::TEAMTYPE_MAX),
+            triggers: Heap::new(crate::trigger::TRIGGER_MAX),
+            house_triggers: std::array::from_fn(|_| Vec::new()),
+            cell_triggers: vec![None; MAP_CELL_TOTAL],
+            waypoints: [-1; crate::trigger::WAYPT_COUNT],
+            end_count_down: crate::logic::TICKS_PER_SECOND * 30,
+            game_over: None,
             tiberium_scan: crate::tiberium::TiberiumScan::default(),
             scenario_init: 0,
             special_flag: false,
@@ -201,8 +230,8 @@ impl World {
     /// which template icons exist in the theater. Without a map file the ground is
     /// all clear, as for the purpose-made test scenarios.
     ///
-    /// Not ported yet: teams, houses, triggers, the base list and the
-    /// `[AIRCRAFT]` section (no campaign scenario has one).
+    /// Not ported yet: the base list and the `[AIRCRAFT]` section (no
+    /// campaign scenario has one).
     ///
     /// port: INI.CPP Read_Scenario_Ini (the map and object steps, in its order)
     pub fn load(
@@ -229,13 +258,21 @@ impl World {
             None if !ini.entries("TEMPLATE").is_empty() => return Err(LoadError::Templates),
             None => {}
         }
+        crate::team::read_ini(ini, &mut world);
         world.allies = crate::house::read_allies(ini);
         world.credits = crate::house::read_credits(ini);
+        crate::trigger::read_ini(ini, &mut world);
+        crate::trigger::read_waypoints(ini, &mut world);
+        crate::trigger::read_cell_triggers(ini, &mut world);
         terrain::read_ini(ini, &mut world);
         unit::read_ini(ini, &mut world);
         crate::fly::read_ini(ini, &mut world);
         infantry::read_ini(ini, &mut world);
+        // (The whole load runs under ScenarioInit; only buildings, whose
+        // reveal notes a house's newest building outside it, need telling.)
+        world.scenario_init += 1;
         building::read_ini(ini, &mut world);
+        world.scenario_init -= 1;
         overlay::read_ini(ini, &mut world.cells, false)?;
         // AnimTypeClass::Stages of -1 means the art's frame count.
         for (id, stages) in world.anim_stages.iter_mut().enumerate() {
@@ -248,6 +285,7 @@ impl World {
         }
         smudge::read_ini(ini, &world.bounds, &mut world.cells);
         overpass(&mut world.cells, &world.bounds, &mut world.rand);
+        crate::trigger::remaster_fixups(&mut world);
         Ok(world)
     }
 
@@ -275,15 +313,33 @@ impl World {
         }
     }
 
+    /// Puts an object into the ground layer, before the first object that
+    /// sorts after it where they all stand now.
+    ///
+    /// port: LAYER.CPP LayerClass::Sorted_Add
+    pub(crate) fn layer_add(&mut self, object: ObjectRef) {
+        let sort_y = self.sort_y(object);
+        let mut layer = std::mem::take(&mut self.layer);
+        layer.sorted_add_live(sort_y, object, |o| self.sort_y(o));
+        self.layer = layer;
+    }
+
     /// Advances the game one tick, in the single-player order of the Remastered
     /// DLL's main loop.
     ///
-    /// Not ported yet: most of the logic step (see [`crate::logic`]), player
-    /// commands, the end-of-game countdown and the map's overlapper cleanup.
+    /// Once the game is won or lost ([`World::game_over`]) the frame no
+    /// longer advances, and ticking does nothing.
+    ///
+    /// Not ported yet: parts of the logic step (see [`crate::logic`]), some
+    /// player commands, and the map's overlapper cleanup.
     ///
     /// port: DLLInterface.cpp CNC_Advance_Instance (GAME_NORMAL), LOGIC.CPP
     /// LogicClass::AI
     pub fn tick(&mut self, commands: &[Command]) {
+        // Once won or lost, the game stands still.
+        if self.game_over.is_some() {
+            return;
+        }
         for &command in commands {
             self.command(command);
         }
@@ -301,6 +357,13 @@ impl World {
         // Queue_AI: the orders given before this tick.
         self.queue_ai();
 
+        if self.end_count_down > 0 {
+            self.end_count_down -= 1;
+        }
+        // A win or loss ends the game before the frame counts.
+        if self.game_over.is_some() {
+            return;
+        }
         self.frame += 1;
     }
 

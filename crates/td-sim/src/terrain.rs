@@ -29,6 +29,8 @@ pub struct TerrainObject {
     pub is_on_fire: bool,
     /// Destroyed and falling apart (C++ `IsCrumbling`).
     pub is_crumbling: bool,
+    /// The scenario trigger attached to it (C++ `ObjectClass::Trigger`).
+    pub trigger: Option<usize>,
 }
 
 impl TerrainObject {
@@ -180,15 +182,14 @@ impl World {
 /// belong to this theater are dropped. Objects may overlap; scenario loading skips
 /// the usual "can it go here" check.
 ///
-/// Not ported yet: the trigger attachment (the second field).
-///
 /// port: TERRAIN.CPP TerrainClass::Read_INI, TerrainClass::TerrainClass,
 /// TerrainClass::Unlimbo, TerrainClass::Mark, MAP.CPP MapClass::Place_Down
 pub fn read_ini(ini: &Profile, world: &mut World) {
     for key in ini.entries("TERRAIN") {
         let cell = atoi(&key) as CellNumber;
         let value = ini.string("TERRAIN", &key, 127).unwrap_or_default();
-        let Some(class) = strtok(&value, ",").next().and_then(TerrainType::from_name) else {
+        let mut tokens = strtok(&value, ",");
+        let Some(class) = tokens.next().and_then(TerrainType::from_name) else {
             continue;
         };
         if !class.theaters.contains(world.theater) {
@@ -203,12 +204,13 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             stage: Stage::default(),
             is_on_fire: false,
             is_crumbling: false,
+            trigger: None,
         };
         // `new TerrainClass` takes a heap slot, then its constructor unlimbos it.
-        let sort_y = object.sort_y();
         if let Ok(id) = world.terrains.alloc(object) {
+            world.terrains[id].trigger = world.attach_trigger(tokens.next().unwrap_or_default());
             world.place_down(ObjectRef::Terrain(id));
-            world.layer.sorted_add(sort_y, ObjectRef::Terrain(id));
+            world.layer_add(ObjectRef::Terrain(id));
             world.logic.push(ObjectRef::Terrain(id));
         }
     }

@@ -1028,8 +1028,7 @@ impl World {
         unit.is_in_limbo = false;
         unit.coord = coord;
         self.foot_mark(object, true);
-        let sort_y = self.units[id].sort_y();
-        self.layer.sorted_add(sort_y, object);
+        self.layer_add(object);
         self.logic.push(object);
         // TechnoClass::Unlimbo.
         self.units[id].facing.set(dir);

@@ -81,6 +81,8 @@ pub struct Building {
     /// What is inside: a refinery's harvester, unloading (C++ `CargoClass`;
     /// the first is `Attached_Object`).
     pub cargo: Vec<ObjectRef>,
+    /// The scenario trigger attached to it (C++ `ObjectClass::Trigger`).
+    pub trigger: Option<usize>,
 }
 
 impl Building {
@@ -117,6 +119,7 @@ impl Building {
             count_down: Countdown::new(frame, 0),
             is_tethered: false,
             cargo: Vec::new(),
+            trigger: None,
         }
     }
 }
@@ -234,7 +237,7 @@ pub fn legal_placement(class: &BuildingType, cell: i32, bounds: &MapBounds) -> b
 /// except the construction yard, which is always placed. Walls become wall
 /// overlays. A bibbed building lays its bib down as a smudge first.
 ///
-/// Not ported yet: the trigger, cell occupancy, the owning house's bookkeeping
+/// Not ported yet: cell occupancy, the owning house's bookkeeping
 /// (factories, power, the sidebar) and the bib's owner.
 ///
 /// port: BUILDING.CPP BuildingClass::Read_INI, BuildingClass::Unlimbo (and its reveal),
@@ -253,6 +256,7 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         let strength = atoi(tokens.next().unwrap_or_default()).min(0x100);
         let cell = atoi(tokens.next().unwrap_or_default()) as CellNumber;
         let facing = atoi(tokens.next().unwrap_or_default()) as Dir;
+        let trigger = tokens.next().unwrap_or_default();
 
         // ObjectClass::Unlimbo with BuildingTypeClass::Coord_Fixup: snap to the
         // cell's corner.
@@ -286,11 +290,10 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         let mut building = Building::new(class, house, coord, facing, world.frame);
         building.strength =
             fixed_to_cardinal(u32::from(class.max_strength), strength as u32) as i16;
-        let sort_y = building.sort_y();
         if let Ok(id) = world.buildings.alloc(building) {
             let object = ObjectRef::Building(id);
             world.place_down(object);
-            world.layer.sorted_add(sort_y, object);
+            world.layer_add(object);
             world.logic.push(object);
             // Enter_Idle_Mode while the scenario loads: idle and guarding, not
             // under construction.
@@ -308,6 +311,8 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             if !human {
                 world.revealed(object, house);
             }
+            // The trigger is attached once it is placed and revealed.
+            world.buildings[id].trigger = world.attach_trigger(trigger);
             // BuildingClass::Unlimbo: the house knows it has one at once.
             world.bscan[house as usize] |= 1 << class.id;
         }

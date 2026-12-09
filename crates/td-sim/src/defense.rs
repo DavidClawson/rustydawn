@@ -12,6 +12,7 @@ use crate::combat::{
     THREAT_BUILDINGS, THREAT_INFANTRY, THREAT_NORMAL, THREAT_RANGE, THREAT_VEHICLES, WARHEAD_FIRE,
 };
 use crate::coord::cell_coord;
+use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::logic::TICKS_PER_SECOND;
 use crate::map::CellNumber;
@@ -359,10 +360,12 @@ impl World {
     /// Destroyed, it leaves a crater in each cell, with fires and a fireball,
     /// and its rubble a few frames later.
     ///
+    /// A hit on one of the player's buildings springs the player's
+    /// "attacked" triggers, at most once every 70 seconds.
+    ///
     /// Not ported yet: the temple's weakness to
-    /// the ion cannon, the SAM site's armour while underground, the oil
-    /// pump's fire, the player's base-under-attack warning, and the
-    /// computer calling defenders to an unarmed building.
+    /// the ion cannon, the oil pump's fire, and the computer calling
+    /// defenders to an unarmed building.
     ///
     /// port: BUILDING.CPP BuildingClass::Take_Damage
     pub(crate) fn building_take_damage(
@@ -489,6 +492,7 @@ impl World {
         if let Some(source) = source
             && result != DamageResult::None
         {
+            self.house_attacked(house);
             let b = &self.buildings[id];
             if class.name != "SAM"
                 && !self.is_ally(house, self.owner_of(source))
@@ -507,6 +511,33 @@ impl World {
             }
         }
         result
+    }
+}
+
+impl World {
+    /// One of the house's buildings has been hit: if it is the player's,
+    /// and the warning isn't being held off, the base-under-attack warning
+    /// (speech only) and the house's "attacked" triggers. A trigger removed
+    /// while they spring has the next one skipped, as in the original.
+    ///
+    /// port: HOUSE.CPP HouseClass::Attacked
+    pub(crate) fn house_attacked(&mut self, house: House) {
+        let frame = self.frame;
+        if !self.houses[house as usize]
+            .speak_attack_delay
+            .expired(frame)
+            || house != self.scenario.player
+        {
+            return;
+        }
+        let delay = self.normalize_delay(TICKS_PER_SECOND * 30 + TICKS_PER_SECOND * 5);
+        self.houses[house as usize].speak_attack_delay = Countdown::new(frame, delay);
+        let mut index = 0;
+        while index < self.house_triggers[house as usize].len() {
+            let id = self.house_triggers[house as usize][index];
+            self.spring_house_trigger(id, crate::trigger::Event::Attacked, house, 0);
+            index += 1;
+        }
     }
 }
 

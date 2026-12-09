@@ -78,6 +78,13 @@ pub struct Cell {
     /// Which houses can see the cell, mapped or under a shroud edge (C++
     /// `IsVisibleByPlayerMask`).
     pub visible: u16,
+    /// The cell's trigger is live: it has one, not yet sprung here if
+    /// semi-persistent (C++ `IsTrigger`). The trigger itself is in
+    /// `World::cell_triggers`.
+    pub is_trigger: bool,
+    /// A ground type the Remaster forces on the cell, whatever lies there
+    /// (C++ `OverrideLand`). `land` already includes it.
+    pub override_land: Option<LandType>,
 }
 
 impl Default for Cell {
@@ -100,6 +107,8 @@ impl Default for Cell {
             owner: None,
             mapped: 0,
             visible: 0,
+            is_trigger: false,
+            override_land: None,
         }
     }
 }
@@ -194,10 +203,22 @@ impl Cell {
     }
 
     /// Recomputes the cached ground type: an overlay with its own land type wins,
-    /// then the template's exception icons, then the template's land type.
+    /// then the template's exception icons, then the template's land type. A
+    /// forced ground type overrides them all.
     ///
-    /// port: CELL.CPP CellClass::Recalc_Attributes
+    /// The original keeps the forced type apart and applies it when asked
+    /// (`Land_Type`), but for draining Tiberium, which reads the cell's own;
+    /// neither cell the Remaster forces holds any.
+    ///
+    /// port: CELL.CPP CellClass::Recalc_Attributes, CELL.H CellClass::Land_Type
     pub fn recalc_attributes(&mut self) {
+        self.recalc_own_land();
+        if let Some(land) = self.override_land {
+            self.land = land;
+        }
+    }
+
+    fn recalc_own_land(&mut self) {
         if let Some(overlay) = self.overlay_type() {
             self.land = overlay.land;
             if self.land != LandType::Clear {

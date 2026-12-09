@@ -378,9 +378,11 @@ impl World {
     /// opens for business, which gives a helipad its aircraft. Returns whether
     /// this was news.
     ///
-    /// Not ported: the "discovered" trigger event, the owner's "has been seen"
-    /// flag, a computer house's ambushers turning to hunt, and the house's
-    /// "just built" note.
+    /// The player finding another house's object springs the object's
+    /// "discovered" trigger and marks its house discovered.
+    ///
+    /// Not ported: a computer house's ambushers turning to hunt, and the
+    /// house's "just built" note.
     ///
     /// port: TECHNO.CPP TechnoClass::Revealed (single player), BUILDING.CPP
     /// BuildingClass::Revealed
@@ -396,12 +398,23 @@ impl World {
         // computer house's `IsDiscoveredByComputer` is never set in single
         // player), so a computer house is told again every time.
         if house == self.scenario.player {
-            self.set_discovered(object, house);
-            if owner == house {
+            if owner != house {
+                // The player finding someone else's object springs its
+                // trigger, and the owner's "house discovered" ones.
+                self.spring_object_trigger(object, crate::trigger::Event::Discovered);
+                self.houses[owner as usize].is_discovered = true;
+                self.set_discovered(object, house);
+            } else {
+                self.set_discovered(object, house);
                 self.look(object, false);
             }
         }
         if let ObjectRef::Building(id) = object {
+            // Outside the scenario's loading, the owner notes its newest
+            // building.
+            if self.scenario_init == 0 {
+                self.houses[owner as usize].just_built = Some(self.buildings[id].btype);
+            }
             // A scenario's buildings are never under construction.
             if self.buildings[id].radio.is_none() && house == owner {
                 self.grand_opening(id);

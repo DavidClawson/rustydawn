@@ -153,8 +153,7 @@ impl World {
         let center = self.center_coord_of(object);
         let anim = &mut self.anims[id];
         anim.attached = Some(object);
-        self.layer
-            .sorted_add(self.anim_sort_y(id), ObjectRef::Anim(id));
+        self.layer_add(ObjectRef::Anim(id));
         let anim = &mut self.anims[id];
         anim.coord = crate::coord::coord_sub(anim.coord, center);
     }
@@ -246,7 +245,7 @@ impl World {
         // Unlimbo: into its layer, and the logic (animations are sentient).
         let object = ObjectRef::Anim(id);
         if class.is_ground_layer {
-            self.layer.sorted_add(self.anim_sort_y(id), object);
+            self.layer_add(object);
         } else {
             self.air_layer.push(object);
         }

@@ -940,7 +940,7 @@ impl World {
     /// and it looks around.
     ///
     /// Not ported yet: capturing, entering, sabotage, unloading from a
-    /// transport, cell triggers, crates, and Tiberium hurting soldiers.
+    /// transport, crates, and Tiberium hurting soldiers.
     ///
     /// port: INFANTRY.CPP InfantryClass::Per_Cell_Process, FOOT.CPP
     /// FootClass::Per_Cell_Process, TECHNO.CPP TechnoClass::Per_Cell_Process
@@ -962,8 +962,11 @@ impl World {
     /// when its target comes in range; against a fast mover it judges by
     /// where the target is heading.
     ///
+    /// A house moving into a cell springs the cell's trigger, if it is the
+    /// trigger's house.
+    ///
     /// Not ported yet: a stealth tank shimmering next to an enemy that can
-    /// detect it, cell triggers and crates.
+    /// detect it, and crates.
     ///
     /// port: FOOT.CPP FootClass::Per_Cell_Process, TECHNO.CPP
     /// TechnoClass::Per_Cell_Process
@@ -1012,9 +1015,15 @@ impl World {
                 self.foot_mut(object).path[0] = END;
             }
         }
-        // Then TechnoClass's.
+        // A house moving into a cell springs the cell's trigger, if it is the
+        // trigger's house (unless cloaked).
         let cell = coord_cell(self.coord_of(object));
         let house = self.owner_of(object).expect("movers have owners");
+        let cloaked = matches!(object, ObjectRef::Unit(i) if self.units[i].cloaked);
+        if !cloaked {
+            self.spring_cell_trigger(cell, house);
+        }
+        // Then TechnoClass's.
         if self.bounds.contains(i32::from(cell)) {
             let lockable = match object {
                 ObjectRef::Unit(i) => !matches!(self.units[i].class().name, "LST" | "BOAT"),

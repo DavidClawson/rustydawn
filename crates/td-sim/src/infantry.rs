@@ -505,8 +505,7 @@ impl World {
         }
         let object = ObjectRef::Infantry(id);
         self.foot_mark(object, true);
-        let sort_y = self.infantry[id].sort_y();
-        self.layer.sorted_add(sort_y, object);
+        self.layer_add(object);
         self.logic.push(object);
         // TechnoClass::Unlimbo.
         self.infantry[id].facing = dir;
@@ -753,6 +752,8 @@ pub struct Infantry {
     /// drawing a soldier who stopped within two frames, and has a path, as
     /// walking (C++ `StopDriverFrame`).
     pub stop_driver_frame: i32,
+    /// The scenario trigger attached to it (C++ `ObjectClass::Trigger`).
+    pub trigger: Option<usize>,
 }
 
 impl Infantry {
@@ -792,6 +793,7 @@ impl Infantry {
             is_technician: false,
             comment: Countdown::new(frame, 0),
             arms: Arms::new(class.ammo, false),
+            trigger: None,
         }
     }
 
@@ -820,7 +822,7 @@ impl Infantry {
 /// While a scenario loads, a soldier takes the spot it asks for even if it's
 /// taken (Closest_Free_Spot with `any`).
 ///
-/// Not ported yet: missions (kept as text), the trigger and cell occupancy.
+/// Not ported yet: cell occupancy.
 ///
 /// port: INFANTRY.CPP InfantryClass::Read_INI, InfantryClass::Unlimbo,
 /// CELL.CPP CellClass::Closest_Free_Spot
@@ -854,6 +856,7 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         };
         let mission = Mission::from_name(tokens.next().unwrap_or_default());
         let dir = atoi(tokens.next().unwrap_or_default()) as Dir;
+        let trigger = world.attach_trigger(tokens.next().unwrap_or_default());
 
         if scenario.is_nod(10, 0) && class.name == "CHAN" {
             continue;
@@ -865,16 +868,16 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         let mut soldier = Infantry::new(class, house, coord, dir, world.frame);
         soldier.strength = fixed_to_cardinal(u32::from(class.strength), strength as u32) as i16;
         soldier.is_a_lemon = is_a_lemon;
+        soldier.trigger = trigger;
         // TechnoClass::Unlimbo: locked inside the map once placed there.
         soldier.foot.is_locked = world.bounds.contains(i32::from(coord_cell(coord)));
-        let sort_y = soldier.sort_y();
         if let Ok(id) = world.infantry.alloc(soldier) {
             // Unlimbo, as for vehicles.
             let object = ObjectRef::Infantry(id);
             world.place_down(object);
             world.infantry[id].foot.is_down = true;
             world.set_occupy_bit(id, coord);
-            world.layer.sorted_add(sort_y, object);
+            world.layer_add(object);
             world.logic.push(object);
             // Enter_Idle_Mode: nothing to attack and nowhere to go.
             let frame = world.frame;

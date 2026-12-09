@@ -140,8 +140,7 @@ impl World {
             unreachable!("only aircraft change layers");
         };
         if self.aircraft[id].is_on_ground_layer() {
-            let sort_y = self.aircraft[id].sort_y();
-            self.layer.sorted_add(sort_y, object);
+            self.layer_add(object);
         } else {
             self.top_layer.push(object);
         }
