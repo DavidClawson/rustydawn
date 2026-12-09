@@ -625,9 +625,9 @@ queues, patrols, pathfinding, AI fixes, ...
     projectiles in the top layer, listed after the ground layer as the
     oracle does. Muzzle flashes stick to the shooter.
   - Result: `FIGHT.INI` (two riflemen a side) matches the real game for
-    3,000 ticks, as do the other seven test maps. Nine campaign maps now
-    match for 300 ticks (eight before); SCB01EA now parts at tick 92,
-    SCB04EB at 143 and SCB10EA at 3 (all at tick 2 before).
+    3,000 ticks, as do the other seven test maps. One campaign map,
+    SCJ03EA, matches for 300 ticks, as before; SCB01EA now parts at tick
+    92, SCB04EB at 143 and SCB10EA at 3 (all at tick 2 before).
   - Not ported yet:
     - vehicles, buildings and aircraft choosing targets and firing (they
       take damage, but aren't destroyed);
@@ -638,3 +638,43 @@ queues, patrols, pathfinding, AI fixes, ...
   - Next: grenadiers, bazookas and flamethrowers (the campaign maps reach
     both grenades and flamethrowers within 300 ticks), then vehicles and
     buildings firing.
+- **Phase 4, second slice (2026-12-08): grenadiers, bazookas and
+  flamethrowers:**
+  - Grenadiers: a grenade warns the cell it will land in
+    (`CellClass::Incoming`), so the computer's soldiers there run; a
+    grenadier blows up as he dies. A blast set off inside another
+    (`IsToDamage`) passes over those the first hasn't reached yet.
+  - Flamethrowers: the extra 5 damage a hit on one does, napalm when one
+    dies, and fire stuck to whatever burns, doing damage each frame
+    (`AnimClass::AI`'s `Accum`).
+  - `AnimClass::Middle`: scorch marks, craters (which thin Tiberium), the
+    small fires and smoke ahead of a flame, napalm spreading fire, and a big
+    fire leaving a small one. Runtime smudges go only on free ground
+    (`Is_Generally_Clear`); bibs now record their owner.
+  - The Remaster's stand-in animations (`VirtualAnim`): fires play an
+    invisible twin, which the Remaster draws in their place and which keeps
+    a finished fire waiting; the headless output lists them as the oracle
+    does.
+  - Blasts thin Tiberium and knock walls down a level at a time
+    (`Reduce_Wall`); a fallen wall's neighbours reconnect.
+  - Trees: damage, catching fire (two burn animations stuck to the tree),
+    the fire going out (`Fire_Out`), crumbling frame by frame, and removal.
+    The headless output gives their strength and frame.
+  - Fixed: the animation numbers for the drop zone smoke and the temple
+    door were wrong (a test now checks each one against the table).
+  - Result: `GRENADE.INI`, `FLAME.INI` and `TREES.INI` match the real game
+    for 3,000 ticks and `ROCKET.INI` for 500 (everyone is dead by 504), as
+    do the other eight test maps. The campaign maps part where they did
+    before (SCJ03EA still matches for 300 ticks), and a debug build runs
+    all 71 for 3,000 ticks without hitting a "not ported" assert.
+  - Not understood yet: with grenadiers and flamethrowers in one fight, the
+    computer's hunters part from the real game at tick 38. After the
+    player's men die, our hunters break a tie between the bodies with
+    `rand()`; the real game makes no call. Nothing in `Greatest_Threat`,
+    `Evaluate_Object` or `Assign_Target` explains it. Skipping dead
+    objects makes that map match for 3,000 ticks, but a probe with two live
+    riflemen far off shows that isn't the real rule.
+  - Not checked against the real game yet: the chem warrior, a tree burning
+    down, walls being knocked down.
+  - Not ported yet: the blossom tree, vehicles scattering from a grenade.
+  - Next: vehicles and buildings choosing targets and firing.

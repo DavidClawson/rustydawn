@@ -211,6 +211,10 @@ impl TemplateArt for TheaterArt {
     fn anim_frames(&self, anim: i8) -> Option<u16> {
         Self::shape(&self.anims, anim).map(Shp::frame_count)
     }
+
+    fn terrain_frames(&self, ttype: i8) -> Option<u16> {
+        self.terrain(ttype).map(Shp::frame_count)
+    }
 }
 
 /// Loads a scenario into a [`World`], with the theater's art (see [`World::load`]).

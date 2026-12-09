@@ -12,6 +12,7 @@ use td_data::{
 };
 use td_formats::{Profile, atoi, strtok};
 
+use crate::anim::{ANIM_ART_EXP1, ANIM_CHEM_BALL, ANIM_NAPALM1};
 use crate::combat::{
     Arms, DamageResult, FireError, WARHEAD_AP, WARHEAD_FEEDME, WARHEAD_FIRE, WARHEAD_FIST,
     WARHEAD_FOOT, WARHEAD_HE, WARHEAD_LASER, WARHEAD_PB,
@@ -33,8 +34,7 @@ impl World {
     /// parts of `TechnoClass::AI` ported so far), then its own logic: fear,
     /// firing, the end of its animation (and of a dying soldier), and walking.
     ///
-    /// Not ported yet: unloading, boxing, a grenade's warning to the cell it
-    /// lands in, and cloaking.
+    /// Not ported yet: unloading, boxing, and cloaking.
     ///
     /// port: INFANTRY.CPP InfantryClass::AI, TECHNO.CPP TechnoClass::AI
     pub(crate) fn infantry_ai(&mut self, id: usize) {
@@ -168,11 +168,15 @@ impl World {
         };
         if soldier.is_firing && soldier.stage.stage == u16::from(firestage) {
             let tar_com = soldier.tar_com;
+            let coord = soldier.coord;
             self.fire_at(object, tar_com, 0);
-            debug_assert!(
-                class.name != "E2",
-                "a grenade's warning to the cell it lands in isn't ported"
-            );
+            // A grenade warns those where it will land, who may run.
+            if class.primary == WEAPON_GRENADE
+                && let Some(t) = tar_com
+            {
+                let cell = coord_cell(self.target_coord(t));
+                self.incoming(cell, coord, true, false);
+            }
         }
 
         // At the end of an animation (or before the first), walk, crawl,
@@ -250,9 +254,10 @@ impl World {
     /// everything and plays the death that suits the weapon; one that lives
     /// may run from the shooter, and is frightened.
     ///
-    /// Not ported yet: the flamethrower's and grenadier's and chem warrior's
-    /// own explosions when they die, the visceroid healing on a kill, and
-    /// boxing.
+    /// The flamethrower, grenadier and chem warrior blow up when they die,
+    /// and a hit on a flamethrower that leaves him alive does 5 more.
+    ///
+    /// Not ported yet: the visceroid healing on a kill, and boxing.
     ///
     /// port: INFANTRY.CPP InfantryClass::Take_Damage
     pub(crate) fn infantry_take_damage(
@@ -268,13 +273,15 @@ impl World {
         if self.infantry[id].is_prone && *damage != 0 {
             *damage >>= 1;
         }
-        let res = self.foot_take_damage(object, damage, distance, warhead, source);
-        debug_assert!(
-            self.infantry[id].class().name != "E4"
-                || res == DamageResult::Destroyed
-                || *damage == 0,
-            "the flamethrower's extra damage isn't ported"
-        );
+        let mut res = self.foot_take_damage(object, damage, distance, warhead, source);
+        // The flamethrower's fuel tank: any hit that leaves him alive does 5
+        // more.
+        if *damage != 0 && res != DamageResult::Destroyed && self.infantry[id].class().name == "E4"
+        {
+            *damage = 5;
+            let newres = self.foot_take_damage(object, damage, distance, warhead, source);
+            res = res.max(newres);
+        }
         if res == DamageResult::None {
             return res;
         }
@@ -286,11 +293,19 @@ impl World {
             missions.current = None;
             missions.assign(Mission::Guard);
             missions.commence(frame);
+            // The flamethrower, grenadier and chem warrior blow up.
             let name = self.infantry[id].class().name;
-            debug_assert!(
-                !matches!(name, "E2" | "E4" | "E5"),
-                "{name}: soldiers that explode when they die aren't ported"
-            );
+            let coord = self.infantry[id].coord;
+            let blast = match name {
+                "E4" => Some((ANIM_NAPALM1, 80, WARHEAD_FIRE)),
+                "E2" => Some((ANIM_ART_EXP1, 30, WARHEAD_HE)),
+                "E5" => Some((ANIM_CHEM_BALL, 80, WARHEAD_HE)),
+                _ => None,
+            };
+            if let Some((anim, strength, warhead)) = blast {
+                self.create_anim(anim, coord, 0, 1);
+                self.explosion_damage(coord, strength, None, warhead);
+            }
             // The scream (sound only); Rambo yells instead.
             if name != "RMBO" {
                 self.sim_random.irandom(0, 4);
@@ -419,6 +434,36 @@ impl World {
         }
     }
 
+    /// Something is about to land on the cell: those in it may scatter. The
+    /// computer's do; the player's only when `nokidding` (scattering is off
+    /// in a campaign).
+    ///
+    /// Not ported yet: vehicles scattering.
+    ///
+    /// port: CELL.CPP CellClass::Incoming
+    pub(crate) fn incoming(
+        &mut self,
+        cell: CellNumber,
+        threat: Coordinate,
+        forced: bool,
+        nokidding: bool,
+    ) {
+        let occupiers: Vec<ObjectRef> = self.occupiers(cell).collect();
+        for object in occupiers {
+            let computer = World::is_techno(object)
+                && self.owner_of(object).is_some_and(|h| !self.is_human(h));
+            if nokidding || computer {
+                match object {
+                    ObjectRef::Infantry(i) => self.infantry_scatter(i, threat, forced, nokidding),
+                    _ => debug_assert!(
+                        !matches!(object, ObjectRef::Unit(_)),
+                        "vehicles scattering isn't ported"
+                    ),
+                }
+            }
+        }
+    }
+
     /// Takes a soldier off the map and frees its slot: it lets go of its spot
     /// and every object lets go of it.
     ///
@@ -508,6 +553,9 @@ impl World {
         self.infantry[id].facing = (facing << 5) as Dir;
     }
 }
+
+/// The grenadier's weapon (C++ `WEAPON_GRENADE`).
+const WEAPON_GRENADE: i8 = 8;
 
 /// How frightened a soldier is (C++ `FEAR_*`): enough to lie down, scared
 /// (shot at), panicking (a civilian shot at), and the most.

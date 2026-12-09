@@ -81,7 +81,8 @@ pub fn mark_down(
         }
         c.overlay = class.id;
         c.overlay_data = 0;
-        wall_update(cells, cell);
+        // A wall just placed is whole, so none falls.
+        let _ = wall_update(cells, cell);
     } else if (c.overlay == OVERLAY_NONE || c.overlay == OVERLAY_SQUISH)
         && !c.has_terrain
         && c.land.is_buildable()

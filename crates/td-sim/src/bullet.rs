@@ -4,8 +4,7 @@
 //! target, when its fuse runs out, or on hitting something tall. The explosion
 //! damages whatever is near and leaves an animation.
 //!
-//! Not ported yet: hitting aircraft in the air, the nuke, napalm and grenades'
-//! extra frames, and walls and Tiberium the explosion damages.
+//! Not ported yet: hitting aircraft in the air, and the nuke.
 //!
 //! port: BULLET.CPP BulletClass, FLY.CPP FlyClass, FUSE.CPP FuseClass
 

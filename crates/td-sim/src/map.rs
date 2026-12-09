@@ -5,7 +5,7 @@
 //! cell attribute, wall and Tiberium functions)
 
 use td_data::{LandType, OVERLAY_NONE, OverlayType, SMUDGE_NONE, TEMPLATE_CLEAR1, TEMPLATE_NONE};
-use td_data::{TemplateType, Theater};
+use td_data::{SmudgeType, TemplateType, Theater};
 use td_formats::Profile;
 
 use crate::house::House;
@@ -70,6 +70,8 @@ pub struct Cell {
     pub building: bool,
     /// Whose soldiers stand in the cell (C++ `InfType`).
     pub inf_type: Option<House>,
+    /// Who owns the building bib on the cell, if one does (C++ `Owner`).
+    pub owner: Option<House>,
     /// Which houses have mapped the cell (seen it at least once), one bit per
     /// house number (C++ `IsMappedByPlayerMask`).
     pub mapped: u16,
@@ -95,6 +97,7 @@ impl Default for Cell {
             vehicle: false,
             building: false,
             inf_type: None,
+            owner: None,
             mapped: 0,
             visible: 0,
         }
@@ -137,6 +140,57 @@ impl Cell {
     /// The overlay's type data, if there is an overlay.
     pub fn overlay_type(&self) -> Option<&'static OverlayType> {
         OverlayType::get(self.overlay)
+    }
+
+    /// Whether anything occupies the cell or a spot in it (C++
+    /// `Flag.Composite`).
+    pub fn is_occupied(&self) -> bool {
+        self.spots != 0 || self.vehicle || self.has_terrain || self.building
+    }
+
+    /// Whether the cell is free ground a building (or a scorch mark) could go
+    /// on: nothing in it, no owned bib, wall or flag spot, and buildable
+    /// ground. Everything is while the scenario loads (`scenario_init`).
+    ///
+    /// port: CELL.CPP CellClass::Is_Generally_Clear (not ignoring cloaked
+    /// units; the flag only matters in multiplayer)
+    pub fn is_generally_clear(&self, scenario_init: bool) -> bool {
+        if scenario_init {
+            return true;
+        }
+        if self.is_occupied() || self.occupier.is_some() {
+            return false;
+        }
+        if SmudgeType::get(self.smudge).is_some_and(|s| s.is_bib) && self.owner.is_some() {
+            return false;
+        }
+        if self
+            .overlay_type()
+            .is_some_and(|o| o.name == "FPLS" || o.is_wall)
+        {
+            return false;
+        }
+        self.land.is_buildable()
+    }
+
+    /// Thins the Tiberium on the cell by `levels`, clearing it when that's
+    /// all there is. Returns how much went.
+    ///
+    /// port: CELL.CPP CellClass::Reduce_Tiberium
+    pub fn reduce_tiberium(&mut self, levels: u8) -> u8 {
+        if levels == 0 || self.land != LandType::Tiberium {
+            return 0;
+        }
+        if self.overlay_data > levels {
+            self.overlay_data -= levels;
+            levels
+        } else {
+            let reducer = self.overlay_data;
+            self.overlay = OVERLAY_NONE;
+            self.overlay_data = 0;
+            self.recalc_attributes();
+            reducer
+        }
     }
 
     /// Recomputes the cached ground type: an overlay with its own land type wins,
@@ -258,17 +312,21 @@ pub fn tiberium_adjust(
 pub const OVERLAY_TIBERIUM1: i8 = 6;
 pub const OVERLAY_TIBERIUM12: i8 = 17;
 
-/// After a wall is placed, recomputes the connection bits (N=1, E=2, S=4, W=8) of it
-/// and its four neighbours. A wall connects only to walls of the same type.
+/// After a wall is placed or knocked down, recomputes the connection bits (N=1,
+/// E=2, S=4, W=8) of it and its four neighbours. A wall connects only to walls
+/// of the same type. A badly damaged sandbag, chain-link, concrete or barbed
+/// wire piece left with no neighbours falls; the cells whose walls fell are
+/// returned, so whatever aims at them can let go.
 ///
 /// port: CELL.CPP CellClass::Wall_Update
-pub fn wall_update(cells: &mut [Cell; MAP_CELL_TOTAL], cell: CellNumber) {
+pub fn wall_update(cells: &mut [Cell; MAP_CELL_TOTAL], cell: CellNumber) -> Vec<CellNumber> {
     const SIDES: [Facing; 4] = [Facing::N, Facing::E, Facing::S, Facing::W];
+    let mut fallen = Vec::new();
     if !cells[usize::from(cell)]
         .overlay_type()
         .is_some_and(|o| o.is_wall)
     {
-        return;
+        return fallen;
     }
     let targets = SIDES
         .iter()
@@ -299,9 +357,11 @@ pub fn wall_update(cells: &mut [Cell; MAP_CELL_TOTAL], cell: CellNumber) {
         if destroyed {
             c.overlay = OVERLAY_NONE;
             c.overlay_data = 0;
+            fallen.push(target);
         }
         c.recalc_attributes();
     }
+    fallen
 }
 
 /// The final pass over a freshly loaded map: every Tiberium cell inside the
@@ -385,6 +445,12 @@ pub trait TemplateArt {
     fn anim_frames(&self, _anim: i8) -> Option<u16> {
         None
     }
+
+    /// How many frames a terrain type's shape file has. `None` if it isn't
+    /// loaded.
+    fn terrain_frames(&self, _ttype: i8) -> Option<u16> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -440,6 +506,24 @@ pub fn read_binary(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blasts_thin_tiberium_then_clear_it() {
+        let mut cell = Cell {
+            overlay: OVERLAY_TIBERIUM1,
+            overlay_data: 8,
+            ..Cell::default()
+        };
+        cell.recalc_attributes();
+        assert_eq!(cell.land, LandType::Tiberium);
+        assert_eq!(cell.reduce_tiberium(6), 6);
+        assert_eq!(cell.overlay_data, 2);
+        // Asking for more than is left takes what there is and clears the cell.
+        assert_eq!(cell.reduce_tiberium(6), 2);
+        assert_eq!((cell.overlay, cell.overlay_data), (OVERLAY_NONE, 0));
+        assert_eq!(cell.land, LandType::Clear);
+        assert_eq!(cell.reduce_tiberium(6), 0);
+    }
 
     struct Art;
     impl TemplateArt for Art {

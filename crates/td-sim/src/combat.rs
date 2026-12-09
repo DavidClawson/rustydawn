@@ -1075,10 +1075,12 @@ impl World {
 
     /// Damages everything within a cell and a half of `coord` in its own cell
     /// and the eight around it (up to 32 objects), less with distance; the
-    /// shooter is spared.
+    /// shooter is spared. An explosion set off by this one (a soldier blowing
+    /// up as he dies) passes over those this one hasn't reached yet. The blast
+    /// thins Tiberium.
     ///
     /// Not ported yet: aircraft taking double damage from HE (none are hit
-    /// while landed), and the blast thinning Tiberium and breaking walls.
+    /// while landed), and breaking walls.
     ///
     /// port: COMBAT.CPP Explosion_Damage
     pub(crate) fn explosion_damage(
@@ -1107,7 +1109,8 @@ impl World {
                 },
             };
             for object in self.occupiers(c).collect::<Vec<_>>() {
-                if !objects.contains(&object) && Some(object) != source {
+                if !self.to_damage.contains(&object) && Some(object) != source {
+                    self.to_damage.push(object);
                     objects.push(object);
                     if objects.len() >= 32 {
                         break 'cells;
@@ -1116,6 +1119,7 @@ impl World {
             }
         }
         for object in objects {
+            self.to_damage.retain(|&o| o != object);
             let distance = if matches!(object, ObjectRef::Building(_)) && impacto == Some(object) {
                 0
             } else {
@@ -1129,16 +1133,56 @@ impl World {
             }
         }
         let whead = &WARHEADS[usize::from(warhead)];
-        debug_assert!(
-            strength / 10 == 0 || self.cells[usize::from(cell)].land != td_data::LandType::Tiberium,
-            "explosions thinning Tiberium aren't ported"
-        );
-        debug_assert!(
-            !(whead.is_wall_destroyer || whead.is_wood_destroyer)
-                || !td_data::OverlayType::get(self.cells[usize::from(cell)].overlay)
-                    .is_some_and(|o| o.is_wall),
-            "explosions breaking walls aren't ported"
-        );
+        self.cells[usize::from(cell)].reduce_tiberium((strength / 10).min(255) as u8);
+        if let Some(wall) = td_data::OverlayType::get(self.cells[usize::from(cell)].overlay)
+            && wall.is_wall
+            && (whead.is_wall_destroyer || (whead.is_wood_destroyer && wall.is_wooden))
+        {
+            self.reduce_wall(cell, strength);
+        }
+    }
+
+    /// Damages the wall in the cell: enough damage (or a lucky roll) knocks
+    /// it down a level, and past its last level it goes, and its neighbours
+    /// reconnect. Returns whether it went.
+    ///
+    /// port: CELL.CPP CellClass::Reduce_Wall
+    pub(crate) fn reduce_wall(&mut self, cell: CellNumber, damage: i32) -> bool {
+        let Some(wall) = td_data::OverlayType::get(self.cells[usize::from(cell)].overlay) else {
+            return false;
+        };
+        if !wall.is_wall {
+            return false;
+        }
+        let points = i32::from(wall.damage_points);
+        let destroyed = damage >= points || self.rand.irandom(0, points) < damage;
+        if !destroyed {
+            return false;
+        }
+        let c = &mut self.cells[usize::from(cell)];
+        c.overlay_data = c.overlay_data.wrapping_add(16);
+        if i32::from(c.overlay_data >> 4) < i32::from(wall.damage_levels) {
+            return false;
+        }
+        self.detach_this_from_all(Target::Cell(cell), true);
+        let c = &mut self.cells[usize::from(cell)];
+        c.owner = None;
+        c.overlay = td_data::OVERLAY_NONE;
+        c.overlay_data = 0;
+        c.recalc_attributes();
+        for facing in [
+            crate::map::Facing::N,
+            crate::map::Facing::W,
+            crate::map::Facing::S,
+            crate::map::Facing::E,
+        ] {
+            if let Some(next) = crate::map::adjacent_cell(cell, facing) {
+                for fallen in crate::map::wall_update(&mut self.cells, next) {
+                    self.detach_this_from_all(Target::Cell(fallen), true);
+                }
+            }
+        }
+        true
     }
 
     /// Whether the object is on the map (C++ `IsDown`).
@@ -1154,7 +1198,7 @@ impl World {
     /// Damages the object.
     ///
     /// Not ported yet: vehicles, buildings and aircraft being destroyed (they
-    /// lose strength, and stop at 0), trees, and walls.
+    /// lose strength, and stop at 0).
     pub(crate) fn take_damage(
         &mut self,
         object: ObjectRef,
@@ -1173,13 +1217,8 @@ impl World {
             ObjectRef::Building(_) => {
                 self.techno_take_damage(object, damage, distance, warhead, source)
             }
-            ObjectRef::Terrain(_) | ObjectRef::Anim(_) | ObjectRef::Bullet(_) => {
-                debug_assert!(
-                    !matches!(object, ObjectRef::Terrain(_)),
-                    "damaging trees isn't ported"
-                );
-                DamageResult::None
-            }
+            ObjectRef::Terrain(i) => self.terrain_take_damage(i, damage, distance, warhead, source),
+            ObjectRef::Anim(_) | ObjectRef::Bullet(_) => DamageResult::None,
         }
     }
 
@@ -1189,7 +1228,8 @@ impl World {
             ObjectRef::Unit(i) => &mut self.units[i].strength,
             ObjectRef::Building(i) => &mut self.buildings[i].strength,
             ObjectRef::Aircraft(i) => &mut self.aircraft[i].strength,
-            _ => unreachable!("only technos take damage here"),
+            ObjectRef::Terrain(i) => &mut self.terrains[i].strength,
+            _ => unreachable!("animations and bullets take no damage"),
         }
     }
 
@@ -1210,7 +1250,11 @@ impl World {
                 let c = self.aircraft[i].class();
                 (i32::from(c.strength), c.armor as usize)
             }
-            _ => unreachable!("only technos take damage here"),
+            ObjectRef::Terrain(i) => {
+                let c = self.terrains[i].class();
+                (i32::from(c.strength), c.armor as usize)
+            }
+            _ => unreachable!("animations and bullets take no damage"),
         }
     }
 
@@ -1220,7 +1264,7 @@ impl World {
     /// damage done.
     ///
     /// port: OBJECT.CPP ObjectClass::Take_Damage
-    fn object_take_damage(
+    pub(crate) fn object_take_damage(
         &mut self,
         object: ObjectRef,
         damage: &mut i32,
@@ -1370,9 +1414,11 @@ impl World {
     /// Not ported yet: triggers sprung by the death, and the house
     /// statistics.
     ///
-    /// port: TECHNO.CPP TechnoClass::Record_The_Kill
-    fn record_the_kill(&mut self, _object: ObjectRef, source: Option<ObjectRef>) {
-        let Some(source) = source else {
+    /// port: TECHNO.CPP TechnoClass::Record_The_Kill (OBJECT.CPP
+    /// ObjectClass::Record_The_Kill does nothing)
+    fn record_the_kill(&mut self, object: ObjectRef, source: Option<ObjectRef>) {
+        // Only a soldier, vehicle, building or aircraft counts as a kill.
+        let Some(source) = source.filter(|_| World::is_techno(object)) else {
             return;
         };
         if let ObjectRef::Infantry(i) = source {

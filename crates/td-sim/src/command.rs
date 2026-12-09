@@ -493,7 +493,7 @@ impl World {
             }
             Event::Animation { anim, owner, coord } => {
                 if let Some(id) = self.create_anim(anim, coord, 0, 1) {
-                    self.anims[id].owner = Some(owner);
+                    self.set_anim_owner(id, owner);
                 }
             }
         }

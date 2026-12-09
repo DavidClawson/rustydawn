@@ -210,7 +210,7 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         }
         if let Some((bib, at)) = bib_and_offset(class, origin) {
             let at = cell_coord(at as CellNumber);
-            smudge::mark_down(&mut world.cells, &bounds, bib, at);
+            smudge::mark_down(&mut world.cells, &bounds, bib, at, Some(house), true);
         }
         let building = Building {
             next: None,

@@ -55,15 +55,15 @@ impl World {
 
     /// One object's turn.
     ///
-    /// Not ported yet: the tree logic (blossom trees, burning, crumbling), and
-    /// everything in each class's AI besides the mission machine.
+    /// Not ported yet: the blossom tree, and everything in each class's AI
+    /// besides the mission machine.
     ///
     /// port: TERRAIN.CPP TerrainClass::AI, TECHNO.CPP TechnoClass::AI (its call
     /// to MissionClass::AI), UNIT.CPP UnitClass::AI and AIRCRAFT.CPP
     /// AircraftClass::AI (their calls to Commence)
     fn object_ai(&mut self, object: ObjectRef) {
         match object {
-            ObjectRef::Terrain(_) => {}
+            ObjectRef::Terrain(id) => self.terrain_ai(id),
             ObjectRef::Building(id) => self.building_ai(id),
             ObjectRef::Infantry(id) => self.infantry_ai(id),
             ObjectRef::Anim(id) => self.anim_ai(id),

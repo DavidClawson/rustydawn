@@ -69,12 +69,19 @@ pub struct World {
     pub aircraft: Heap<Aircraft>,
     pub anims: Heap<Anim>,
     pub bullets: Heap<Bullet>,
+    /// Objects an explosion has listed but not yet damaged; an explosion
+    /// set off meanwhile (a soldier blowing up) passes them over (C++
+    /// `ObjectClass::IsToDamage`).
+    pub(crate) to_damage: Vec<ObjectRef>,
     /// Each house's allies, one bit per house (C++ `HouseClass::Allies`).
     pub allies: [u16; House::ALL.len()],
     /// Each animation type's frame count, its art's where the table leaves it
     /// to the art (C++ `AnimTypeClass::Stages`, filled in from
     /// `Get_Build_Frame_Count`).
     pub anim_stages: Vec<i16>,
+    /// Each terrain type's frame count, from its art (-1 without it); a
+    /// crumbling tree goes at its last.
+    pub terrain_frames: Vec<i16>,
     /// The ground layer (C++ `Map.Layer[LAYER_GROUND]`): draw order, and the order
     /// objects are listed in the digest.
     pub layer: Layer,
@@ -126,8 +133,10 @@ impl World {
             aircraft: Heap::new(AIRCRAFT_MAX),
             anims: Heap::new(ANIM_MAX),
             bullets: Heap::new(BULLET_MAX),
+            to_damage: Vec::new(),
             allies: House::ALL.map(House::bit),
             anim_stages: td_data::ANIMS.iter().map(|a| a.stages).collect(),
+            terrain_frames: vec![-1; td_data::TERRAINS.len()],
             layer: Layer::new(),
             air_layer: Vec::new(),
             top_layer: Vec::new(),
@@ -186,6 +195,9 @@ impl World {
             if *stages == -1 {
                 *stages = art.anim_frames(id as i8).map_or(-1, |n| n as i16);
             }
+        }
+        for (id, frames) in world.terrain_frames.iter_mut().enumerate() {
+            *frames = art.terrain_frames(id as i8).map_or(-1, |n| n as i16);
         }
         smudge::read_ini(ini, &world.bounds, &mut world.cells);
         overpass(&mut world.cells, &world.bounds, &mut world.rand);

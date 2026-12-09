@@ -1,14 +1,17 @@
-//! Terrain objects: the trees and rocks a scenario's `[TERRAIN]` section places.
+//! Terrain objects: the trees and rocks a scenario's `[TERRAIN]` section places,
+//! which can be damaged, set alight, and crumble away.
 //!
-//! port: TERRAIN.CPP TerrainClass (placement only; burning, crumbling and the
-//! blossom tree's spores arrive with the object system)
+//! port: TERRAIN.CPP TerrainClass (not yet the blossom tree's spores)
 
 use td_data::TerrainType;
 use td_formats::{Profile, atoi, strtok};
 
+use crate::anim::{ANIM_BURN_BIG, ANIM_BURN_MED, ANIM_SMOKE_M};
+use crate::combat::{DamageResult, WARHEAD_FIRE, WARHEAD_SA};
 use crate::coord::{Coordinate, cell_coord, coord_add, coord_cell};
 use crate::layer::ObjectRef;
 use crate::map::CellNumber;
+use crate::stage::Stage;
 use crate::world::World;
 
 /// A placed tree or rock.
@@ -19,6 +22,13 @@ pub struct TerrainObject {
     pub coord: Coordinate,
     /// The next object in the same cell (C++ `ObjectClass::Next`).
     pub next: Option<ObjectRef>,
+    pub strength: i16,
+    /// The crumbling frame (C++ `StageClass`).
+    pub stage: Stage,
+    /// Burning: fire animations are stuck to it (C++ `IsOnFire`).
+    pub is_on_fire: bool,
+    /// Destroyed and falling apart (C++ `IsCrumbling`).
+    pub is_crumbling: bool,
 }
 
 impl TerrainObject {
@@ -36,6 +46,133 @@ impl TerrainObject {
     /// port: TERRAIN.H TerrainClass::Sort_Y
     pub fn sort_y(&self) -> Coordinate {
         coord_add(self.coord, self.class().center_base)
+    }
+
+    /// The frame drawn: crumbling ones count up from the second frame, a
+    /// nearly dead one shows its damaged frame.
+    ///
+    /// port: TERRAIN.CPP TerrainClass::Draw_It
+    pub fn shape(&self) -> u16 {
+        if self.is_crumbling || self.class().is_transformable {
+            self.stage.stage + u16::from(self.is_crumbling)
+        } else {
+            u16::from(self.strength < 2)
+        }
+    }
+}
+
+impl World {
+    /// Damage to a tree or rock: fire sets a flammable one alight, and it
+    /// can't be hurt by anything else while it burns, nor by rifles at all.
+    /// Destroyed, it crumbles, or if burning, waits for the fire to go out.
+    ///
+    /// port: TERRAIN.CPP TerrainClass::Take_Damage
+    pub(crate) fn terrain_take_damage(
+        &mut self,
+        id: usize,
+        damage: &mut i32,
+        distance: i32,
+        warhead: u8,
+        source: Option<ObjectRef>,
+    ) -> DamageResult {
+        let object = ObjectRef::Terrain(id);
+        let t = &self.terrains[id];
+        if (t.is_on_fire && warhead != WARHEAD_FIRE) || warhead == WARHEAD_SA || t.class().is_immune
+        {
+            return DamageResult::None;
+        }
+        let res = self.object_take_damage(object, damage, distance, warhead, source);
+        if *damage != 0 && warhead == WARHEAD_FIRE {
+            self.terrain_catch_fire(id);
+        }
+        if res == DamageResult::Destroyed {
+            self.detach_all(object);
+            if self.terrains[id].is_on_fire {
+                self.shorten_attached_anims(object);
+            } else {
+                self.terrain_start_to_crumble(id);
+            }
+        }
+        res
+    }
+
+    /// A flammable tree catches fire: a big fire and, a moment later, a
+    /// medium one burn on it.
+    ///
+    /// port: TERRAIN.CPP TerrainClass::Catch_Fire
+    fn terrain_catch_fire(&mut self, id: usize) {
+        let t = &self.terrains[id];
+        if t.is_crumbling || t.is_on_fire || !t.class().is_flammable {
+            return;
+        }
+        let object = ObjectRef::Terrain(id);
+        let sort_y = t.sort_y();
+        if let Some(a) = self.create_anim(ANIM_BURN_BIG, coord_add(sort_y, 0xFFB0_0000), 0, 1) {
+            self.anim_attach_to(a, object);
+        }
+        if let Some(a) = self.create_anim(ANIM_BURN_MED, coord_add(sort_y, 0xFF20_0000), 15, 1) {
+            self.anim_attach_to(a, object);
+        }
+        self.terrains[id].is_on_fire = true;
+    }
+
+    /// The last fire on the tree has burned out: a destroyed one crumbles
+    /// now, in a puff of smoke.
+    ///
+    /// port: TERRAIN.CPP TerrainClass::Fire_Out
+    pub(crate) fn terrain_fire_out(&mut self, id: usize) {
+        let t = &mut self.terrains[id];
+        if !t.is_on_fire {
+            return;
+        }
+        t.is_on_fire = false;
+        if !t.is_crumbling && t.strength == 0 {
+            self.detach_all(ObjectRef::Terrain(id));
+            self.terrain_start_to_crumble(id);
+            let t = &self.terrains[id];
+            let at = coord_add(t.coord, t.class().center_base);
+            self.create_anim(ANIM_SMOKE_M, at, 0, 1);
+        }
+    }
+
+    /// port: TERRAIN.CPP TerrainClass::Start_To_Crumble
+    fn terrain_start_to_crumble(&mut self, id: usize) {
+        let t = &mut self.terrains[id];
+        if !t.is_crumbling {
+            t.is_crumbling = true;
+            t.stage.set_rate(2);
+            t.stage.stage = 0;
+        }
+    }
+
+    /// A tree's turn: a crumbling one falls apart frame by frame and goes at
+    /// its last.
+    ///
+    /// Not ported yet: the blossom tree.
+    ///
+    /// port: TERRAIN.CPP TerrainClass::AI
+    pub(crate) fn terrain_ai(&mut self, id: usize) {
+        let t = &mut self.terrains[id];
+        if t.stage.graphic_logic() {
+            let frames = self.terrain_frames[t.ttype as usize];
+            if t.is_crumbling && i32::from(t.stage.stage) == i32::from(frames) - 1 {
+                self.delete_terrain(id);
+            }
+        }
+    }
+
+    /// Takes a tree off the map and out of the logic, and frees its slot.
+    ///
+    /// port: TERRAIN.CPP TerrainClass::~TerrainClass, TerrainClass::Limbo
+    fn delete_terrain(&mut self, id: usize) {
+        let object = ObjectRef::Terrain(id);
+        self.detach_all(object);
+        self.pick_up(object);
+        self.layer.remove(object);
+        if let Some(at) = self.logic.iter().position(|&o| o == object) {
+            self.logic.remove(at);
+        }
+        self.terrains.free(id);
     }
 }
 
@@ -62,6 +199,10 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             next: None,
             ttype: class.id,
             coord: cell_coord(cell) & 0xFF00_FF00,
+            strength: class.strength as i16,
+            stage: Stage::default(),
+            is_on_fire: false,
+            is_crumbling: false,
         };
         // `new TerrainClass` takes a heap slot, then its constructor unlimbos it.
         let sort_y = object.sort_y();
@@ -122,5 +263,18 @@ mod tests {
         );
         let cells: Vec<_> = layer.iter().map(|t| t.cell()).collect();
         assert_eq!(cells, [1000, 1001, 2000]);
+    }
+
+    #[test]
+    fn trees_show_damage_then_crumble_frame_by_frame() {
+        let (_, layer) = load(b"[TERRAIN]\r\n1000=T01\r\n", Theater::Temperate);
+        let mut tree = layer[0];
+        assert_eq!(tree.shape(), 0);
+        tree.strength = 1;
+        assert_eq!(tree.shape(), 1);
+        // Crumbling counts from the frame after the damaged one.
+        tree.is_crumbling = true;
+        tree.stage.stage = 3;
+        assert_eq!(tree.shape(), 4);
     }
 }

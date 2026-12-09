@@ -8,7 +8,9 @@ use td_data::{SMUDGE_NONE, SmudgeType};
 use td_formats::{Profile, atoi, strtok};
 
 use crate::coord::{Coordinate, cell_coord, coord_cell, spot_index};
+use crate::house::House;
 use crate::map::{Cell, MAP_CELL_TOTAL, MAP_CELL_W, MapBounds};
+use crate::world::World;
 
 pub const SMUDGE_CRATER1: i8 = 0;
 
@@ -26,7 +28,7 @@ pub fn read_ini(ini: &Profile, bounds: &MapBounds, cells: &mut [Cell; MAP_CELL_T
             continue;
         };
         let data = fields.next().map_or(0, atoi);
-        mark_down(cells, bounds, class, cell_coord(cell as u16));
+        mark_down(cells, bounds, class, cell_coord(cell as u16), None, true);
         // The stored frame only applies if the cell ended up with exactly this type.
         // Craters placed this way always become CR1 (see mark_down), so a crater
         // listed as CR2-CR6 never gets its frame.
@@ -45,15 +47,18 @@ pub fn read_ini(ini: &Profile, bounds: &MapBounds, cells: &mut [Cell; MAP_CELL_T
 /// where in the cell it landed, and a scenario places it at the centre, which is
 /// always CR1.
 ///
-/// While a scenario loads, `Is_Generally_Clear` is always true, so that check is
-/// left out. Not ported yet: the bib's owning house.
+/// A bib belongs to `owner`'s building. Other smudges only go on free ground
+/// (`Is_Generally_Clear`), which everything is while a scenario loads
+/// (`scenario_init`).
 ///
-/// port: SMUDGE.CPP SmudgeClass::Mark (MARK_DOWN, during scenario load)
+/// port: SMUDGE.CPP SmudgeClass::Mark (MARK_DOWN)
 pub fn mark_down(
     cells: &mut [Cell; MAP_CELL_TOTAL],
     bounds: &MapBounds,
     class: &'static SmudgeType,
     coord: Coordinate,
+    owner: Option<House>,
+    scenario_init: bool,
 ) {
     let origin = i32::from(coord_cell(coord));
     for w in 0..class.width {
@@ -66,6 +71,10 @@ pub fn mark_down(
             if class.is_bib {
                 c.smudge = class.id;
                 c.smudge_data = w + h * class.width;
+                c.owner = owner;
+                continue;
+            }
+            if !c.is_generally_clear(scenario_init) {
                 continue;
             }
             if class.is_crater && SmudgeType::get(c.smudge).is_some_and(|s| s.is_crater) {
@@ -80,6 +89,21 @@ pub fn mark_down(
                 c.smudge_data = 0;
             }
         }
+    }
+}
+
+impl World {
+    /// Puts a crater or scorch mark down at `coord`, on free ground only.
+    /// The smudge heap holds 500, but a smudge leaves it as soon as it is
+    /// painted on, so it is never full.
+    ///
+    /// port: SMUDGE.CPP SmudgeClass::SmudgeClass, SmudgeClass::Mark
+    pub(crate) fn create_smudge(&mut self, stype: i8, coord: Coordinate) {
+        let Some(class) = SmudgeType::get(stype) else {
+            return;
+        };
+        let bounds = self.bounds;
+        mark_down(&mut self.cells, &bounds, class, coord, None, false);
     }
 }
 

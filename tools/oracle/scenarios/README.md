@@ -18,6 +18,10 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `INFANTRY.INI` | Soldiers on guard, fidgeting: riflemen and a grenadier on both sides, and the player's Rambo, Moebius and a civilian (whose idle speech draws from `Sim_Random`). |
 | `DRIVE.INI` | Vehicles driving, from `DRIVE.CMD`: a medium tank turning round and driving round a line of trees and back (straight, diagonal and corner tracks, and switching onto a corner part way along), a jeep sent back while still moving, a mammoth tank stopped on the way, and an MCV driving north-west. The 90-degree corner track isn't used: paths rarely turn that sharply. |
 | `FIGHT.INI` | Two riflemen a side, two cells apart, on guard. The computer's nearer man finds the player's (`Greatest_Threat`'s ring scan) and fires; his further man is just out of range. The bullet hits at once, the victim lies down and shoots back, a near miss sends the computer's other man hunting, soldiers crawl, and two die. The player's men can't see the enemy at first, so don't fire first. |
+| `GRENADE.INI` | `FIGHT.INI` with grenadiers. Grenades arc (and miss) and warn the cell they land in, so the computer's men there run; blasts leave craters; a grenadier blows up as he dies, and his blast passes over those the grenade's own blast hasn't reached yet. |
+| `ROCKET.INI` | `FIGHT.INI` with bazookas: rockets home in, trailing smoke. Everyone is dead by tick 504, when the oracle can no longer list objects, so compare 500 ticks. |
+| `FLAME.INI` | `FIGHT.INI` with flamethrowers: flames stuck to the shooter, small fires and smoke ahead of them, scorch marks, the extra 5 damage a hit on a flamethrower does, napalm when one dies, and fire damage. Fires have Remaster stand-in animations, which the oracle lists in their place. |
+| `TREES.INI` | `FLAME.INI` with four trees beside the soldiers: trees catch fire, burn (fire stuck to them does damage), and the fire goes out. None burns down, so crumbling isn't checked. |
 | `WALK.INI` | Soldiers walking, from `WALK.CMD`: a rifleman round a line of trees and back (the pathfinder, spots, the move flash), two sent together to one cell (only the first answers), a grenadier and Rambo sent onto a power plant (no flash; they stop beside it), and a civilian stopped partway (it forgets the rest of its path). |
 
 A map can have a command log beside it with the same name ending `.CMD`
@@ -36,9 +40,11 @@ part, often far from where the map's subject is. Things to keep out so far:
 - **Enemies a computer vehicle, building or aircraft can find.** Only
   soldiers pick targets and fire so far. The computer's armed helicopter finds
   the player's units across the whole map, so it gets a map of its own.
-- **Grenadiers, bazookas and flamethrowers in a fight.** Only rifles (and
-  other invisible bullets) are checked; grenades' warnings to the cell they
-  land in, and the flamethrower's fire, aren't ported.
+- **Grenadiers and flamethrowers in one fight.** With two of each a side,
+  the computer's hunters part from the real game at tick 38: after the
+  player's men die, the real game makes no `rand()` call where ours breaks
+  a tie between the bodies. Not understood yet; each weapon on its own
+  matches.
 - **Computer civilians.** They wander off at random (`Scatter`), which isn't
   ported. The player's own civilians are fine.
 - **Anything in a vehicle's way.** A vehicle blocked by a friend asks it to

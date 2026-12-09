@@ -42,6 +42,22 @@ fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
         .objects()
         // Invisible projectiles (bullets, flames) aren't drawn, so aren't listed.
         .filter(|&object| !matches!(object, ObjectRef::Bullet(i) if world.bullets[i].class().is_invisible))
+        // An animation with a Remaster stand-in is drawn as the stand-in;
+        // other invisible ones (stand-ins themselves) aren't drawn.
+        // port: ANIM.CPP AnimClass::Draw_It (WINDOW_VIRTUAL)
+        .filter_map(|object| match object {
+            ObjectRef::Anim(i) => {
+                let a = &world.anims[i];
+                if let Some(v) = a.virtual_anim {
+                    Some(ObjectRef::Anim(v))
+                } else if a.is_invisible || a.class().virtual_anim != td_data::ANIM_NONE {
+                    None
+                } else {
+                    Some(object)
+                }
+            }
+            _ => Some(object),
+        })
         .map(|object| match object {
             ObjectRef::Terrain(i) => {
                 let t = &world.terrains[i];
@@ -52,8 +68,8 @@ fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
                     id: i,
                     owner: -1,
                     center: coord_add(t.coord, class.center_base),
-                    strength: i32::from(class.strength),
-                    shape: 0,
+                    strength: i32::from(t.strength),
+                    shape: i32::from(t.shape()),
                 }
             }
             ObjectRef::Building(i) => {
