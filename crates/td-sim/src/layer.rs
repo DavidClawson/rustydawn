@@ -13,6 +13,7 @@ pub enum ObjectRef {
     Building(usize),
     Aircraft(usize),
     Anim(usize),
+    Bullet(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

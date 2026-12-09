@@ -32,13 +32,16 @@ const AIRCRAFT: (i32, &str) = (3, "AIR");
 const BUILDING: (i32, &str) = (4, "BLDG");
 const TERRAIN: (i32, &str) = (5, "TERR");
 const ANIM: (i32, &str) = (6, "ANIM");
+const BULLET: (i32, &str) = (7, "BULL");
 
-/// The objects on the map in ground-layer order, as `CNC_Get_Game_State(LAYERS)`
+/// The objects on the map in draw order (ground, air and top layers), as `CNC_Get_Game_State(LAYERS)`
 /// reports them. The frame each object draws with needs the art: a damaged
 /// building's frame depends on how many frames its shape has.
 fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
     world
         .objects()
+        // Invisible projectiles (bullets, flames) aren't drawn, so aren't listed.
+        .filter(|&object| !matches!(object, ObjectRef::Bullet(i) if world.bullets[i].class().is_invisible))
         .map(|object| match object {
             ObjectRef::Terrain(i) => {
                 let t = &world.terrains[i];
@@ -122,9 +125,33 @@ fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
                     name: a.class().name,
                     id: i,
                     owner: a.owner.map_or(-1, |h| h as i32),
-                    center: a.coord,
+                    center: world.anim_center_coord(i),
                     strength: 255,
                     shape: i32::from(a.shape()),
+                }
+            }
+            ObjectRef::Bullet(i) => {
+                let b = &world.bullets[i];
+                let class = b.class();
+                // port: BULLET.CPP BulletClass::Draw_It
+                let mut shape = if class.is_faceless {
+                    0
+                } else {
+                    i32::from(BODY_SHAPE[facing_to_32(b.facing.current)])
+                };
+                match class.name {
+                    "NAPALM" => shape += (world.frame % 6) as i32,
+                    "GRENADE" => shape += (world.frame % 8) as i32,
+                    _ => {}
+                }
+                Record {
+                    kind: BULLET,
+                    name: class.ini_name,
+                    id: i,
+                    owner: -1,
+                    center: b.coord,
+                    strength: i32::from(b.strength),
+                    shape,
                 }
             }
         })

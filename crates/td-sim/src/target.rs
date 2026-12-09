@@ -15,13 +15,15 @@ pub enum Target {
 }
 
 impl World {
-    /// Where a target is: a cell's centre, or an object's coordinate.
+    /// Where a target is: a cell's centre, or the point to aim at on an
+    /// object (0 for one that is gone).
     ///
     /// port: TARGET.CPP As_Coord
     pub fn target_coord(&self, target: Target) -> Coordinate {
         match target {
             Target::Cell(cell) => cell_coord(cell),
-            Target::Object(object) => self.coord_of(object),
+            Target::Object(object) if self.exists(object) => self.object_target_coord(object),
+            Target::Object(_) => 0,
         }
     }
 }

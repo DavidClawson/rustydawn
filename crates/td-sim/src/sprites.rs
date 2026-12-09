@@ -468,24 +468,7 @@ mod tests {
     #[test]
     fn infantry_stand_ready_by_facing() {
         let class = InfantryType::from_name("E1").unwrap();
-        let soldier = Infantry {
-            next: None,
-            discovered: 0,
-            itype: class.id,
-            house: House::Good,
-            coord: 0x0A80_0A80,
-            facing: 64,
-            strength: 50,
-            missions: crate::mission::Missions::new(0),
-            tar_com: None,
-            nav_com: None,
-            archive_target: None,
-            doing: None,
-            stage: crate::stage::Stage::default(),
-            is_a_lemon: false,
-            foot: crate::foot::Foot::new(0, true),
-            stop_driver_frame: -1,
-        };
+        let soldier = Infantry::new(class, House::Good, 0x0A80_0A80, 64, 0);
         let s = infantry_sprite(&soldier, 0);
         let c = class.do_controls[DO_STAND_READY];
         assert_eq!(

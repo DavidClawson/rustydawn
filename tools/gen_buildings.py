@@ -72,7 +72,8 @@ base = re.search(r"\)\s*:\s*TechnoTypeClass\s*\(", after)
 base_args = call_args(after, base.end() - 1)
 techno_params = constructor_params(techno, "TechnoTypeClass")
 passed = dict(zip(techno_params, base_args))
-for param, arg in [("bool is_theater", "is_theater"), ("bool is_turret_equipped", "is_turret_equipped"),
+for param, arg in [("int risk", "risk"), ("int reward", "reward"), ("bool is_legal_target", "is_legal_target"),
+                   ("bool is_twoshooter", "is_twoshooter"), ("bool is_theater", "is_theater"), ("bool is_turret_equipped", "is_turret_equipped"),
                    ("bool is_buildable", "is_buildable"), ("unsigned short strength", "strength*2"),
                    ("int sightrange", "sightrange"),
                    ("ArmorType armor", "armor")]:
@@ -210,6 +211,9 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"strength: {strength}, max_strength: {strength * 2}, armor: {armor(var, a['armor'])}, "
         f"sight_range: {integer(var, a['sightrange'], 0, 255)}, "
         f"is_selectable: {boolean(var, a['is_selectable'])}, "
+        f"is_legal_target: {boolean(var, a['is_legal_target'])}, "
+        f"is_two_shooter: {boolean(var, a['is_twoshooter'])}, "
+        f"risk: {integer(var, a['risk'], 0, 0x7FFF)}, reward: {integer(var, a['reward'], 0, 0x7FFF)}, "
         f"primary: {weapon(var, a['primary'], defines)}, secondary: {weapon(var, a['secondary'], defines)}, "
         f"occupy: &{occ}, overlap: &{ovl}, anims: [{', '.join(anims)}] }}, "
         f"// {enum_name} ({var}: {a['size']}, {occ_name}, {ovl_name})"

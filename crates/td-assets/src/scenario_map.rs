@@ -398,6 +398,8 @@ pub fn render_map(map: &World, art: &TheaterArt) -> Page {
             // Not drawn yet: aircraft art isn't loaded.
             ObjectRef::Aircraft(_) => {}
             ObjectRef::Anim(i) => page.draw_sprite(art, &anim_sprite(&map.anims[i])),
+            // Projectiles are in the top layer, which isn't drawn here.
+            ObjectRef::Bullet(_) => {}
         }
     }
     page

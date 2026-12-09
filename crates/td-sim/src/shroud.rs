@@ -149,6 +149,7 @@ impl World {
             ObjectRef::Building(i) => self.buildings[i].coord,
             ObjectRef::Aircraft(i) => self.aircraft[i].coord,
             ObjectRef::Anim(i) => self.anims[i].coord,
+            ObjectRef::Bullet(i) => self.bullets[i].coord,
         }
     }
 
@@ -157,6 +158,11 @@ impl World {
     pub fn center_coord_of(&self, object: ObjectRef) -> Coordinate {
         match object {
             ObjectRef::Building(i) => self.buildings[i].center_coord(),
+            ObjectRef::Terrain(i) => {
+                let t = &self.terrains[i];
+                crate::coord::coord_add(t.coord, t.class().center_base)
+            }
+            ObjectRef::Anim(i) => self.anim_center_coord(i),
             _ => self.coord_of(object),
         }
     }
@@ -170,6 +176,8 @@ impl World {
             ObjectRef::Building(i) => Some(self.buildings[i].house),
             ObjectRef::Aircraft(i) => Some(self.aircraft[i].house),
             ObjectRef::Anim(i) => self.anims[i].owner,
+            // Projectiles have ObjectClass's owner: none.
+            ObjectRef::Bullet(_) => None,
         }
     }
 
@@ -180,8 +188,8 @@ impl World {
             ObjectRef::Infantry(i) => self.infantry[i].next,
             ObjectRef::Building(i) => self.buildings[i].next,
             ObjectRef::Aircraft(i) => self.aircraft[i].next,
-            // Animations don't occupy cells.
-            ObjectRef::Anim(_) => None,
+            // Animations and projectiles don't occupy cells.
+            ObjectRef::Anim(_) | ObjectRef::Bullet(_) => None,
         }
     }
 
@@ -192,14 +200,16 @@ impl World {
             ObjectRef::Infantry(i) => self.infantry[i].next = next,
             ObjectRef::Building(i) => self.buildings[i].next = next,
             ObjectRef::Aircraft(i) => self.aircraft[i].next = next,
-            ObjectRef::Anim(_) => unreachable!("animations don't occupy cells"),
+            ObjectRef::Anim(_) | ObjectRef::Bullet(_) => {
+                unreachable!("animations and projectiles don't occupy cells")
+            }
         }
     }
 
     /// Which houses have discovered the object (none for trees and rocks).
     pub fn discovered_by(&self, object: ObjectRef) -> u16 {
         match object {
-            ObjectRef::Terrain(_) | ObjectRef::Anim(_) => 0,
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) | ObjectRef::Bullet(_) => 0,
             ObjectRef::Unit(i) => self.units[i].discovered,
             ObjectRef::Infantry(i) => self.infantry[i].discovered,
             ObjectRef::Building(i) => self.buildings[i].discovered,
@@ -210,7 +220,7 @@ impl World {
     fn set_discovered(&mut self, object: ObjectRef, house: House) {
         let bit = house.bit();
         match object {
-            ObjectRef::Terrain(_) | ObjectRef::Anim(_) => {}
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) | ObjectRef::Bullet(_) => {}
             ObjectRef::Unit(i) => self.units[i].discovered |= bit,
             ObjectRef::Infantry(i) => self.infantry[i].discovered |= bit,
             ObjectRef::Building(i) => self.buildings[i].discovered |= bit,
@@ -271,7 +281,7 @@ impl World {
             ObjectRef::Building(_) => self.cells[c].building = true,
             ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => self.cells[c].vehicle = true,
             ObjectRef::Terrain(_) => self.cells[c].has_terrain = true,
-            ObjectRef::Infantry(_) | ObjectRef::Anim(_) => {}
+            ObjectRef::Infantry(_) | ObjectRef::Anim(_) | ObjectRef::Bullet(_) => {}
         }
     }
 
@@ -314,7 +324,7 @@ impl World {
             ObjectRef::Building(_) => self.cells[c].building = false,
             ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => self.cells[c].vehicle = false,
             ObjectRef::Terrain(_) => self.cells[c].has_terrain = false,
-            ObjectRef::Infantry(_) | ObjectRef::Anim(_) => {}
+            ObjectRef::Infantry(_) | ObjectRef::Anim(_) | ObjectRef::Bullet(_) => {}
         }
     }
 
@@ -401,7 +411,10 @@ impl World {
                 self.sight_from(b.house, coord_cell(b.center_coord()), range, false);
                 return;
             }
-            ObjectRef::Terrain(_) | ObjectRef::Aircraft(_) | ObjectRef::Anim(_) => return,
+            ObjectRef::Terrain(_)
+            | ObjectRef::Aircraft(_)
+            | ObjectRef::Anim(_)
+            | ObjectRef::Bullet(_) => return,
         };
         if self.is_human(house) && range > 0 {
             self.sight_from(house, cell, range, incremental);

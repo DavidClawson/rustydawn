@@ -63,7 +63,8 @@ ctor = re.search(r"\bUnitTypeClass::UnitTypeClass\s*\(", code)
 after = code[ctor.end() - 1:]
 base = re.search(r"\)\s*:\s*TechnoTypeClass\s*\(", after)
 passed = dict(zip(constructor_params(techno, "TechnoTypeClass"), call_args(after, base.end() - 1)))
-for param, arg in [("bool is_turret_equipped", "is_turret_equipped"), ("int ammo", "ammo"),
+for param, arg in [("int risk", "risk"), ("int reward", "reward"), ("bool is_legal_target", "is_legal_target"),
+                   ("bool is_twoshooter", "is_twoshooter"), ("bool is_turret_equipped", "is_turret_equipped"), ("int ammo", "ammo"),
                    ("unsigned short strength", "strength"), ("ArmorType armor", "armor"),
                    ("int sightrange", "sightrange"), ("MPHType maxspeed", "maxSpeed"),
                    ("bool is_crushable", "is_crushable")]:
@@ -128,6 +129,9 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"armor: {armor(var, a['armor'])}, ammo: {integer(var, a['ammo'], -1, 0x7FFF)}, "
         f"sight_range: {integer(var, a['sightrange'], 0, 255)}, "
         f"is_selectable: {boolean(var, a['is_selectable'])}, "
+        f"is_legal_target: {boolean(var, a['is_legal_target'])}, "
+        f"is_two_shooter: {boolean(var, a['is_twoshooter'])}, "
+        f"risk: {integer(var, a['risk'], 0, 0x7FFF)}, reward: {integer(var, a['reward'], 0, 0x7FFF)}, "
         f"primary: {weapon(var, a['primary'], defines)}, secondary: {weapon(var, a['secondary'], defines)}, "
         f"is_piece_of_eight: {boolean(var, a['is_eight'])}, "
         f"is_turret_equipped: {boolean(var, a['is_turret_equipped'])}, "

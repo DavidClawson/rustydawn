@@ -31,7 +31,7 @@ use std::fmt;
 use td_data::WEAPON_NONE;
 
 use crate::anim::ANIM_MOVE_FLASH;
-use crate::coord::{Coordinate, cell_coord};
+use crate::coord::{Coordinate, cell_coord, coord_cell};
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::{CellNumber, MAP_CELL_TOTAL};
@@ -209,7 +209,7 @@ impl World {
             ObjectRef::Unit(i) => (1, self.units[i].utype),
             ObjectRef::Aircraft(i) => (2, self.aircraft[i].class().id),
             ObjectRef::Building(i) => (3, self.buildings[i].btype),
-            ObjectRef::Terrain(_) | ObjectRef::Anim(_) => (4, 0),
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) | ObjectRef::Bullet(_) => (4, 0),
         }
     }
 
@@ -321,7 +321,10 @@ impl World {
                     _ => 8,
                 }
             }
-            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => 0,
+            ObjectRef::Building(_)
+            | ObjectRef::Terrain(_)
+            | ObjectRef::Anim(_)
+            | ObjectRef::Bullet(_) => 0,
         };
         if replies > 0 {
             self.sim_random.irandom(0, replies - 1);
@@ -357,7 +360,7 @@ impl World {
             ObjectRef::Aircraft(i) => self.aircraft[i].class().is_selectable,
             ObjectRef::Building(i) => self.buildings[i].class().is_selectable,
             ObjectRef::Infantry(_) => true,
-            ObjectRef::Terrain(_) | ObjectRef::Anim(_) => false,
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) | ObjectRef::Bullet(_) => false,
         };
         if selectable {
             self.selection.push(object);
@@ -384,7 +387,10 @@ impl World {
                     _ => 7,
                 }
             }
-            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => 0,
+            ObjectRef::Building(_)
+            | ObjectRef::Terrain(_)
+            | ObjectRef::Anim(_)
+            | ObjectRef::Bullet(_) => 0,
         };
         if replies > 0 {
             self.sim_random.irandom(0, replies - 1);
@@ -401,7 +407,7 @@ impl World {
             ObjectRef::Infantry(i) => self.infantry[i].class().primary,
             ObjectRef::Aircraft(i) => self.aircraft[i].class().primary,
             ObjectRef::Building(i) => self.buildings[i].class().primary,
-            ObjectRef::Terrain(_) | ObjectRef::Anim(_) => return false,
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) | ObjectRef::Bullet(_) => return false,
         };
         self.owner_of(object)
             .is_some_and(|house| self.is_human(house))
@@ -422,7 +428,10 @@ impl World {
             }
             ObjectRef::Infantry(i) => self.infantry[i].house == self.scenario.player,
             ObjectRef::Aircraft(i) => self.aircraft[i].house == self.scenario.player,
-            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => false,
+            ObjectRef::Building(_)
+            | ObjectRef::Terrain(_)
+            | ObjectRef::Anim(_)
+            | ObjectRef::Bullet(_) => false,
         }
     }
 
@@ -490,17 +499,6 @@ impl World {
         }
     }
 
-    fn exists(&self, object: ObjectRef) -> bool {
-        match object {
-            ObjectRef::Unit(i) => self.units.get(i).is_some(),
-            ObjectRef::Infantry(i) => self.infantry.get(i).is_some(),
-            ObjectRef::Aircraft(i) => self.aircraft.get(i).is_some(),
-            ObjectRef::Building(i) => self.buildings.get(i).is_some(),
-            ObjectRef::Terrain(i) => self.terrains.get(i).is_some(),
-            ObjectRef::Anim(i) => self.anims.get(i).is_some(),
-        }
-    }
-
     /// port: FOOT.CPP FootClass::Assign_Mission (a soldier or vehicle,
     /// except the gunboat, forgets its path), MISSION.CPP
     /// MissionClass::Assign_Mission
@@ -517,22 +515,40 @@ impl World {
         }
     }
 
-    /// Only clearing the target is ported: aiming at something comes with
-    /// combat. Buildings don't keep a target yet.
+    /// Sets what the object means to attack. A target that is gone (or dead)
+    /// is none; aiming at itself means aiming at its own cell. A soldier
+    /// forgets its path.
     ///
-    /// port: TECHNO.CPP TechnoClass::Assign_Target
+    /// Not ported yet: buildings keeping a target, and the engineer heading
+    /// for a building to capture.
+    ///
+    /// port: TECHNO.CPP TechnoClass::Assign_Target, INFANTRY.CPP
+    /// InfantryClass::Assign_Target
     pub(crate) fn assign_target(&mut self, object: ObjectRef, target: Option<Target>) {
-        debug_assert!(target.is_none(), "targets come with combat");
+        if let ObjectRef::Infantry(i) = object {
+            self.infantry[i].foot.path[0] = crate::path::END;
+        }
+        if target == self.tar_com_of(object) {
+            return;
+        }
+        let target = if !self.target_legal(target) {
+            None
+        } else if target == Some(Target::Object(object)) {
+            Some(Target::Cell(coord_cell(self.coord_of(object))))
+        } else {
+            match target {
+                Some(Target::Object(o)) if self.strength_of(o) == 0 => None,
+                _ => target,
+            }
+        };
         match object {
             ObjectRef::Unit(i) => self.units[i].tar_com = target,
-            // port: INFANTRY.CPP InfantryClass::Assign_Target (a soldier
-            // forgets its path)
-            ObjectRef::Infantry(i) => {
-                self.infantry[i].foot.path[0] = crate::path::END;
-                self.infantry[i].tar_com = target;
-            }
+            ObjectRef::Infantry(i) => self.infantry[i].tar_com = target,
             ObjectRef::Aircraft(i) => self.aircraft[i].tar_com = target,
-            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => {}
+            ObjectRef::Building(_)
+            | ObjectRef::Terrain(_)
+            | ObjectRef::Anim(_)
+            | ObjectRef::Bullet(_) => {}
         }
     }
 
@@ -545,7 +561,10 @@ impl World {
             ObjectRef::Unit(i) => self.drive_assign_destination(i, target),
             ObjectRef::Infantry(i) => self.infantry_assign_destination(i, target),
             ObjectRef::Aircraft(i) => self.aircraft[i].nav_com = target,
-            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => {}
+            ObjectRef::Building(_)
+            | ObjectRef::Terrain(_)
+            | ObjectRef::Anim(_)
+            | ObjectRef::Bullet(_) => {}
         }
     }
 
@@ -554,7 +573,10 @@ impl World {
             ObjectRef::Unit(i) => self.units[i].archive_target = target,
             ObjectRef::Infantry(i) => self.infantry[i].archive_target = target,
             ObjectRef::Aircraft(i) => self.aircraft[i].archive_target = target,
-            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => {}
+            ObjectRef::Building(_)
+            | ObjectRef::Terrain(_)
+            | ObjectRef::Anim(_)
+            | ObjectRef::Bullet(_) => {}
         }
     }
 
@@ -570,7 +592,8 @@ impl World {
             ObjectRef::Aircraft(_)
             | ObjectRef::Building(_)
             | ObjectRef::Terrain(_)
-            | ObjectRef::Anim(_) => {}
+            | ObjectRef::Anim(_)
+            | ObjectRef::Bullet(_) => {}
         }
     }
 }
@@ -663,6 +686,7 @@ impl fmt::Display for Command {
                     ObjectRef::Building(i) => ("building", i),
                     ObjectRef::Terrain(i) => ("terrain", i),
                     ObjectRef::Anim(i) => ("anim", i),
+                    ObjectRef::Bullet(i) => ("bullet", i),
                 };
                 write!(f, "select {kind} {id}")
             }

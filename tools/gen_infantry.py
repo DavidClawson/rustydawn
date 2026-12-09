@@ -68,7 +68,8 @@ passed = dict(zip(constructor_params(techno, "TechnoTypeClass"), call_args(after
 for param, arg in [("bool is_theater", "is_theater"), ("int ammo", "ammo"),
                    ("unsigned short strength", "strength"), ("int sightrange", "sightrange"),
                    ("WeaponType primary", "primary"), ("WeaponType secondary", "secondary"),
-                   ("MPHType maxspeed", "maxspeed")]:
+                   ("MPHType maxspeed", "maxspeed"), ("int risk", "risk"), ("int reward", "reward"),
+                   ("bool is_legal_target", "true"), ("bool is_twoshooter", "false")]:
     if passed.get(param) != arg:
         fail(f"InfantryTypeClass passes {passed.get(param)} as TechnoTypeClass's {param}, expected {arg}")
 body_start = after.index("{", base.end())
@@ -79,7 +80,9 @@ for i in range(body_start, len(after)):
         body = after[body_start:i]
         break
 for member, arg in [("IsFemale", "is_female"), ("IsCrawling", "is_crawling"),
-                    ("IsCivilian", "is_civilian"), ("IsFraidyCat", "is_fraidycat")]:
+                    ("IsCivilian", "is_civilian"), ("IsFraidyCat", "is_fraidycat"),
+                    ("IsCapture", "is_capture"), ("IsAvoidingTiberium", "false"),
+                    ("FireLaunch", "firelaunch"), ("ProneLaunch", "pronelaunch")]:
     if not re.search(rf"\b{member}\s*=\s*{arg}\s*;", body):
         fail(f"the constructor no longer sets {member} = {arg}")
 loop = re.compile(r"for\s*\(\s*int i\s*=\s*0\s*;\s*i\s*<\s*DO_COUNT\s*;\s*i\+\+\s*\)\s*\{\s*"
@@ -155,7 +158,10 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"sight_range: {integer(var, a['sightrange'], 0, 255)}, "
         f"is_female: {boolean(var, a['is_female'])}, is_crawling: {boolean(var, a['is_crawling'])}, "
         f"is_civilian: {boolean(var, a['is_civilian'])}, is_theater: {boolean(var, a['is_theater'])}, "
-        f"is_fraidy_cat: {boolean(var, a['is_fraidycat'])}, "
+        f"is_fraidy_cat: {boolean(var, a['is_fraidycat'])}, is_capture: {boolean(var, a['is_capture'])}, "
+        f"fire_launch: {integer(var, a['firelaunch'], 0, 127)}, "
+        f"prone_launch: {integer(var, a['pronelaunch'], 0, 127)}, "
+        f"risk: {integer(var, a['risk'], 0, 0x7FFF)}, reward: {integer(var, a['reward'], 0, 0x7FFF)}, "
         f"primary: {weapon(var, a['primary'], defines)}, secondary: {weapon(var, a['secondary'], defines)}, "
         f"max_speed: {mph(var, a['maxspeed'])}, "
         f"do_controls: &{rust_name(m.group(1))} }}, // {enum_name} ({var})"

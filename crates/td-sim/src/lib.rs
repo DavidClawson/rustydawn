@@ -11,6 +11,8 @@
 pub mod aircraft;
 pub mod anim;
 pub mod building;
+pub mod bullet;
+pub mod combat;
 pub mod command;
 pub mod coord;
 pub mod dir;

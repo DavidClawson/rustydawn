@@ -17,6 +17,7 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `ORDERS.INI` | The player's orders, from `ORDERS.CMD`: guard area for a tank and riflemen, guard for a guard tower, stop for Rambo, the tanks and an unarmed civilian, and selections (the first one's voice reply, an enemy that can't be selected, and Rambo's idle speech stopping while he's selected). |
 | `INFANTRY.INI` | Soldiers on guard, fidgeting: riflemen and a grenadier on both sides, and the player's Rambo, Moebius and a civilian (whose idle speech draws from `Sim_Random`). |
 | `DRIVE.INI` | Vehicles driving, from `DRIVE.CMD`: a medium tank turning round and driving round a line of trees and back (straight, diagonal and corner tracks, and switching onto a corner part way along), a jeep sent back while still moving, a mammoth tank stopped on the way, and an MCV driving north-west. The 90-degree corner track isn't used: paths rarely turn that sharply. |
+| `FIGHT.INI` | Two riflemen a side, two cells apart, on guard. The computer's nearer man finds the player's (`Greatest_Threat`'s ring scan) and fires; his further man is just out of range. The bullet hits at once, the victim lies down and shoots back, a near miss sends the computer's other man hunting, soldiers crawl, and two die. The player's men can't see the enemy at first, so don't fire first. |
 | `WALK.INI` | Soldiers walking, from `WALK.CMD`: a rifleman round a line of trees and back (the pathfinder, spots, the move flash), two sent together to one cell (only the first answers), a grenadier and Rambo sent onto a power plant (no flash; they stop beside it), and a civilian stopped partway (it forgets the rest of its path). |
 
 A map can have a command log beside it with the same name ending `.CMD`
@@ -32,9 +33,12 @@ part, often far from where the map's subject is. Things to keep out so far:
 
 - **Power shortages.** A house with less power than its buildings drain damages
   them once a minute. Give each house that has buildings a power plant.
-- **Enemies a computer unit can find.** Target acquisition comes with combat.
-  The computer's armed helicopter finds the player's units across the whole
-  map, so it gets a map of its own.
+- **Enemies a computer vehicle, building or aircraft can find.** Only
+  soldiers pick targets and fire so far. The computer's armed helicopter finds
+  the player's units across the whole map, so it gets a map of its own.
+- **Grenadiers, bazookas and flamethrowers in a fight.** Only rifles (and
+  other invisible bullets) are checked; grenades' warnings to the cell they
+  land in, and the flamethrower's fire, aren't ported.
 - **Computer civilians.** They wander off at random (`Scatter`), which isn't
   ported. The player's own civilians are fine.
 - **Anything in a vehicle's way.** A vehicle blocked by a friend asks it to

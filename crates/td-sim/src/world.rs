@@ -12,6 +12,7 @@ use td_formats::Profile;
 use crate::aircraft::Aircraft;
 use crate::anim::Anim;
 use crate::building::{self, Building};
+use crate::bullet::Bullet;
 use crate::command::{Command, Event};
 use crate::coord::Coordinate;
 use crate::heap::Heap;
@@ -38,6 +39,8 @@ pub const TERRAIN_MAX: usize = 500;
 pub const AIRCRAFT_MAX: usize = 100;
 /// port: DEFINES.H ANIM_MAX
 pub const ANIM_MAX: usize = 200;
+/// port: DEFINES.H BULLET_MAX
+pub const BULLET_MAX: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LoadError {
@@ -65,6 +68,7 @@ pub struct World {
     pub buildings: Heap<Building>,
     pub aircraft: Heap<Aircraft>,
     pub anims: Heap<Anim>,
+    pub bullets: Heap<Bullet>,
     /// Each house's allies, one bit per house (C++ `HouseClass::Allies`).
     pub allies: [u16; House::ALL.len()],
     /// Each animation type's frame count, its art's where the table leaves it
@@ -74,6 +78,12 @@ pub struct World {
     /// The ground layer (C++ `Map.Layer[LAYER_GROUND]`): draw order, and the order
     /// objects are listed in the digest.
     pub layer: Layer,
+    /// The air layer (C++ `Map.Layer[LAYER_AIR]`): animations above the ground,
+    /// in the order they were made. Only the ground layer is sorted.
+    pub air_layer: Vec<ObjectRef>,
+    /// The top layer (C++ `Map.Layer[LAYER_TOP]`): projectiles, in the order
+    /// they were fired.
+    pub top_layer: Vec<ObjectRef>,
     /// Every object that thinks, in the order it was placed (C++ `Logic`).
     pub logic: Vec<ObjectRef>,
     /// The player's selected objects, in the order selected (C++
@@ -115,9 +125,12 @@ impl World {
             buildings: Heap::new(BUILDING_MAX),
             aircraft: Heap::new(AIRCRAFT_MAX),
             anims: Heap::new(ANIM_MAX),
+            bullets: Heap::new(BULLET_MAX),
             allies: House::ALL.map(House::bit),
             anim_stages: td_data::ANIMS.iter().map(|a| a.stages).collect(),
             layer: Layer::new(),
+            air_layer: Vec::new(),
+            top_layer: Vec::new(),
             logic: Vec::new(),
             selection: Vec::new(),
             allow_voice: true,
@@ -198,7 +211,8 @@ impl World {
             ObjectRef::Infantry(i) => self.infantry[i].sort_y(),
             ObjectRef::Building(i) => self.buildings[i].sort_y(),
             ObjectRef::Aircraft(i) => self.aircraft[i].sort_y(),
-            ObjectRef::Anim(i) => self.anims[i].sort_y(),
+            ObjectRef::Anim(i) => self.anim_sort_y(i),
+            ObjectRef::Bullet(i) => self.bullets[i].coord,
         }
     }
 
@@ -231,9 +245,14 @@ impl World {
         self.frame += 1;
     }
 
-    /// Every object in the ground layer's order.
+    /// Every object on the map in draw order: the ground layer, then the air
+    /// and top layers.
     pub fn objects(&self) -> impl Iterator<Item = ObjectRef> + '_ {
-        self.layer.iter().map(|entry| entry.object)
+        self.layer
+            .iter()
+            .map(|entry| entry.object)
+            .chain(self.air_layer.iter().copied())
+            .chain(self.top_layer.iter().copied())
     }
 
     /// The trees in ground-layer order.

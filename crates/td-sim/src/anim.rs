@@ -4,9 +4,8 @@
 //!
 //! Ported so far: making, playing, looping, chaining and removing them. Not yet:
 //! what some do to the world (scorch marks and craters, fire spreading from a
-//! flame thrower, damage to what they're stuck to, the nuke and ion cannon), the
-//! air layer, sounds, sticking to objects, and the Remaster's "virtual"
-//! high-resolution stand-ins.
+//! flame thrower, damage to what they're stuck to, the nuke and ion cannon),
+//! sounds, and the Remaster's "virtual" high-resolution stand-ins.
 //!
 //! port: ANIM.CPP AnimClass
 
@@ -16,6 +15,7 @@ use crate::coord::{Coordinate, coord_add};
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::stage::Stage;
+use crate::target::Target;
 use crate::world::World;
 
 /// The move flash's AnimType number.
@@ -43,6 +43,11 @@ pub struct Anim {
     pub is_brand_new: bool,
     /// Removed at its next turn (C++ `IsToDelete`).
     pub is_to_delete: bool,
+    /// The object it is stuck to, which it follows (C++ `Object`). Its
+    /// coordinate is then an offset from that object's centre.
+    pub attached: Option<ObjectRef>,
+    /// What it is drawn just above (C++ `SortTarget`).
+    pub sort_target: Option<Target>,
 }
 
 impl Anim {
@@ -54,20 +59,88 @@ impl Anim {
     pub fn shape(&self) -> u16 {
         (i32::from(self.class().start) + i32::from(self.stage.stage)) as u16
     }
-
-    /// port: ANIM.CPP AnimClass::Sort_Y (not attached to an object)
-    pub fn sort_y(&self) -> Coordinate {
-        match self.atype {
-            // A move flash sorts a cell (24 pixels) higher, the drop zone smoke
-            // 14 pixels lower.
-            ANIM_MOVE_FLASH => coord_add(self.coord, 0xFF00_0000),
-            ANIM_LZ_SMOKE => coord_add(self.coord, 0x0095_0000),
-            _ => self.coord,
-        }
-    }
 }
 
 impl World {
+    /// The animation's centre: its coordinate, or for one stuck to an object,
+    /// that offset from the object's centre.
+    ///
+    /// port: ANIM.CPP AnimClass::Center_Coord
+    pub fn anim_center_coord(&self, id: usize) -> Coordinate {
+        let anim = &self.anims[id];
+        match anim.attached {
+            Some(object) => coord_add(anim.coord, self.center_coord_of(object)),
+            None => anim.coord,
+        }
+    }
+
+    /// Where the animation sorts: just in front of what it is stuck to or
+    /// drawn above, else at its centre.
+    ///
+    /// port: ANIM.CPP AnimClass::Sort_Y
+    pub fn anim_sort_y(&self, id: usize) -> Coordinate {
+        let anim = &self.anims[id];
+        if let Some(object) = anim.attached {
+            return coord_add(self.sort_y(object), 0x0001_0000);
+        }
+        if let Some(Target::Object(object)) = anim.sort_target
+            && self.exists(object)
+        {
+            return coord_add(self.sort_y(object), 0x0001_0000);
+        }
+        match anim.atype {
+            // A move flash sorts a cell (24 pixels) higher, the drop zone smoke
+            // 14 pixels lower.
+            ANIM_MOVE_FLASH => coord_add(anim.coord, 0xFF00_0000),
+            ANIM_LZ_SMOKE => coord_add(anim.coord, 0x0095_0000),
+            _ => anim.coord,
+        }
+    }
+
+    /// Whether the animation is in the ground layer (else the air layer).
+    ///
+    /// port: ANIM.CPP AnimClass::In_Which_Layer
+    fn anim_on_ground(&self, id: usize) -> bool {
+        let anim = &self.anims[id];
+        anim.attached.is_some() || anim.class().is_ground_layer
+    }
+
+    /// Takes the animation out of its layer.
+    fn anim_remove_from_layer(&mut self, id: usize) {
+        let object = ObjectRef::Anim(id);
+        if self.anim_on_ground(id) {
+            self.layer.remove(object);
+        } else {
+            self.air_layer.retain(|&o| o != object);
+        }
+    }
+
+    /// Sticks the animation to an object, which puts it in the ground layer
+    /// just in front of the object.
+    ///
+    /// port: ANIM.CPP AnimClass::Attach_To
+    pub(crate) fn anim_attach_to(&mut self, id: usize, object: ObjectRef) {
+        self.anim_remove_from_layer(id);
+        let center = self.center_coord_of(object);
+        let anim = &mut self.anims[id];
+        anim.attached = Some(object);
+        self.layer
+            .sorted_add(self.anim_sort_y(id), ObjectRef::Anim(id));
+        let anim = &mut self.anims[id];
+        anim.coord = crate::coord::coord_sub(anim.coord, center);
+    }
+
+    /// The object the animation is stuck to is going: the animation leaves the
+    /// map, and is removed at its next turn.
+    ///
+    /// port: ANIM.CPP AnimClass::Detach
+    pub(crate) fn anim_detach(&mut self, id: usize) {
+        self.anim_remove_from_layer(id);
+        let anim = &mut self.anims[id];
+        anim.attached = None;
+        anim.is_to_delete = true;
+    }
+
     /// The number of frames an animation type plays: its table's count, or its
     /// art's when the table says -1.
     pub fn anim_stages(&self, atype: i8) -> i16 {
@@ -78,9 +151,8 @@ impl World {
     /// `loops` times its type's count. Like the original, a full animation heap
     /// makes nothing.
     ///
-    /// Not ported yet: the temple door's offset, the Remaster's virtual
-    /// animations (beacons), and animations in the air layer (only ground-layer
-    /// ones are placed).
+    /// Not ported yet: the temple door's offset and the Remaster's virtual
+    /// animations (beacons).
     ///
     /// port: ANIM.CPP AnimClass::AnimClass
     pub fn create_anim(
@@ -120,14 +192,16 @@ impl World {
             loops,
             is_brand_new: true,
             is_to_delete: false,
+            attached: None,
+            sort_target: None,
         };
         let id = self.anims.alloc(anim).ok()?;
         // Unlimbo: into its layer, and the logic (animations are sentient).
         let object = ObjectRef::Anim(id);
         if class.is_ground_layer {
-            self.layer.sorted_add(self.anims[id].sort_y(), object);
+            self.layer.sorted_add(self.anim_sort_y(id), object);
         } else {
-            // Not ported yet: the air layer.
+            self.air_layer.push(object);
         }
         self.logic.push(object);
         if atype == ANIM_LZ_SMOKE {
@@ -247,7 +321,8 @@ impl World {
     /// port: ANIM.CPP AnimClass::~AnimClass (through Delete_This)
     pub(crate) fn delete_anim(&mut self, id: usize) {
         let object = ObjectRef::Anim(id);
-        self.layer.remove(object);
+        // (One detached from its object has already left; removing is harmless.)
+        self.anim_remove_from_layer(id);
         if let Some(at) = self.logic.iter().position(|&o| o == object) {
             self.logic.remove(at);
         }

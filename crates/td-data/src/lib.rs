@@ -1,5 +1,6 @@
 //! Static data tables ported from the original C++: terrain templates, overlays, smudges,
-//! terrain objects, buildings, vehicles and infantry; weapons and the rest in Phase 2.
+//! terrain objects, buildings, vehicles, infantry, aircraft, animations, driving tracks,
+//! weapons, warheads and projectiles.
 //!
 //! Large tables are generated from the C++ by scripts in `tools/`, so each row can be
 //! traced back to its source and regenerated.
@@ -24,6 +25,8 @@ mod terrains;
 mod tracks;
 #[rustfmt::skip] // generated; see tools/gen_units.py
 mod units;
+#[rustfmt::skip] // generated; see tools/gen_weapons.py
+mod weapons;
 
 pub use aircraft::AIRCRAFT;
 pub use anims::ANIMS;
@@ -35,6 +38,7 @@ pub use templates::TEMPLATES;
 pub use terrains::TERRAINS;
 pub use tracks::{RAW_TRACKS, TRACK_CONTROL};
 pub use units::UNITS;
+pub use weapons::{BULLETS, WARHEADS, WEAPONS};
 
 /// What a patch of ground is, for movement and building purposes.
 ///
@@ -476,6 +480,17 @@ pub struct BuildingType {
     pub sight_range: u8,
     /// The player can select it (C++ `is_selectable`).
     pub is_selectable: bool,
+    /// A target the player can order attacked, and that the computer picks
+    /// (C++ `is_legal_target`, ObjectTypeClass `IsLegalTarget`).
+    pub is_legal_target: bool,
+    /// Fires two shots in quick succession, then reloads (C++ `is_twoshooter`,
+    /// TechnoTypeClass `IsTwoShooter`).
+    pub is_two_shooter: bool,
+    /// How dangerous it is, for target picking (C++ `risk`, TechnoTypeClass
+    /// `Risk`).
+    pub risk: u16,
+    /// How worthwhile a target it is (C++ `reward`, TechnoTypeClass `Reward`).
+    pub reward: u16,
     /// The main weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `primary`).
     pub primary: i8,
     /// The second weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `secondary`).
@@ -538,6 +553,17 @@ pub struct UnitType {
     pub sight_range: u8,
     /// The player can select it (C++ `is_selectable`).
     pub is_selectable: bool,
+    /// A target the player can order attacked, and that the computer picks
+    /// (C++ `is_legal_target`, ObjectTypeClass `IsLegalTarget`).
+    pub is_legal_target: bool,
+    /// Fires two shots in quick succession, then reloads (C++ `is_twoshooter`,
+    /// TechnoTypeClass `IsTwoShooter`).
+    pub is_two_shooter: bool,
+    /// How dangerous it is, for target picking (C++ `risk`, TechnoTypeClass
+    /// `Risk`).
+    pub risk: u16,
+    /// How worthwhile a target it is (C++ `reward`, TechnoTypeClass `Reward`).
+    pub reward: u16,
     /// The main weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `primary`).
     pub primary: i8,
     /// The second weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `secondary`).
@@ -628,6 +654,17 @@ pub struct AircraftType {
     pub sight_range: u8,
     /// The player can select it (C++ `is_selectable`).
     pub is_selectable: bool,
+    /// A target the player can order attacked, and that the computer picks
+    /// (C++ `is_legal_target`, ObjectTypeClass `IsLegalTarget`).
+    pub is_legal_target: bool,
+    /// Fires two shots in quick succession, then reloads (C++ `is_twoshooter`,
+    /// TechnoTypeClass `IsTwoShooter`).
+    pub is_two_shooter: bool,
+    /// How dangerous it is, for target picking (C++ `risk`, TechnoTypeClass
+    /// `Risk`).
+    pub risk: u16,
+    /// How worthwhile a target it is (C++ `reward`, TechnoTypeClass `Reward`).
+    pub reward: u16,
     /// The main weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `primary`).
     pub primary: i8,
     /// The second weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `secondary`).
@@ -644,6 +681,121 @@ pub struct AircraftType {
 
 /// C++ `WEAPON_NONE`: no weapon.
 pub const WEAPON_NONE: i8 = -1;
+
+/// A weapon: what it fires, how hard, how often and how far.
+///
+/// port: TYPE.H WeaponTypeClass, CONST.CPP Weapons[]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeaponType {
+    /// The WeaponType enum name without `WEAPON_`.
+    pub name: &'static str,
+    /// The projectile fired: an index into [`BULLETS`] (C++ `Fires`).
+    pub fires: u8,
+    /// Damage carried by each shot (C++ `Attack`).
+    pub attack: u8,
+    /// Ticks between shots (C++ `ROF`).
+    pub rof: u8,
+    /// How far it reaches, in leptons (C++ `Range`).
+    pub range: i32,
+    /// The VocType sound name without `VOC_` (C++ `Sound`); `NONE` for silence.
+    pub sound: &'static str,
+    /// The animation at the muzzle, an index into [`ANIMS`], or -1 (C++ `Anim`).
+    pub anim: i8,
+}
+
+impl WeaponType {
+    /// The weapon numbered `id`, or `None` for [`WEAPON_NONE`].
+    pub fn get(id: i8) -> Option<&'static WeaponType> {
+        usize::try_from(id).ok().and_then(|i| WEAPONS.get(i))
+    }
+
+    /// The projectile it fires.
+    pub fn bullet(&self) -> &'static BulletType {
+        &BULLETS[usize::from(self.fires)]
+    }
+}
+
+/// What a projectile does on impact, and how much each kind of armor shrugs off.
+///
+/// port: TYPE.H WarheadTypeClass, CONST.CPP Warheads[]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WarheadType {
+    /// The WarheadType enum name without `WARHEAD_`.
+    pub name: &'static str,
+    /// How far damage spreads from the impact: larger reaches further (C++
+    /// `SpreadFactor`).
+    pub spread_factor: i32,
+    /// Breaks concrete walls (C++ `IsWallDestroyer`).
+    pub is_wall_destroyer: bool,
+    /// Breaks wooden walls (C++ `IsWoodDestroyer`).
+    pub is_wood_destroyer: bool,
+    /// Destroys Tiberium (C++ `IsTiberiumDestroyer`).
+    pub is_tiberium_destroyer: bool,
+    /// Damage against each [`ArmorType`], out of 256 (C++ `Modifier`).
+    pub modifier: [u16; 5],
+}
+
+/// A projectile type: how it flies and what it carries.
+///
+/// Every projectile is also, as an object type, sentient, stealthy,
+/// insignificant and immune, never selectable, flammable, crushable or a legal
+/// target, with no name, no armor and no strength.
+///
+/// port: TYPE.H BulletTypeClass, BBDATA.CPP
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BulletType {
+    /// The BulletType enum name without `BULLET_`.
+    pub name: &'static str,
+    /// The type it says it is (C++ `Type`). The sniper's bullet says it is an
+    /// ordinary bullet.
+    pub type_: u8,
+    /// The shape file name, without `.SHP` (C++ `IniName`).
+    pub ini_name: &'static str,
+    /// Flies above walls and low obstacles (C++ `IsHigh`).
+    pub is_high: bool,
+    /// Steers towards a moving target (C++ `IsHoming`).
+    pub is_homing: bool,
+    /// Lobbed: flies in an arc (C++ `IsArcing`).
+    pub is_arcing: bool,
+    /// Falls from where it is released (C++ `IsDropping`).
+    pub is_dropping: bool,
+    /// Never drawn (C++ `IsInvisible`).
+    pub is_invisible: bool,
+    /// Explodes on getting close to its target (C++ `IsProximityArmed`).
+    pub is_proximity_armed: bool,
+    /// Trails flame (C++ `IsFlameEquipped`).
+    pub is_flame_equipped: bool,
+    /// Runs out of fuel after its range (C++ `IsFueled`).
+    pub is_fueled: bool,
+    /// One shape for every direction (C++ `IsFaceless`).
+    pub is_faceless: bool,
+    /// May land off target (C++ `IsInaccurate`).
+    pub is_inaccurate: bool,
+    /// Drawn see-through (C++ `IsTranslucent`).
+    pub is_translucent: bool,
+    /// Can hit aircraft (C++ `IsAntiAircraft`).
+    pub is_antiaircraft: bool,
+    /// Ticks before it can explode (C++ `Arming`).
+    pub arming: i32,
+    /// Ticks of fuel (C++ `Range`).
+    pub range: i32,
+    /// Top speed, in MPH units (C++ `MaxSpeed`).
+    pub max_speed: u8,
+    /// Turn rate (C++ `ROT`).
+    pub rot: u8,
+    /// Its warhead, an index into [`WARHEADS`] (C++ `Warhead`).
+    pub warhead: u8,
+    /// The animation where it explodes, an index into [`ANIMS`], or -1 (C++
+    /// `Explosion`).
+    pub explosion: i8,
+}
+
+impl BulletType {
+    /// The warhead it carries.
+    pub fn warhead(&self) -> &'static WarheadType {
+        &WARHEADS[usize::from(self.warhead)]
+    }
+}
 
 /// C++ `AIRCRAFT_NONE`.
 pub const AIRCRAFT_NONE: i8 = -1;
@@ -718,7 +870,8 @@ pub const DO_COUNT: usize = 34;
 /// An infantry type: soldiers, civilians and the special characters.
 ///
 /// Fields are a subset of the constructor's arguments. (The constructor also passes fixed
-/// values to TechnoTypeClass, among them ARMOR_NONE and buildable.)
+/// values to TechnoTypeClass, among them ARMOR_NONE and buildable: every soldier is a
+/// legal target, crushable, and fires one shot at a time; and none avoids Tiberium.)
 ///
 /// port: IDATA.CPP InfantryTypeClass (the static data; the graphics are loaded separately)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -746,6 +899,18 @@ pub struct InfantryType {
     /// Panics under fire, and a computer-owned one wanders about (C++
     /// `is_fraidycat`).
     pub is_fraidy_cat: bool,
+    /// Captures buildings (C++ `is_capture`, member `IsCapture`).
+    pub is_capture: bool,
+    /// The firing animation's frame that launches the shot (C++ `firelaunch`,
+    /// member `FireLaunch`).
+    pub fire_launch: u8,
+    /// The same, lying down (C++ `pronelaunch`, member `ProneLaunch`).
+    pub prone_launch: u8,
+    /// How dangerous it is, for target picking (C++ `risk`, TechnoTypeClass
+    /// `Risk`).
+    pub risk: u16,
+    /// How worthwhile a target it is (C++ `reward`, TechnoTypeClass `Reward`).
+    pub reward: u16,
     /// The main weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `primary`).
     pub primary: i8,
     /// The second weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `secondary`).

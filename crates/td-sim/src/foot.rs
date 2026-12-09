@@ -15,7 +15,9 @@
 //!
 //! port: FOOT.CPP FootClass, INFANTRY.CPP InfantryClass (movement)
 
-use td_data::{DO_STAND_READY, DO_WALK, LandType, OverlayType, WEAPON_NONE};
+use td_data::{
+    DO_CRAWL, DO_GET_UP, DO_PRONE, DO_STAND_READY, DO_WALK, LandType, OverlayType, WEAPON_NONE,
+};
 
 use crate::coord::{
     Coordinate, coord_add, coord_cell, coord_move, direction, direction8, distance, spot_index,
@@ -65,6 +67,10 @@ pub struct Foot {
     pub is_down: bool,
     /// Has been inside the map, and may not leave it (C++ `IsLocked`).
     pub is_locked: bool,
+    /// The target and destination put aside with the mission, while it deals
+    /// with something in the way (C++ `SuspendedTarCom`, `SuspendedNavCom`).
+    pub suspended_tar_com: Option<Target>,
+    pub suspended_nav_com: Option<Target>,
 }
 
 impl Foot {
@@ -81,6 +87,8 @@ impl Foot {
             is_new_nav_com: false,
             is_down: false,
             is_locked,
+            suspended_tar_com: None,
+            suspended_nav_com: None,
         }
     }
 }
@@ -176,7 +184,10 @@ impl World {
             ObjectRef::Infantry(i) => self.infantry[i].nav_com,
             ObjectRef::Unit(i) => self.units[i].nav_com,
             ObjectRef::Aircraft(i) => self.aircraft[i].nav_com,
-            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => None,
+            ObjectRef::Building(_)
+            | ObjectRef::Terrain(_)
+            | ObjectRef::Anim(_)
+            | ObjectRef::Bullet(_) => None,
         }
     }
 
@@ -186,7 +197,10 @@ impl World {
             ObjectRef::Infantry(i) => self.infantry[i].tar_com,
             ObjectRef::Unit(i) => self.units[i].tar_com,
             ObjectRef::Aircraft(i) => self.aircraft[i].tar_com,
-            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => None,
+            ObjectRef::Building(_)
+            | ObjectRef::Terrain(_)
+            | ObjectRef::Anim(_)
+            | ObjectRef::Bullet(_) => None,
         }
     }
 
@@ -253,7 +267,7 @@ impl World {
                     ObjectRef::Terrain(_) | ObjectRef::Aircraft(_) | ObjectRef::Building(_) => {
                         return MoveType::No;
                     }
-                    ObjectRef::Infantry(_) | ObjectRef::Anim(_) => {}
+                    ObjectRef::Infantry(_) | ObjectRef::Anim(_) | ObjectRef::Bullet(_) => {}
                 }
             } else {
                 // Nothing cloaks yet.
@@ -368,16 +382,25 @@ impl World {
         }
     }
 
-    /// Sets where a soldier is heading.
+    /// Sets where a soldier is heading. The player's soldier, told again to go
+    /// where it is going, gets up to go.
     ///
-    /// Not ported yet: getting up to go, and making contact with a building or
-    /// transport to enter.
+    /// Not ported yet: making contact with a building or transport to enter.
     ///
     /// port: INFANTRY.CPP InfantryClass::Assign_Destination, FOOT.CPP
     /// FootClass::Assign_Destination
     pub(crate) fn infantry_assign_destination(&mut self, id: usize, target: Option<Target>) {
-        if target.is_some() {
+        if self.target_legal(target) {
             self.infantry_stop_driver(id);
+        }
+        let soldier = &self.infantry[id];
+        if self.is_human(soldier.house)
+            && self.target_legal(target)
+            && soldier.nav_com == target
+            && soldier.is_prone
+            && !soldier.class().is_fraidy_cat
+        {
+            self.infantry_do_action(id, DO_GET_UP, false);
         }
         let soldier = &mut self.infantry[id];
         soldier.foot.path[0] = END;
@@ -411,10 +434,148 @@ impl World {
             self.enter_idle_mode(object);
         }
         let house = self.owner_of(object).expect("movers have owners");
-        if self.tar_com_of(object).is_none() && !self.is_human(house) {
-            self.target_something_nearby(object);
+        if !self.target_legal(self.tar_com_of(object)) && !self.is_human(house) {
+            self.target_something_nearby(object, crate::combat::THREAT_RANGE);
         }
         crate::logic::TICKS_PER_SECOND + 3
+    }
+
+    /// The attack mission: close in on the target, or with none left, find
+    /// something else to do.
+    ///
+    /// port: FOOT.CPP FootClass::Mission_Attack
+    pub(crate) fn foot_mission_attack(&mut self, object: ObjectRef) -> i32 {
+        if self.target_legal(self.tar_com_of(object)) {
+            self.approach_target(object);
+        } else {
+            self.enter_idle_mode(object);
+        }
+        crate::logic::TICKS_PER_SECOND + 2
+    }
+
+    /// The hunt mission: find the most tempting enemy anywhere and go after
+    /// it; with none, idle.
+    ///
+    /// Not ported yet: the engineer, who captures what he finds.
+    ///
+    /// port: FOOT.CPP FootClass::Mission_Hunt
+    pub(crate) fn foot_mission_hunt(&mut self, object: ObjectRef) -> i32 {
+        if !self.target_something_nearby(object, crate::combat::THREAT_NORMAL) {
+            if let ObjectRef::Infantry(id) = object {
+                self.infantry_random_animate(id);
+            }
+        } else {
+            debug_assert!(
+                !matches!(object, ObjectRef::Infantry(i) if self.infantry[i].class().name == "E7"),
+                "the engineer's capture isn't ported"
+            );
+            self.approach_target(object);
+        }
+        crate::logic::TICKS_PER_SECOND + 5
+    }
+
+    /// Heads for the target when it is out of range. A soldier walks at it;
+    /// a vehicle looks for a cell within range, round the side facing it.
+    ///
+    /// port: FOOT.CPP FootClass::Approach_Target
+    pub(crate) fn approach_target(&mut self, object: ObjectRef) {
+        let tar_com = self.tar_com_of(object);
+        if !self.target_legal(tar_com) {
+            return;
+        }
+        let target = tar_com.expect("legal targets exist");
+        if self.target_legal(self.nav_com_of(object))
+            || (self.in_range_target(object, tar_com, 0, true) && self.foot(object).is_locked)
+        {
+            return;
+        }
+        let mut found = None;
+        if !matches!(object, ObjectRef::Infantry(_)) {
+            let mut maxrange = self
+                .weapon_range(object, 0)
+                .max(self.weapon_range(object, 1));
+            if let Target::Object(ObjectRef::Building(b)) = target {
+                let class = self.buildings[b].class();
+                maxrange += (i32::from(class.width) + i32::from(class.height)) * (0x100 / 4);
+            }
+            maxrange = (maxrange - 0x00B7).max(0);
+            let tcoord = self.target_coord(target);
+            let dir = direction(tcoord, self.center_coord_of(object));
+            const ANGLES: [i32; 13] = [0, 8, -8, 16, -16, 24, -24, 32, -32, 48, -48, 64, -64];
+            let mut range = maxrange;
+            'search: while range > 0x0080 {
+                for angle in ANGLES {
+                    let trycoord = coord_move(
+                        tcoord,
+                        (i32::from(dir) + angle) as crate::dir::Dir,
+                        range as u16,
+                    );
+                    if distance(trycoord, tcoord) < range {
+                        let trycell = coord_cell(trycoord);
+                        if self.can_enter_cell(object, i32::from(trycell)) <= MoveType::Cloak
+                            && self.bounds.contains(i32::from(trycell))
+                        {
+                            found = Some(trycell);
+                            break 'search;
+                        }
+                    }
+                }
+                range -= 0x0100;
+            }
+        }
+        match found {
+            Some(cell) => self.assign_destination(object, Some(Target::Cell(cell))),
+            None => self.assign_destination(object, Some(target)),
+        }
+    }
+
+    /// Stops in its tracks: nowhere to go, nothing to attack, and nothing
+    /// refers to it any more.
+    ///
+    /// port: FOOT.CPP FootClass::Stun
+    pub(crate) fn foot_stun(&mut self, object: ObjectRef) {
+        self.assign_destination(object, None);
+        self.foot_mut(object).path[0] = END;
+        self.stop_driver(object);
+        self.techno_stun(object);
+    }
+
+    /// Puts the mission (and its target and destination) aside to deal with
+    /// something, to go back to later.
+    ///
+    /// port: FOOT.CPP FootClass::Override_Mission, TECHNO.CPP
+    /// TechnoClass::Override_Mission, MISSION.CPP MissionClass::Override_Mission
+    pub(crate) fn override_mission(
+        &mut self,
+        object: ObjectRef,
+        mission: Mission,
+        tarcom: Option<Target>,
+        navcom: Option<Target>,
+    ) {
+        let nav_com = self.nav_com_of(object);
+        let tar_com = self.tar_com_of(object);
+        let foot = self.foot_mut(object);
+        foot.suspended_nav_com = nav_com;
+        foot.suspended_tar_com = tar_com;
+        let missions = self.missions_mut(object).expect("movers have missions");
+        missions.suspended = missions.queued.or(missions.current);
+        self.assign_mission(object, mission);
+        self.assign_target(object, tarcom);
+        self.assign_destination(object, navcom);
+    }
+
+    /// The object in a cell to attack when it is in the way: an aircraft,
+    /// else a soldier, vehicle or building, else a tree.
+    ///
+    /// port: CELL.CPP CellClass::Cell_Object (with no click position)
+    fn cell_object(&self, cell: CellNumber) -> Option<ObjectRef> {
+        self.occupiers(cell)
+            .find(|o| matches!(o, ObjectRef::Aircraft(_)))
+            .or_else(|| self.cell_techno(cell))
+            .or_else(|| {
+                self.occupiers(cell)
+                    .find(|o| matches!(o, ObjectRef::Terrain(_)))
+            })
     }
 
     /// Stops walking: frees the spot it was heading for, keeps the one it is
@@ -432,7 +593,12 @@ impl World {
         if self.infantry[id].doing != Some(DO_STAND_READY) {
             self.infantry[id].stop_driver_frame = self.frame as i32;
         }
-        self.infantry_do_action(id, DO_STAND_READY, false);
+        let todo = if self.infantry[id].is_prone {
+            DO_PRONE
+        } else {
+            DO_STAND_READY
+        };
+        self.infantry_do_action(id, todo, false);
         self.foot_stop_driver(ObjectRef::Infantry(id))
     }
 
@@ -569,12 +735,10 @@ impl World {
 
     /// Leptons from the object to its destination.
     ///
-    /// port: ABSTRACT.CPP AbstractClass::Distance (TARGET); buildings as
-    /// destinations aren't ported
+    /// port: ABSTRACT.CPP AbstractClass::Distance (TARGET)
     pub(crate) fn nav_distance(&self, object: ObjectRef) -> i32 {
-        self.nav_com_of(object).map_or(0, |nav| {
-            distance(self.coord_of(object), self.target_coord(nav))
-        })
+        self.nav_com_of(object)
+            .map_or(0, |nav| self.distance_to(object, nav))
     }
 
     /// The walking part of a soldier's turn: plan, start a step, or carry on
@@ -582,7 +746,6 @@ impl World {
     ///
     /// port: INFANTRY.CPP InfantryClass::AI (the movement at its end)
     pub(crate) fn infantry_movement(&mut self, id: usize) {
-        // Nothing fires yet, so IsFiring is always false.
         let object = ObjectRef::Infantry(id);
         if !self.infantry[id].foot.is_driving {
             let soldier = &self.infantry[id];
@@ -641,7 +804,30 @@ impl World {
                     {
                         self.infantry_assign_destination(id, None);
                     }
-                    // Not ported yet: attacking an enemy (or wall) in the way.
+                    // An enemy (or a wall) in the way: attack it.
+                    if can == MoveType::Destroyable {
+                        let acell = acell as CellNumber;
+                        let house = self.infantry[id].house;
+                        if let Some(o) = self.cell_object(acell) {
+                            if !self.is_ally(house, self.owner_of(o)) {
+                                self.override_mission(
+                                    object,
+                                    Mission::Attack,
+                                    Some(Target::Object(o)),
+                                    None,
+                                );
+                            }
+                        } else if OverlayType::get(self.cells[usize::from(acell)].overlay)
+                            .is_some_and(|o| o.is_wall)
+                        {
+                            self.override_mission(
+                                object,
+                                Mission::Attack,
+                                Some(Target::Cell(acell)),
+                                None,
+                            );
+                        }
+                    }
                     self.infantry[id].foot.path[0] = END;
                     self.infantry_stop_driver(id);
                     self.infantry[id].foot.is_new_nav_com = false;
@@ -649,7 +835,8 @@ impl World {
                     let soldier = &mut self.infantry[id];
                     soldier.facing = direction8(soldier.coord, soldier.foot.head_to);
                     soldier.foot.speed = 0xFF;
-                    self.infantry_do_action(id, DO_WALK, false);
+                    let todo = if soldier.is_prone { DO_CRAWL } else { DO_WALK };
+                    self.infantry_do_action(id, todo, false);
                 }
             }
         } else {
@@ -674,10 +861,19 @@ impl World {
                     self.infantry[id].foot.path[0] = END;
                 }
             } else {
-                // Lying down isn't ported, so it walks at full speed. Every
-                // house's ground speed bias is 1 in a campaign.
-                let max_speed = u32::from(soldier.class().max_speed).min(MPH_LIGHT_SPEED);
-                let step = fixed_to_cardinal(max_speed, u32::from(soldier.foot.speed)) as u16;
+                // Prone, a soldier crawls at half speed (a civilian runs at
+                // double). Every house's ground speed bias is 1 in a campaign.
+                let class = soldier.class();
+                let mut movespeed = u32::from(soldier.foot.speed);
+                if soldier.is_prone {
+                    if class.is_fraidy_cat && !class.is_crawling {
+                        movespeed *= 2;
+                    } else {
+                        movespeed /= 2;
+                    }
+                }
+                let max_speed = u32::from(class.max_speed).min(MPH_LIGHT_SPEED);
+                let step = fixed_to_cardinal(max_speed, movespeed) as u16;
                 let soldier = &mut self.infantry[id];
                 soldier.coord = coord_move(
                     soldier.coord,
@@ -712,13 +908,61 @@ impl World {
     /// the map it may not leave (except the hovercraft and gunboat), and one
     /// moving into the player's view is revealed.
     ///
+    /// One attacking (or hunting, guarding an area, rescuing) stops short
+    /// when its target comes in range; against a fast mover it judges by
+    /// where the target is heading.
+    ///
     /// Not ported yet: a stealth tank shimmering next to an enemy that can
-    /// detect it, stopping short when its target comes in range, cell
-    /// triggers and crates.
+    /// detect it, cell triggers and crates.
     ///
     /// port: FOOT.CPP FootClass::Per_Cell_Process, TECHNO.CPP
     /// TechnoClass::Per_Cell_Process
     pub(crate) fn foot_per_cell_process(&mut self, object: ObjectRef) {
+        // FootClass's part first: stop short of a target now in range.
+        let gunboat = matches!(object, ObjectRef::Unit(i) if self.units[i].class().name == "BOAT");
+        if !gunboat {
+            let tar_com = self.tar_com_of(object);
+            let mut inrange = self.in_range_target(object, tar_com, 0, true);
+            if let Some(Target::Object(o)) = tar_com
+                && matches!(
+                    o,
+                    ObjectRef::Infantry(_) | ObjectRef::Unit(_) | ObjectRef::Aircraft(_)
+                )
+                && self.exists(o)
+            {
+                let (speed, head_to) = match o {
+                    ObjectRef::Infantry(i) => (
+                        self.infantry[i].class().max_speed,
+                        self.infantry[i].foot.head_to,
+                    ),
+                    ObjectRef::Unit(i) => {
+                        (self.units[i].class().max_speed, self.units[i].foot.head_to)
+                    }
+                    // Aircraft don't fly yet, so they head nowhere.
+                    ObjectRef::Aircraft(_) => (0, 0),
+                    _ => unreachable!("matched above"),
+                };
+                // MPH_SLOW.
+                let rangecoord = if speed > 8 && head_to != 0 {
+                    head_to
+                } else {
+                    self.object_target_coord(o)
+                };
+                inrange = self.in_range_coord(object, rangecoord, 0);
+            }
+            let mission = self.missions(object).and_then(|m| m.current);
+            if self.target_legal(tar_com)
+                && matches!(
+                    mission,
+                    Some(Mission::Rescue | Mission::GuardArea | Mission::Attack | Mission::Hunt)
+                )
+                && inrange
+            {
+                self.assign_destination(object, None);
+                self.foot_mut(object).path[0] = END;
+            }
+        }
+        // Then TechnoClass's.
         let cell = coord_cell(self.coord_of(object));
         let house = self.owner_of(object).expect("movers have owners");
         if self.bounds.contains(i32::from(cell)) {

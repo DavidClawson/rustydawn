@@ -62,6 +62,15 @@ pub fn coord_add(a: Coordinate, b: Coordinate) -> Coordinate {
     xy_coord(x, y)
 }
 
+/// Subtracts two coordinates word by word, each word wrapping at 16 bits.
+///
+/// port: FUNCTION.H Coord_Sub
+pub fn coord_sub(a: Coordinate, b: Coordinate) -> Coordinate {
+    let x = (a as u16).wrapping_sub(b as u16);
+    let y = ((a >> 16) as u16).wrapping_sub((b >> 16) as u16);
+    xy_coord(x, y)
+}
+
 /// The game's distance approximation in leptons: the larger axis difference plus
 /// half the smaller, computed in 16-bit registers.
 ///

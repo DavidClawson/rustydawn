@@ -594,3 +594,47 @@ queues, patrols, pathfinding, AI fixes, ...
     - the render's sub-step interpolation (`SimLeptonX`/`Y`).
   - Next: Phase 4 starts with combat (targets, firing, bullets, damage),
     which the campaign maps need at tick 2.
+- **Phase 4, first slice (2026-12-08): soldiers fighting with rifles:**
+  - Data: `tools/gen_weapons.py` generates `td_data::{WEAPONS, WARHEADS,
+    BULLETS}` from CONST.CPP and BBDATA.CPP. The vehicle, building, aircraft
+    and infantry generators add what targeting needs (risk, reward, legal
+    target, two-shooter; soldiers' launch frames and capture flag).
+  - `td_sim::bullet`: projectiles (`BulletClass` with `FlyClass` and
+    `FuseClass`): firing, inaccuracy, arcing and dropping, homing, smoke
+    trails, the fuse, and the explosion with its animation.
+  - `td_sim::combat`, ported:
+    - choosing targets: `Greatest_Threat` (its ring scan keeps the last
+      target found, not the best, as the original does), `Evaluate_Object`,
+      `Evaluate_Cell`, `Target_Something_Nearby`, `Threat_Range`;
+    - range: `Weapon_Range`, all three `In_Range`s (reciprocal for two of a
+      kind), `Fire_Coord`, buildings' `Target_Coord`;
+    - firing: `Can_Fire`, `Fire_At` (reload, ammunition, muzzle flash, and
+      the player seeing where an unseen shot came from);
+    - damage: `Modify_Damage`, `Explosion_Damage`, `Take_Damage` for
+      objects, technos and foot (a near miss doing no damage still makes a
+      computer soldier hunt the shooter), `Record_The_Kill`;
+    - letting go of the dead: `Detach_All`, every class's `Detach`, `Stun`,
+      `Override_Mission` and `Restore_Mission`.
+  - Soldiers: `InfantryClass::AI`'s firing, fear (lying down, getting up,
+    crawling at half speed), death animations and removal, celebrating a
+    kill; `Take_Damage`, `Scatter`, `Do_Action`'s side effects; the attack
+    and hunt missions, `Approach_Target`, guard area with weapon ranges,
+    stopping short once the target is in range, and attacking an enemy in
+    the way.
+  - Display layers: animations above the ground go in the air layer and
+    projectiles in the top layer, listed after the ground layer as the
+    oracle does. Muzzle flashes stick to the shooter.
+  - Result: `FIGHT.INI` (two riflemen a side) matches the real game for
+    3,000 ticks, as do the other seven test maps. Nine campaign maps now
+    match for 300 ticks (eight before); SCB01EA now parts at tick 92,
+    SCB04EB at 143 and SCB10EA at 3 (all at tick 2 before).
+  - Not ported yet:
+    - vehicles, buildings and aircraft choosing targets and firing (they
+      take damage, but aren't destroyed);
+    - grenades' warnings to the cell they land in, the flamethrower's,
+      grenadier's and chem warrior's deaths, fire and scorch marks;
+    - trees and walls taking damage, Tiberium thinned by blasts;
+    - house statistics, triggers sprung by attacks, teams, cloaking.
+  - Next: grenadiers, bazookas and flamethrowers (the campaign maps reach
+    both grenades and flamethrowers within 300 ticks), then vehicles and
+    buildings firing.
