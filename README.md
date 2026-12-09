@@ -11,14 +11,23 @@ layered on top. See [`docs/PLAN.md`](docs/PLAN.md).
 > Electronic Arts Inc. **No game assets are included.** You need your own copy of
 > the game (the Remastered Collection on Steam).
 
-**Status:** early groundwork. The MIX archive reader works; nothing is playable yet.
+**Status:** early groundwork. The original file formats load, and scenario maps
+(terrain, trees, Tiberium, walls) draw in a window you can pan and zoom. Nothing is
+playable yet.
 
 ## Building
 
 ```bash
 cargo test                    # the core crates; needs no game data
-cargo run -p td-game          # the Bevy front end
 cargo run -p td-headless -- mix list path/to/CONQUER.MIX
+```
+
+To view a scenario's map (arrow keys, WASD or a right-button drag to pan; the mouse
+wheel or `+`/`-` to zoom; `0` to reset the zoom):
+
+```bash
+export RUSTYDAWN_TD_DATA=/path/to/CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN
+cargo run -p td-game -- SCG01EA
 ```
 
 To also run the checks that need your copy of the game:
@@ -40,6 +49,7 @@ sudo apt install libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
 | `td-formats` | Parsers for the original file formats (MIX, SHP, PAL, ...) |
 | `td-data` | Unit, building and weapon tables ported from the C++ |
 | `td-sim` | The deterministic simulation: integers only, no engine code |
+| `td-assets` | Finding files in your game data, loading scenario maps and art, a reference renderer |
 | `td-headless` | Command-line tools: asset inspection, headless runs, determinism checks |
 | `td-game` | The Bevy game |
 

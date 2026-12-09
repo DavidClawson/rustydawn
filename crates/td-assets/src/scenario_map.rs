@@ -293,3 +293,20 @@ pub fn render_map(map: &LoadedMap, art: &TheaterArt) -> Page {
     }
     page
 }
+
+/// The playable rectangle of a rendered page as 8-bit RGBA (fully opaque), with its
+/// width and height in pixels. This is what the game's tactical view can show.
+pub fn playable_rgba(page: &Page, bounds: &MapBounds, palette: &Palette) -> (u32, u32, Vec<u8>) {
+    let x0 = bounds.x.max(0) as usize * CELL_PIXELS;
+    let y0 = bounds.y.max(0) as usize * CELL_PIXELS;
+    let w = (bounds.width.max(0) as usize * CELL_PIXELS).min(page.width.saturating_sub(x0));
+    let h = (bounds.height.max(0) as usize * CELL_PIXELS).min(page.height.saturating_sub(y0));
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in y0..y0 + h {
+        for &p in &page.pixels[y * page.width + x0..y * page.width + x0 + w] {
+            let [r, g, b] = palette.rgb8(p);
+            rgba.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    (w as u32, h as u32, rgba)
+}

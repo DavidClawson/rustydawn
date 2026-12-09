@@ -274,3 +274,21 @@ queues, patrols, pathfinding, AI fixes, ...
     ground layer and takes `--seed`.
   - Next: 1.4b, the map in a Bevy window (pan, zoom, resizable); 1.4c,
     structures and units with house colours.
+- **2026-12-08: Phase 1.4b (map in a Bevy window) done.**
+  - `td-game` is a map viewer for now: `cargo run -p td-game -- SCG01EA`. It loads
+    the scenario through `td-assets` before opening the window (bad paths are a
+    plain error), renders the ground layer with the reference renderer, and shows
+    the playable area as one texture with nearest-neighbour sampling.
+  - The window is resizable. Pan with the arrow keys, WASD or a right/middle drag;
+    zoom with the wheel (anchored on the cursor) or `+`/`-`, in fixed steps from
+    0.5× to 8×; `0` resets to 2×. The view stays over the map and its edge snaps
+    to whole screen pixels. The camera math is unit-tested.
+  - `--screenshot PATH` saves the window and quits. It waits 1.5 s, because frame
+    counts alone gave black captures while the compositor was still showing the
+    window. A 2× screenshot of SCG01EA is pixel-identical to the headless render
+    upscaled 2×.
+  - This viewer isn't the original screen. The faithful tactical view (fixed
+    size, 1:1, with the sidebar) comes with the UI phase; resizing and zooming then
+    become opt-in presentation features.
+  - Next: 1.4c, structures, units and infantry with house colours (BDATA/UDATA/
+    IDATA tables, remap tables, the ground-layer draw).

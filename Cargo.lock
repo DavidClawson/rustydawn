@@ -5183,9 +5183,10 @@ dependencies = [
 name = "td-game"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "bevy",
- "td-formats",
- "td-sim",
+ "clap",
+ "td-assets",
 ]
 
 [[package]]
