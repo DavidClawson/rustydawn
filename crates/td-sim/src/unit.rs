@@ -13,6 +13,7 @@ use crate::fixed::fixed_to_cardinal;
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::CellNumber;
+use crate::mission::{Mission, Missions};
 use crate::world::World;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,8 +30,7 @@ pub struct Unit {
     pub ammo: i16,
     /// A cloaking unit placed outside the playable area starts cloaked.
     pub cloaked: bool,
-    /// The mission name from the scenario, kept for when missions are ported.
-    pub mission: String,
+    pub missions: Missions,
     /// Rolled when the unit is made (see [`World::roll_lemon`]); never true.
     pub is_a_lemon: bool,
     /// The next object in the same cell (C++ `ObjectClass::Next`).
@@ -81,7 +81,7 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         let strength = atoi(tokens.next().unwrap_or_default());
         let cell = atoi(tokens.next().unwrap_or_default()) as CellNumber;
         let dir = atoi(tokens.next().unwrap_or_default()) as Dir;
-        let mission = tokens.next().unwrap_or_default().to_string();
+        let mission = Mission::from_name(tokens.next().unwrap_or_default());
 
         // Units start facing one of the eight compass points, turret included.
         let dir = facing_dir(dir_facing(dir));
@@ -96,7 +96,7 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             strength: fixed_to_cardinal(u32::from(class.strength), strength as u32) as i16,
             ammo: class.ammo,
             cloaked: class.is_cloakable && !world.bounds.contains(i32::from(cell)),
-            mission,
+            missions: Missions::new(world.frame),
             is_a_lemon: false,
         };
         // The gunboat always starts heading west, to sail off the map.
@@ -115,7 +115,23 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         world.place_down(object);
         let sort_y = world.units[id].sort_y();
         world.layer.sorted_add(sort_y, object);
+        world.logic.push(object);
+        world.unit_enter_idle_mode(id, true);
+        world.units[id].missions.commence(world.frame);
         world.revealed(object, house);
+        // Read_INI: the scenario's mission (an unknown name changes nothing).
+        let frame = world.frame;
+        let missions = &mut world.units[id].missions;
+        if let Some(mission) = mission {
+            missions.assign(mission);
+        }
+        missions.commence(frame);
+        // The gunboat hunts, which takes it off the map edge it faces.
+        // Not ported: its destination.
+        if class.name == "BOAT" {
+            missions.assign(Mission::Hunt);
+            missions.commence(frame);
+        }
     }
 }
 
@@ -144,7 +160,7 @@ mod tests {
         assert_eq!(u.coord, cell_coord(2000));
         assert_eq!((u.facing, u.turret_facing), (64, 64));
         assert_eq!(i32::from(u.strength), i32::from(u.class().strength) / 2);
-        assert_eq!(u.mission, "Guard");
+        assert_eq!(u.missions.current, Some(Mission::Guard));
         assert!(!u.cloaked);
         assert_eq!(layer.len(), 1);
     }

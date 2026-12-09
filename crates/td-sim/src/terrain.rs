@@ -68,6 +68,7 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         if let Ok(id) = world.terrains.alloc(object) {
             world.place_down(ObjectRef::Terrain(id));
             world.layer.sorted_add(sort_y, ObjectRef::Terrain(id));
+            world.logic.push(ObjectRef::Terrain(id));
         }
     }
 }

@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # no tools/__pycache__ from importing cpp_source
 from cpp_source import (armor, boolean, call_args, check_macros, constructor_params,
-                        enum_values, fail, ini_name, integer, objects, pointers, read_source,
+                        enum_values, fail, weapon, ini_name, integer, objects, pointers, read_source,
                         strip_comments, text_id)
 
 src = Path(sys.argv[1])
@@ -77,6 +77,7 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"full_name: {text_id(var, a['name'])}, strength: {integer(var, a['strength'], 0, 0xFFFF)}, "
         f"armor: {armor(var, a['armor'])}, ammo: {integer(var, a['ammo'], -1, 0x7FFF)}, "
         f"sight_range: {integer(var, a['sightrange'], 0, 255)}, "
+        f"primary: {weapon(var, a['primary'], defines)}, secondary: {weapon(var, a['secondary'], defines)}, "
         f"is_transporter: {boolean(var, a['is_transporter'])}, "
         f"is_fixed_wing: {boolean(var, a['is_fixedwing'])}, "
         f"is_rotor_equipped: {boolean(var, a['is_rotorequipped'])}, "

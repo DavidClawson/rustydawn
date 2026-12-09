@@ -1,0 +1,33 @@
+# Test maps for the oracle
+
+Small scenarios written for rustydawn, not taken from the game. Each puts a few
+objects on an empty 32x32 temperate map so that one part of the game logic can
+be compared with the real game tick for tick, away from everything not yet
+ported. `compare.py` runs them along with the campaign maps:
+
+```sh
+tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
+```
+
+| Map | What it checks |
+|-----|----------------|
+| `TWOTANKS.INI` | Two tanks on guard: the mission timers, and the `rand()` calls each wake-up makes. |
+| `GUARDS.INI` | Guarding tanks with buildings around them: the player's helipad and its Orca, an armed and an unarmed computer building, and the buildings' looping animations. |
+| `HELIPAD.INI` | A computer helipad with its helicopter waiting on the pad, and no player units in sight. |
+
+They are plain scenario INI files with CRLF line endings, like the game's own.
+There is no `[TEMPLATE]` or BIN file, so every cell is clear ground. Neither INI
+parser takes comments, so notes about a map go here rather than in the file.
+
+Keep each map to what is ported. Anything that isn't will make the two engines
+part, often far from where the map's subject is. Things to keep out so far:
+
+- **Power shortages.** A house with less power than its buildings drain damages
+  them once a minute. Give each house that has buildings a power plant.
+- **Enemies a computer unit can find.** Target acquisition comes with combat.
+  The computer's armed helicopter finds the player's units across the whole
+  map, so it gets a map of its own.
+- **Infantry.** Soldiers fidget at random while they guard, which isn't ported
+  yet.
+- **A player with nothing in view.** The oracle's object query fails when the
+  player can see no object.

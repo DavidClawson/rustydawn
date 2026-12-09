@@ -38,8 +38,9 @@ def compare(name, ticks, every):
     args = [name, str(ticks), "--objects", "--every", str(every)]
     ours = subprocess.run([str(HEADLESS), "run", *args], capture_output=True, text=True)
     real = subprocess.run([str(HERE / "run.sh"), *args], capture_output=True, text=True)
-    (OUT / f"{name}.ours").write_text(ours.stdout + ours.stderr)
-    (OUT / f"{name}.oracle").write_text(real.stdout + real.stderr)
+    stem = Path(name).stem.upper()
+    (OUT / f"{stem}.ours").write_text(ours.stdout + ours.stderr)
+    (OUT / f"{stem}.oracle").write_text(real.stdout + real.stderr)
     if ours.returncode != 0 or real.returncode != 0:
         return f"run failed (rustydawn {ours.returncode}, oracle {real.returncode}); see {OUT}"
     a, b = ticks_of(real.stdout), ticks_of(ours.stdout)
@@ -61,7 +62,9 @@ def compare(name, ticks, every):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("scenarios", nargs="*", help="default: every campaign scenario")
+    parser.add_argument("scenarios", nargs="*",
+                        help="campaign names (SCG01EA) or .INI paths; default: every campaign "
+                             "scenario and every test scenario in tools/oracle/scenarios")
     parser.add_argument("--ticks", type=int, default=0)
     parser.add_argument("--every", type=int, default=1)
     args = parser.parse_args()
@@ -71,13 +74,15 @@ def main():
     subprocess.run(["cargo", "build", "-q", "--release", "-p", "td-headless",
                     "--manifest-path", str(REPO / "Cargo.toml")], check=True)
     OUT.mkdir(parents=True, exist_ok=True)
-    scenarios = args.scenarios or subprocess.run(
+    scenarios = args.scenarios or (subprocess.run(
         [str(HEADLESS), "map", "list", "--campaign"], capture_output=True, text=True, check=True
-    ).stdout.split()
+    ).stdout.split() + sorted(str(p) for p in (HERE / "scenarios").glob("*.INI")))
 
     differing = 0
     for name in scenarios:
-        problem = compare(name.upper(), args.ticks, args.every)
+        if not name.upper().endswith(".INI"):
+            name = name.upper()
+        problem = compare(name, args.ticks, args.every)
         if problem:
             differing += 1
             print(f"== {name}: {problem}")

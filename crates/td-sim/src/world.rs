@@ -43,6 +43,8 @@ pub enum LoadError {
     ShortMap(usize),
     #[error(transparent)]
     Overlay(#[from] OverlayError),
+    #[error("maps without a .BIN file must be all clear: the [TEMPLATE] section isn't ported")]
+    Templates,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,12 +63,18 @@ pub struct World {
     /// The ground layer (C++ `Map.Layer[LAYER_GROUND]`): draw order, and the order
     /// objects are listed in the digest.
     pub layer: Layer,
+    /// Every object that thinks, in the order it was placed (C++ `Logic`).
+    pub logic: Vec<ObjectRef>,
     /// The C runtime `rand()`, behind `Random_Pick`.
     pub rand: CrtRand,
     /// The `Sim_Random` table, behind `Sim_Random_Pick`.
     pub sim_random: SimRandom,
     /// Game ticks completed (C++ `Frame`).
     pub frame: u32,
+    /// The game speed option, 0 (fastest) to 7: it paces some animations (C++
+    /// `Options.GameSpeed`). The Remaster's DLL reads it from CONQUER.INI, which
+    /// ships with 3.
+    pub game_speed: u8,
     /// The DLL skips the object and house logic on a single-player game's first
     /// update (DLLInterface.cpp CNC_Advance_Instance, `FirstUpdate`).
     first_update: bool,
@@ -88,15 +96,18 @@ impl World {
             buildings: Heap::new(BUILDING_MAX),
             aircraft: Heap::new(AIRCRAFT_MAX),
             layer: Layer::new(),
+            logic: Vec::new(),
             rand: CrtRand::new(seed),
             sim_random: SimRandom::new(),
             frame: 0,
+            game_speed: 3,
             first_update: true,
         }
     }
 
     /// Loads scenario `name` from its INI and map (`.BIN`) files. `art` answers
-    /// which template icons exist in the theater.
+    /// which template icons exist in the theater. Without a map file the ground is
+    /// all clear, as for the purpose-made test scenarios.
     ///
     /// Not ported yet: teams, houses, triggers, the base list and the
     /// `[AIRCRAFT]` section (no campaign scenario has one).
@@ -105,7 +116,7 @@ impl World {
     pub fn load(
         name: &str,
         ini: &Profile,
-        bin: &[u8],
+        bin: Option<&[u8]>,
         art: &impl TemplateArt,
         seed: u32,
     ) -> Result<Self, LoadError> {
@@ -116,8 +127,15 @@ impl World {
             theater_from_ini(ini),
             seed,
         );
-        if !read_binary(bin, &mut world.cells, &mut world.crc, art)? {
-            return Err(LoadError::ShortMap(bin.len()));
+        match bin {
+            Some(bin) => {
+                if !read_binary(bin, &mut world.cells, &mut world.crc, art)? {
+                    return Err(LoadError::ShortMap(bin.len()));
+                }
+            }
+            // Read_Binary fails, and TemplateClass::Read_INI reads [TEMPLATE].
+            None if !ini.entries("TEMPLATE").is_empty() => return Err(LoadError::Templates),
+            None => {}
         }
         terrain::read_ini(ini, &mut world);
         unit::read_ini(ini, &mut world);
@@ -154,9 +172,8 @@ impl World {
     /// Advances the game one tick, in the single-player order of the Remastered
     /// DLL's main loop.
     ///
-    /// Not ported yet: everything inside the logic step (teams, each object's AI,
-    /// the map's logic, factories and houses), player commands, the end-of-game
-    /// countdown and the map's overlapper cleanup.
+    /// Not ported yet: most of the logic step (see [`crate::logic`]), player
+    /// commands, the end-of-game countdown and the map's overlapper cleanup.
     ///
     /// port: DLLInterface.cpp CNC_Advance_Instance (GAME_NORMAL), LOGIC.CPP
     /// LogicClass::AI
@@ -173,9 +190,6 @@ impl World {
 
         self.frame += 1;
     }
-
-    /// port: LOGIC.CPP LogicClass::AI
-    fn logic_ai(&mut self) {}
 
     /// Every object in the ground layer's order.
     pub fn objects(&self) -> impl Iterator<Item = ObjectRef> + '_ {

@@ -33,6 +33,13 @@ fi
 # A private prefix and working folder: the DLL reads CONQUER.INI from the
 # current directory, and nothing is written into the game install.
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/rustydawn/oracle"
+# A scenario given as a path to an .INI file goes to Wine as a Z: path.
+args=("$@")
+if [[ ${#args[@]} -gt 0 && ${args[0],,} == *.ini ]]; then
+    ini=$(realpath "${args[0]}")
+    args[0]="Z:${ini//\//\\}"
+fi
+
 mkdir -p "$cache/work"
 cp -f "$root/CONQUER.INI" "$cache/work/CONQUER.INI"
 export WINEPREFIX="$cache/wineprefix" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml="
@@ -40,7 +47,7 @@ export WINEPREFIX="$cache/wineprefix" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,m
 cd "$cache/work"
 # Wine's own startup chatter goes to stderr; keep only the driver's lines there.
 set +e
-{ "$WINE" "$exe" "Z:$dll" "Z:$data/CD1/" "$@" 2>&1 1>&3 3>&- |
+{ "$WINE" "$exe" "Z:$dll" "Z:$data/CD1/" "${args[@]}" 2>&1 1>&3 3>&- |
     grep -v -e FreeType -e freetype.org -e '2\.0\.5' -e 'wineserver: using' >&2; } 3>&1
 status=${PIPESTATUS[0]}
 exit "$status"

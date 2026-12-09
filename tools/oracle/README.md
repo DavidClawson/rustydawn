@@ -4,8 +4,9 @@ rustydawn's baseline is checked against the real game. The Remastered
 Collection ships its Tiberian Dawn logic as `TiberianDawn.dll`. That DLL is built
 from the same GPLv3 source that rustydawn ports, and it exports a headless API
 (`DLLInterface.cpp`). `driver.c` is a small 32-bit Windows program that loads
-the DLL from your own install. It starts a campaign scenario, advances it tick by
-tick and prints every object's state. It runs under Wine; Steam's Proton is
+the DLL from your own install. It starts a scenario (a campaign map, or a test
+map of rustydawn's own), advances it tick by tick and prints every object's
+state. It runs under Wine; Steam's Proton is
 enough.
 
 Nothing from the game is copied into the repository. The DLL and the MIX files
@@ -30,9 +31,14 @@ and working folder go in `~/.cache/rustydawn/oracle`.
 tools/oracle/run.sh SCG01EA 1500 --every 100     # a digest every 100 ticks
 tools/oracle/run.sh SCG01EA 0 --objects          # every object at tick 0
 tools/oracle/run.sh SCG01EA 0 --shroud           # the player's shroud, drawn
-tools/oracle/compare.py                          # rustydawn vs the game: tick 0, all campaign maps
+tools/oracle/run.sh tools/oracle/scenarios/GUARDS.INI 300   # a test map (any path ending .INI)
+tools/oracle/compare.py                          # rustydawn vs the game: tick 0, every map
 tools/oracle/compare.py --ticks 30 SCG01EA       # the first tick where they part
 ```
+
+`compare.py` with no scenario names runs the 71 campaign maps and the test maps
+in `scenarios/` (see its README). Those small maps each exercise one part of the
+game, and are where the logic is checked tick for tick.
 
 `td-headless run SCENARIO TICKS [--objects] [--every N]` prints the same lines
 for rustydawn, so the two diff directly. Each tick ends with a line such as
@@ -94,6 +100,10 @@ listed.
   aircraft. The player's own helipads get one only once they are revealed to the
   player, so they depend on the shroud. Since Phase 2's first steps all 71
   match, shroud included.
+- **Later, the logic.** The test maps in `scenarios/` match for 3,000 ticks
+  (200 seconds) with missions, guard timers and building animations ported.
+  Campaign maps still part at tick 2, the first tick of object logic, where
+  soldiers fidget and the first shots are fired.
 - **One wrinkle.** `CNC_Init` registers `CCLOCAL.MIX` and loads fonts before any
   content directory is set. The driver therefore registers the content folder as
   a mod path first, the only search path the DLL honours at that point.
@@ -107,8 +117,10 @@ listed.
 - **No player commands yet.** The DLL takes them through `CNC_Handle_Input` and
   the other `CNC_Handle_*` exports. A command log replayed through those is how a
   played mission will be compared.
-- **Single-player campaign maps only**, started through
-  `CNC_Start_Instance_Variation`.
+- **Single player only.** Campaign maps start through
+  `CNC_Start_Instance_Variation`, test maps through `CNC_Start_Custom_Instance`.
+- **The player must see something.** The DLL fails the object query when no
+  object is listed, so a test map needs at least one object the player can see.
 - **One scenario per process.** The DLL keeps static state (e.g. the C `rand()`
   state and a first-update flag) that carries over to the next start in the
   same process.

@@ -10,6 +10,7 @@ use crate::dir::{DIR_N, DIR_NE, Dir};
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::CellNumber;
+use crate::mission::Missions;
 
 /// C++ `FLIGHT_LEVEL`: the altitude, in pixels, of an aircraft in flight.
 pub const FLIGHT_LEVEL: i32 = 24;
@@ -28,8 +29,7 @@ pub struct Aircraft {
     pub altitude: i32,
     pub strength: i16,
     pub ammo: i16,
-    /// The mission name, kept for when missions are ported.
-    pub mission: String,
+    pub missions: Missions,
     /// Rolled when the aircraft is made (see [`crate::world::World::roll_lemon`]);
     /// never true.
     pub is_a_lemon: bool,
@@ -45,7 +45,7 @@ impl Aircraft {
     /// A new aircraft in limbo, at flight level.
     ///
     /// port: AIRCRAFT.CPP AircraftClass::AircraftClass (without the lemon roll)
-    pub fn new(class: &AircraftType, house: House) -> Self {
+    pub fn new(class: &AircraftType, house: House, frame: u32) -> Self {
         Self {
             atype: class.id,
             house,
@@ -55,7 +55,7 @@ impl Aircraft {
             altitude: FLIGHT_LEVEL,
             strength: class.strength as i16,
             ammo: class.ammo,
-            mission: String::new(),
+            missions: Missions::new(frame),
             is_a_lemon: false,
             next: None,
             discovered: 0,

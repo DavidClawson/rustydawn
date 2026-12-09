@@ -260,3 +260,19 @@ def lib_consts(prefix):
     """`pub const {prefix}_X: usize = N;` declarations in td-data's lib.rs, as [(X, N)]."""
     lib = (Path(__file__).resolve().parent.parent / "crates/td-data/src/lib.rs").read_text()
     return [(n, int(v)) for n, v in re.findall(rf"^pub const ({prefix}_\w+): usize = (\d+);", lib, re.M)]
+
+
+_WEAPONS = None
+
+
+def weapon(var, v, defines):
+    """A WeaponType argument as its number, -1 for WEAPON_NONE."""
+    global _WEAPONS
+    if _WEAPONS is None:
+        _WEAPONS = enum_values(defines, "WeaponType", "WEAPON", "char")
+    names, none = _WEAPONS
+    if v == "WEAPON_NONE":
+        return none
+    if v not in names:
+        fail(f"{var}: unknown weapon {v}")
+    return names.index(v)

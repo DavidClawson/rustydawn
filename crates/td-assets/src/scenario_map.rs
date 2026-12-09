@@ -3,6 +3,9 @@
 //! and the art, plus a reference renderer that draws them the way the original
 //! does.
 
+use std::fs;
+use std::path::Path;
+
 use anyhow::{Context, Result};
 use td_data::{BUILDINGS, INFANTRY, OVERLAYS, SMUDGES, TEMPLATES, TERRAINS, Theater, UNITS};
 use td_formats::{IconSet, Palette, Profile, Shp, TranslucentTable, unit_shadow};
@@ -206,11 +209,35 @@ impl TemplateArt for TheaterArt {
 /// game starts it at 1 (see [`td_sim::random`]); other seeds give other Tiberium
 /// art and, later, other games.
 pub fn load_map(data: &mut GameData, scenario: &str, seed: u32) -> Result<(World, TheaterArt)> {
+    if scenario.to_ascii_uppercase().ends_with(".INI") {
+        return load_map_file(data, Path::new(scenario), seed);
+    }
     let ini = Profile::new(&data.read(&format!("{scenario}.INI"))?);
     let art = TheaterArt::load(data, theater_from_ini(&ini))?;
     let bin = data.read(&format!("{scenario}.BIN"))?;
-    let world =
-        World::load(scenario, &ini, &bin, &art, seed).with_context(|| scenario.to_string())?;
+    let world = World::load(scenario, &ini, Some(&bin), &art, seed)
+        .with_context(|| scenario.to_string())?;
+    Ok((world, art))
+}
+
+/// Loads a scenario from an `.INI` file on disk, with the `.BIN` map file beside
+/// it if there is one (without it the ground is all clear). The art still comes
+/// from the game data. Its name is the file name, e.g. `TANKMOVE`.
+pub fn load_map_file(data: &mut GameData, path: &Path, seed: u32) -> Result<(World, TheaterArt)> {
+    let ini = Profile::new(&fs::read(path).with_context(|| path.display().to_string())?);
+    let name = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_ascii_uppercase())
+        .unwrap_or_default();
+    let art = TheaterArt::load(data, theater_from_ini(&ini))?;
+    let bin = ["BIN", "bin"]
+        .iter()
+        .map(|ext| path.with_extension(ext))
+        .find(|p| p.is_file())
+        .map(fs::read)
+        .transpose()?;
+    let world = World::load(&name, &ini, bin.as_deref(), &art, seed)
+        .with_context(|| path.display().to_string())?;
     Ok((world, art))
 }
 

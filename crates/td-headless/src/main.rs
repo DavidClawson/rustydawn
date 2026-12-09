@@ -40,6 +40,7 @@ enum Command {
     /// Play a scenario headless, printing its state each tick in the oracle
     /// driver's format (tools/oracle), e.g. `run SCG01EA 100 --objects`.
     Run {
+        /// A campaign scenario (SCG01EA) or a path to a scenario .INI file.
         scenario: String,
         /// How many game ticks to run.
         ticks: u32,
@@ -183,14 +184,13 @@ fn main() -> Result<()> {
             determinism,
         } => {
             let mut data = open_data(cli.data)?;
-            run::run(
-                &mut data,
-                &scenario.to_ascii_uppercase(),
-                ticks,
-                objects,
-                every,
-                determinism,
-            )
+            // A campaign name, or a path to a scenario's .INI file.
+            let scenario = if scenario.to_ascii_uppercase().ends_with(".INI") {
+                scenario
+            } else {
+                scenario.to_ascii_uppercase()
+            };
+            run::run(&mut data, &scenario, ticks, objects, every, determinism)
         }
         Command::Shp(cmd) => {
             let mut data = open_data(cli.data)?;

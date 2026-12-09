@@ -78,8 +78,8 @@ fn health_ratio(max: u16, strength: i16) -> u32 {
 pub fn building_frame(b: &Building, frame_count: u16) -> u16 {
     let class = b.class();
     let damaged = b.health_ratio() < 0x0080;
-    // Fetch_Stage: the idle animation's first frame. The obelisk isn't charging.
-    let mut shapenum = class.anims[BSTATE_IDLE].start as i32;
+    // Fetch_Stage. The obelisk isn't charging.
+    let mut shapenum = i32::from(b.stage.stage);
     if class.name == "OBLI" {
         shapenum = 0;
     }
@@ -88,7 +88,7 @@ pub fn building_frame(b: &Building, frame_count: u16) -> u16 {
         if class.name == "SAM" {
             // The launcher starts underground, where the frame comes from the
             // animation stage rather than the facing.
-            shapenum = class.anims[BSTATE_IDLE].start as i32;
+            shapenum = i32::from(b.stage.stage);
         }
         if damaged {
             shapenum += 64;
@@ -302,12 +302,24 @@ mod tests {
     use crate::infantry::STOPPING_COORD_ABS;
     use td_data::{BuildingType, InfantryType, UnitType};
 
+    /// A building that has just begun its idle animation.
+    fn idle_stage(class: &BuildingType) -> crate::stage::Stage {
+        let mut stage = crate::stage::Stage::default();
+        stage.stage = class.anims[BSTATE_IDLE].start as u16;
+        stage
+    }
+
     fn building(name: &str, facing: Dir, ratio: u32) -> Building {
         let class = BuildingType::from_name(name).unwrap();
         Building {
             next: None,
             discovered: 0,
             radio: None,
+            missions: crate::mission::Missions::new(0),
+            bstate: Some(BSTATE_IDLE),
+            queued_bstate: None,
+            stage: idle_stage(class),
+            ready_to_commence: false,
             btype: class.id,
             house: House::Bad,
             coord: 0x0A00_0A00,
@@ -329,7 +341,7 @@ mod tests {
             strength: class.strength as i16,
             ammo: class.ammo,
             cloaked: false,
-            mission: String::new(),
+            missions: crate::mission::Missions::new(0),
             is_a_lemon: false,
         }
     }
@@ -427,7 +439,7 @@ mod tests {
             coord: 0x0A80_0A80,
             facing: 64,
             strength: 50,
-            mission: String::new(),
+            missions: crate::mission::Missions::new(0),
             is_a_lemon: false,
         };
         let s = infantry_sprite(&soldier);

@@ -3,7 +3,7 @@
 //!
 //! port: BUILDING.CPP BuildingClass, BDATA.CPP BuildingTypeClass (placement only)
 
-use td_data::{BuildingType, OverlayType, SmudgeType};
+use td_data::{BSTATE_IDLE, BuildingType, OverlayType, SmudgeType};
 use td_formats::{Profile, atoi, strtok};
 
 use crate::coord::{Coordinate, cell_coord, coord_add, coord_cell, xy_coord};
@@ -12,6 +12,8 @@ use crate::fixed::{cardinal_to_fixed, fixed_to_cardinal};
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::{CellNumber, MAP_CELL_W, MapBounds};
+use crate::mission::{Mission, Missions};
+use crate::stage::Stage;
 use crate::world::{BUILDING_MAX, World};
 use crate::{overlay, smudge};
 
@@ -44,6 +46,17 @@ pub struct Building {
     /// Which houses have discovered it, one bit per house (C++
     /// `IsDiscoveredByPlayerMask`).
     pub discovered: u16,
+    pub missions: Missions,
+    /// Which animation it is playing (a `BSTATE_*` number), `None` before the
+    /// first (C++ `BState`).
+    pub bstate: Option<usize>,
+    /// The animation to switch to at the end of this tick's logic (C++
+    /// `QueueBState`).
+    pub queued_bstate: Option<usize>,
+    /// The animation's frame, which is also the frame drawn.
+    pub stage: Stage,
+    /// Free to start a queued mission (C++ `IsReadyToCommence`).
+    pub ready_to_commence: bool,
     /// The object it is in radio contact with (C++ `RadioClass::Radio`): a helipad's
     /// aircraft.
     pub radio: Option<ObjectRef>,
@@ -203,6 +216,11 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             next: None,
             discovered: 0,
             radio: None,
+            missions: Missions::new(world.frame),
+            bstate: None,
+            queued_bstate: None,
+            stage: Stage::default(),
+            ready_to_commence: false,
             btype: class.id,
             house,
             coord,
@@ -214,6 +232,13 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             let object = ObjectRef::Building(id);
             world.place_down(object);
             world.layer.sorted_add(sort_y, object);
+            world.logic.push(object);
+            // Enter_Idle_Mode while the scenario loads: idle and guarding, not
+            // under construction.
+            let frame = world.frame;
+            world.begin_mode(id, BSTATE_IDLE, true);
+            world.buildings[id].missions.assign(Mission::Guard);
+            world.buildings[id].missions.commence(frame);
             // A computer house's building is revealed to it at once; the player's
             // only if it went up where they can see.
             let human = world.is_human(house);

@@ -12,6 +12,7 @@ use crate::fixed::fixed_to_cardinal;
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::CellNumber;
+use crate::mission::{Mission, Missions};
 use crate::world::{INFANTRY_MAX, World};
 
 /// Offsets from a cell's top-left corner to its five spots: centre, top-left,
@@ -34,8 +35,7 @@ pub struct Infantry {
     pub coord: Coordinate,
     pub facing: Dir,
     pub strength: i16,
-    /// The mission name from the scenario, kept for when missions are ported.
-    pub mission: String,
+    pub missions: Missions,
     /// Rolled when the soldier is made (see [`World::roll_lemon`]); never true.
     pub is_a_lemon: bool,
     /// The next object in the same cell (C++ `ObjectClass::Next`).
@@ -103,7 +103,7 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         else {
             continue;
         };
-        let mission = tokens.next().unwrap_or_default().to_string();
+        let mission = Mission::from_name(tokens.next().unwrap_or_default());
         let dir = atoi(tokens.next().unwrap_or_default()) as Dir;
 
         if scenario.is_nod(10, 0) && class.name == "CHAN" {
@@ -121,7 +121,7 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             coord,
             facing: dir,
             strength: fixed_to_cardinal(u32::from(class.strength), strength as u32) as i16,
-            mission,
+            missions: Missions::new(world.frame),
             is_a_lemon,
         };
         let sort_y = soldier.sort_y();
@@ -130,7 +130,17 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             let object = ObjectRef::Infantry(id);
             world.place_down(object);
             world.layer.sorted_add(sort_y, object);
+            world.logic.push(object);
+            // Enter_Idle_Mode: nothing to attack and nowhere to go.
+            let frame = world.frame;
+            world.infantry[id].missions.assign(Mission::Guard);
+            world.infantry[id].missions.commence(frame);
             world.revealed(object, house);
+            let missions = &mut world.infantry[id].missions;
+            if let Some(mission) = mission {
+                missions.assign(mission);
+            }
+            missions.commence(frame);
         }
     }
 }
@@ -157,7 +167,7 @@ mod tests {
         );
         assert_eq!(men[0].coord, cell_coord(2000));
         assert_eq!(men[0].facing, 96);
-        assert_eq!(men[0].mission, "Guard");
+        assert_eq!(men[0].missions.current, Some(Mission::Guard));
         assert_eq!(
             men[1].coord,
             coord_add(cell_coord(2000) & 0xFF00_FF00, 0x00C0_00C0)

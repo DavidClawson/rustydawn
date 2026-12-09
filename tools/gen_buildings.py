@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # no tools/__pycache__ from importing cpp_source
 from cpp_source import (armor, boolean, call_args, check_macros, constructor_params, define,
-                        enum_values, evaluate, fail, ini_name, integer, lib_consts, objects,
+                        enum_values, evaluate, fail, weapon, ini_name, integer, lib_consts, objects,
                         pointers, read_source, strip_comments, text_id)
 
 src = Path(sys.argv[1])
@@ -209,6 +209,7 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"is_buildable: {boolean(var, a['is_buildable'])}, "
         f"strength: {strength}, max_strength: {strength * 2}, armor: {armor(var, a['armor'])}, "
         f"sight_range: {integer(var, a['sightrange'], 0, 255)}, "
+        f"primary: {weapon(var, a['primary'], defines)}, secondary: {weapon(var, a['secondary'], defines)}, "
         f"occupy: &{occ}, overlap: &{ovl}, anims: [{', '.join(anims)}] }}, "
         f"// {enum_name} ({var}: {a['size']}, {occ_name}, {ovl_name})"
     )

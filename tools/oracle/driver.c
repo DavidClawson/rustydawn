@@ -96,6 +96,7 @@ typedef unsigned int(__cdecl *VersionFn)(unsigned int);
 typedef void(__cdecl *AddModPathFn)(const char *);
 typedef void(__cdecl *InitFn)(const char *, EventCallback);
 typedef bool(__cdecl *StartFn)(int, int, int, int, const char *, const char *, const char *, int, const char *);
+typedef bool(__cdecl *StartCustomFn)(const char *, const char *, const char *, int, bool);
 typedef bool(__cdecl *AdvanceFn)(uint64_t);
 typedef bool(__cdecl *StateFn)(int, uint64_t, unsigned char *, unsigned int);
 
@@ -263,6 +264,7 @@ static void usage(void)
 {
     fprintf(stderr,
             "usage: oracle.exe DLL CONTENT_DIR SCENARIO TICKS [--objects] [--every N] [--shroud]\n"
+            "  SCENARIO     a campaign scenario (SCG01EA) or a path to a scenario .INI file\n"
             "  DLL          path to TiberianDawn.dll\n"
             "  CONTENT_DIR  folder with the classic MIX files (e.g. ...\\TIBERIAN_DAWN\\CD1\\)\n"
             "  SCENARIO     campaign scenario name, e.g. SCG01EA (GDI), SCB05EA (Nod), SCJ01EA\n"
@@ -301,29 +303,57 @@ int main(int argc, char **argv)
         every = 1;
     }
 
-    /* SC<player><number><E|W><variation>, as Set_Scenario_Name (INI.CPP) builds it. */
-    if (strlen(name) != 7 || _strnicmp(name, "SC", 2) != 0) {
-        fprintf(stderr, "scenario must look like SCG01EA\n");
-        return 2;
+    /*
+     * Either a campaign scenario, SC<player><number><E|W><variation> as
+     * Set_Scenario_Name (INI.CPP) builds it, or a path to a scenario's .INI
+     * file (with its .BIN beside it, if it has one).
+     */
+    char custom_dir[1024] = "";
+    char custom_name[64] = "";
+    size_t name_len = strlen(name);
+    int custom = name_len > 4 && _stricmp(name + name_len - 4, ".INI") == 0;
+    const char *faction = "GDI";
+    int scenario = 0, direction = 0, variation = 0;
+    if (custom) {
+        const char *slash = strrchr(name, '\\');
+        const char *fslash = strrchr(name, '/');
+        if (!slash || (fslash && fslash > slash)) {
+            slash = fslash;
+        }
+        const char *base = slash ? slash + 1 : name;
+        size_t dir_len = (size_t)(base - name);
+        size_t base_len = strlen(base) - 4;
+        if (dir_len >= sizeof(custom_dir) || base_len >= sizeof(custom_name)) {
+            fprintf(stderr, "scenario path too long\n");
+            return 2;
+        }
+        memcpy(custom_dir, name, dir_len);
+        custom_dir[dir_len] = 0;
+        memcpy(custom_name, base, base_len);
+        custom_name[base_len] = 0;
+    } else {
+        if (name_len != 7 || _strnicmp(name, "SC", 2) != 0) {
+            fprintf(stderr, "scenario must look like SCG01EA or be a path to an .INI file\n");
+            return 2;
+        }
+        switch (toupper((unsigned char)name[2])) {
+        case 'G':
+            faction = "GDI";
+            break;
+        case 'B':
+            faction = "NOD";
+            break;
+        case 'J':
+            faction = "Jurassic";
+            break;
+        default:
+            fprintf(stderr, "only campaign scenarios (SCG, SCB, SCJ) are supported\n");
+            return 2;
+        }
+        scenario = (name[3] - '0') * 10 + (name[4] - '0');
+        direction = toupper((unsigned char)name[5]) == 'W' ? 1 : 0;
+        variation = toupper((unsigned char)name[6]) - 'A';
     }
-    const char *faction;
-    switch (toupper((unsigned char)name[2])) {
-    case 'G':
-        faction = "GDI";
-        break;
-    case 'B':
-        faction = "NOD";
-        break;
-    case 'J':
-        faction = "Jurassic";
-        break;
-    default:
-        fprintf(stderr, "only campaign scenarios (SCG, SCB, SCJ) are supported\n");
-        return 2;
-    }
-    int scenario = (name[3] - '0') * 10 + (name[4] - '0');
-    int direction = toupper((unsigned char)name[5]) == 'W' ? 1 : 0;
-    int variation = toupper((unsigned char)name[6]) - 'A';
 
     /* Keep the digest output byte-identical to td-headless's (no CRLF). */
     _setmode(_fileno(stdout), _O_BINARY);
@@ -352,9 +382,10 @@ int main(int argc, char **argv)
     AddModPathFn add_mod_path = (AddModPathFn)GetProcAddress(dll, "CNC_Add_Mod_Path");
     InitFn init = (InitFn)GetProcAddress(dll, "CNC_Init");
     StartFn start = (StartFn)GetProcAddress(dll, "CNC_Start_Instance_Variation");
+    StartCustomFn start_custom = (StartCustomFn)GetProcAddress(dll, "CNC_Start_Custom_Instance");
     AdvanceFn advance = (AdvanceFn)GetProcAddress(dll, "CNC_Advance_Instance");
     StateFn state = (StateFn)GetProcAddress(dll, "CNC_Get_Game_State");
-    if (!version || !add_mod_path || !init || !start || !advance || !state) {
+    if (!version || !add_mod_path || !init || !start || !start_custom || !advance || !state) {
         fprintf(stderr, "missing CNC_* exports\n");
         return 1;
     }
@@ -372,13 +403,22 @@ int main(int argc, char **argv)
     add_mod_path(content);
     init("", on_event);
     printf("# after CNC_Init: rand=%08x/%u\n", (unsigned)rand_state, (unsigned)rand_calls);
-    /* build_level is ignored for campaign maps; -1 = no sabotaged structure. */
-    if (!start(scenario, variation, direction, 1, faction, "GAME_NORMAL", content, -1, name)) {
-        fprintf(stderr, "CNC_Start_Instance_Variation failed\n");
-        return 1;
+    if (custom) {
+        /* A single-player game; build level 1 (the INI's own rules apply). */
+        if (!start_custom(content, custom_dir, custom_name, 1, false)) {
+            fprintf(stderr, "CNC_Start_Custom_Instance failed for %s%s.INI\n", custom_dir, custom_name);
+            return 1;
+        }
+        printf("# started %s (custom)\n", custom_name);
+    } else {
+        /* build_level is ignored for campaign maps; -1 = no sabotaged structure. */
+        if (!start(scenario, variation, direction, 1, faction, "GAME_NORMAL", content, -1, name)) {
+            fprintf(stderr, "CNC_Start_Instance_Variation failed\n");
+            return 1;
+        }
+        printf("# started %s (scenario %d, direction %d, variation %d, %s)\n", name, scenario, direction,
+               variation, faction);
     }
-    printf("# started %s (scenario %d, direction %d, variation %d, %s)\n", name, scenario, direction, variation,
-           faction);
 
     unsigned int buffer_size = 8 * 1024 * 1024;
     unsigned char *buffer = (unsigned char *)malloc(buffer_size);
@@ -471,6 +511,7 @@ int main(int argc, char **argv)
         printf("tick %d objects=%d rand=%08x/%u sim_random=%u shroud=%d/%d/%08x digest=%016llx\n", tick, roots,
                (unsigned)rand_state, (unsigned)rand_calls, (unsigned)(*sim_rand_index & 0xFF), mapped, visible,
                (unsigned)(fnv ^ (fnv >> 32)), (unsigned long long)objects_digest);
+        fflush(stdout); /* so ORACLE_TRACE_RAND lines interleave with the ticks */
         fflush(stdout);
     }
     return 0;

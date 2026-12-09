@@ -194,8 +194,8 @@ dispatch becomes a `match`. Raw pointers between objects become typed indices
 
 **Phase 5: a real mission**
 - Triggers, teams, team types, reinforcements, house AI, win/lose.
-- **Milestone:** SCG01EA is playable start to finish and matches the oracle's
-  digest for N ticks.
+- **Milestone:** SCG01EA is playable start to finish, a scripted command log
+  wins it in both engines, and the subsystem oracle scenarios all match.
 
 **Phase 6: the campaign and its presentation**
 - Audio (AUD), music, voices, VQA movies, briefing, score screen, map select,
@@ -460,6 +460,30 @@ queues, patrols, pathfinding, AI fixes, ...
   - Not ported, noted where they belong: triggers sprung by discovery, a
     computer house's ambushers turning to hunt when revealed, power, and the
     Jurassic missions' "act like" house.
-  - Next: the object logic, one class at a time. Each is checked against
-    small purpose-made oracle scenarios and unit tests (see "How exact, and
-    where").
+  - Then the object logic began:
+    - The oracle and `td-headless` also run scenario files from disk
+      (`CNC_Start_Custom_Instance`), so `tools/oracle/scenarios/` holds small
+      test maps written for rustydawn. A map without a BIN file is clear ground.
+    - `td-data` gained the vehicles', aircraft's and buildings' weapons.
+    - `td-sim` gained:
+      - `mission`: MissionClass (current, suspended and queued missions, the
+        status, and the countdown timer behind each mission's wake-ups).
+      - `logic`: the Logic list (every thinking object in placement order),
+        `LogicClass::AI`, `MissionClass::AI`, and the guard missions of
+        vehicles, soldiers, parked aircraft and buildings, each class's
+        `Enter_Idle_Mode` at placement, and the scenario's missions.
+      - `stage`: StageClass. Buildings now play their animations
+        (`Begin_Mode`, the loop in `BuildingClass::AI`, and the game speed's
+        `Normalize_Delay`); the frame drawn is the animation's.
+    - A guard mission wakes every 15 to 19 ticks. `Random_Pick(0, 4)` masks
+      with 7 and draws again past 4, so a wake-up costs one or two `rand()`
+      calls.
+    - Result: the three test maps (two tanks; tanks with the player's helipad,
+      an armed and an unarmed building and power plants; the computer's
+      helicopter on its pad) match the real game for 3,000 ticks. Campaign maps
+      part at tick 2 (soldiers fidget, and the first shots are fired).
+    - Not ported, each noted where it belongs: target acquisition (nothing is
+      ever found), every mission besides guard, infantry fidgets, flying
+      aircraft, the house AI (power damage included) and the trees' logic.
+  - Next: the rest of the object logic, one class at a time, each checked
+    against small test maps and unit tests (see "How exact, and where").

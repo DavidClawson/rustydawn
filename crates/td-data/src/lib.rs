@@ -445,6 +445,10 @@ pub struct BuildingType {
     pub armor: ArmorType,
     /// How many cells it reveals around itself (C++ `sightrange`).
     pub sight_range: u8,
+    /// The main weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `primary`).
+    pub primary: i8,
+    /// The second weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `secondary`).
+    pub secondary: i8,
     /// The cells it occupies, as offsets from its upper-left cell (`x + y*MAP_CELL_W`, with
     /// `MAP_CELL_W` = 64). C++ `sizelist` (member `OccupyList`); the trailing `REFRESH_EOL`
     /// is dropped, and a `NULL` list (which `Occupy_List` reports as just `REFRESH_EOL`) is
@@ -501,6 +505,10 @@ pub struct UnitType {
     pub ammo: i16,
     /// How many cells it reveals around itself (C++ `sightrange`).
     pub sight_range: u8,
+    /// The main weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `primary`).
+    pub primary: i8,
+    /// The second weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `secondary`).
+    pub secondary: i8,
     /// Only has eight facings (C++ `is_eight`, member `IsPieceOfEight`).
     pub is_piece_of_eight: bool,
     /// Has a combat turret (C++ `is_turret_equipped`).
@@ -560,6 +568,10 @@ pub struct AircraftType {
     pub ammo: i16,
     /// How many cells it reveals around itself (C++ `sightrange`).
     pub sight_range: u8,
+    /// The main weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `primary`).
+    pub primary: i8,
+    /// The second weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `secondary`).
+    pub secondary: i8,
     /// Carries passengers (C++ `is_transporter`).
     pub is_transporter: bool,
     /// A plane rather than a helicopter (C++ `IsFixedWing`).
@@ -569,6 +581,9 @@ pub struct AircraftType {
     /// Can land on clear ground, not only on a helipad (C++ `IsLandable`).
     pub is_landable: bool,
 }
+
+/// C++ `WEAPON_NONE`: no weapon.
+pub const WEAPON_NONE: i8 = -1;
 
 /// C++ `AIRCRAFT_NONE`.
 pub const AIRCRAFT_NONE: i8 = -1;

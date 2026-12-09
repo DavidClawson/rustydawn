@@ -19,6 +19,7 @@ use crate::coord::{Coordinate, coord_add, coord_cell, distance};
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::{CellNumber, MAP_CELL_TOTAL, MAP_CELL_W};
+use crate::mission::Mission;
 use crate::world::World;
 
 const W: i16 = MAP_CELL_W as i16;
@@ -503,7 +504,7 @@ impl World {
         // Docking_Coord: the pad's landing spot.
         let dock = coord_add(b.coord, 0x00C0_0100);
         // `new AircraftClass`: a heap slot, then the constructor's lemon roll.
-        let Ok(id) = self.aircraft.alloc(Aircraft::new(class, house)) else {
+        let Ok(id) = self.aircraft.alloc(Aircraft::new(class, house, self.frame)) else {
             return;
         };
         self.aircraft[id].is_a_lemon = self.roll_lemon(house);
@@ -518,11 +519,16 @@ impl World {
             let sort_y = self.aircraft[id].sort_y();
             self.layer.sorted_add(sort_y, object);
         }
+        self.logic.push(object);
         self.aircraft[id].facing = dir;
+        // Enter_Idle_Mode: parked, so guard.
+        let frame = self.frame;
+        self.aircraft[id].missions.assign(Mission::Guard);
+        self.aircraft[id].missions.commence(frame);
         self.revealed(object, house);
         self.aircraft[id].body_facing = dir;
 
-        self.aircraft[id].mission = "Guard".to_string();
+        self.aircraft[id].missions.assign(Mission::Guard);
         // RADIO_HELLO, answered: the pad and its aircraft keep in touch.
         self.aircraft[id].radio = Some(ObjectRef::Building(building));
         self.buildings[building].radio = Some(object);
