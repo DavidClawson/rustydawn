@@ -26,6 +26,8 @@ MACROS = {
     "PATCH": True,
     # DEFINES.H: "//#define PETROGLYPH_EXAMPLE_MOD" (the example nuke tank mod).
     "PETROGLYPH_EXAMPLE_MOD": False,
+    # DEFINES.H: "#define CHEAT_KEYS" (debug dumps and cheat keys; DRIVE.CPP's Debug_Dump).
+    "CHEAT_KEYS": True,
     # DEFINES.H: "//#define SCENARIO_EDITOR".
     "SCENARIO_EDITOR": False,
     # Never #defined anywhere (dead code markers).

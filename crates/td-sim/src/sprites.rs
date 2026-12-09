@@ -219,16 +219,16 @@ pub fn unit_sprites(u: &Unit) -> Vec<Sprite> {
     // The MCV and harvester use building colours: Nod's are red, not blue-grey.
     let remap = u.house.remap(!matches!(class.name, "MCV" | "HARV"));
     let health = health_ratio(class.strength, u.strength);
-    let mut facing = facing_to_32(u.facing);
-    let tfacing = facing_to_32(u.turret_facing);
+    let mut facing = facing_to_32(u.facing.current);
+    let tfacing = facing_to_32(u.turret_facing.current);
     let mut out = Vec::new();
 
     if class.is_piece_of_eight {
-        facing = usize::from(dir_facing(u.facing));
+        facing = usize::from(dir_facing(u.facing.current));
     }
     // The gunboat's art comes in a west-going and an east-going set, picked by
     // its heading; the frame within the set follows the turret.
-    let (mut shapenum, wake_start, wake_x) = match dir_facing(u.facing) {
+    let (mut shapenum, wake_start, wake_x) = match dir_facing(u.facing.current) {
         1..=3 => (BODY_SHAPE[tfacing] + 96, 0, x),
         _ => (BODY_SHAPE[tfacing], 6, x + 4),
     };
@@ -281,7 +281,7 @@ pub fn unit_sprites(u: &Unit) -> Vec<Sprite> {
         }
         let (mut x1, mut y1) = (x, y);
         if matches!(class.name, "MSAM" | "MLRS") {
-            let (dx, dy) = turret_adjust(u.facing);
+            let (dx, dy) = turret_adjust(u.facing.current);
             x1 += dx;
             y1 += dy;
         }
@@ -309,7 +309,7 @@ pub fn infantry_sprite(i: &Infantry, frame: u32) -> Sprite {
     if doit == DO_STAND_READY
         && i.stop_driver_frame != -1
         && frame as i32 - i.stop_driver_frame <= 2
-        && i.path[0] != crate::path::END
+        && i.foot.path[0] != crate::path::END
     {
         doit = DO_WALK;
     }
@@ -368,8 +368,8 @@ mod tests {
             utype: class.id,
             house: House::Bad,
             coord: 0x0A80_0A80,
-            facing,
-            turret_facing: turret,
+            facing: crate::dir::Facing::new(facing),
+            turret_facing: crate::dir::Facing::new(turret),
             strength: class.strength as i16,
             ammo: class.ammo,
             cloaked: false,
@@ -378,6 +378,8 @@ mod tests {
             nav_com: None,
             archive_target: None,
             is_a_lemon: false,
+            foot: crate::foot::Foot::new(0, true),
+            drive: crate::drive::Drive::default(),
         }
     }
 
@@ -481,16 +483,8 @@ mod tests {
             doing: None,
             stage: crate::stage::Stage::default(),
             is_a_lemon: false,
-            path: [crate::path::END; crate::foot::CONQUER_PATH_MAX],
-            head_to: 0,
-            is_driving: false,
-            speed: 0,
-            path_delay: crate::mission::Countdown::new(0, 0),
-            try_try_again: crate::foot::PATH_RETRY,
-            is_new_nav_com: false,
+            foot: crate::foot::Foot::new(0, true),
             stop_driver_frame: -1,
-            is_down: false,
-            is_locked: true,
         };
         let s = infantry_sprite(&soldier, 0);
         let c = class.do_controls[DO_STAND_READY];

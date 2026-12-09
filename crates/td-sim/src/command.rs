@@ -96,6 +96,8 @@ enum Action {
     Move,
     /// Go as near as it can: the cell itself is blocked.
     NoMove,
+    /// Harvest the Tiberium there.
+    Harvest,
 }
 
 impl Action {
@@ -106,7 +108,7 @@ impl Action {
     fn priority(self) -> usize {
         match self {
             Action::Move => 5,
-            Action::None | Action::NoMove => usize::MAX,
+            Action::None | Action::NoMove | Action::Harvest => usize::MAX,
         }
     }
 }
@@ -213,24 +215,29 @@ impl World {
 
     /// What a click on `cell` would have the object do.
     ///
-    /// Not ported yet: vehicles and aircraft (which answer nothing for now),
-    /// attacking walls, and the keyboard modifiers (force move, force fire,
-    /// guard area).
+    /// Not ported yet: aircraft (which answer nothing for now), attacking
+    /// walls, and the keyboard modifiers (force move, force fire, guard area).
     ///
     /// port: TECHNO.CPP TechnoClass::What_Action (CELL), INFANTRY.CPP
-    /// InfantryClass::What_Action (CELL)
+    /// InfantryClass::What_Action (CELL), UNIT.CPP UnitClass::What_Action
+    /// (CELL)
     fn what_action(&self, object: ObjectRef, cell: CellNumber) -> Action {
-        let ObjectRef::Infantry(id) = object else {
-            return Action::None;
-        };
-        if self.infantry[id].house != self.scenario.player || !self.can_player_move(object) {
+        if !matches!(object, ObjectRef::Infantry(_) | ObjectRef::Unit(_)) {
             return Action::None;
         }
-        if self.infantry_can_enter_cell(id, i32::from(cell)) <= MoveType::Cloak {
-            Action::Move
-        } else {
-            Action::NoMove
+        if self.owner_of(object) != Some(self.scenario.player) || !self.can_player_move(object) {
+            return Action::None;
         }
+        if self.can_enter_cell(object, i32::from(cell)) > MoveType::Cloak {
+            return Action::NoMove;
+        }
+        if let ObjectRef::Unit(i) = object
+            && self.units[i].class().is_harvester
+            && self.cells[usize::from(cell)].land == td_data::LandType::Tiberium
+        {
+            return Action::Harvest;
+        }
+        Action::Move
     }
 
     /// Carries out a click for one selected object: a move order, with a flash
@@ -245,6 +252,10 @@ impl World {
         coord: Coordinate,
     ) {
         if action == Action::None {
+            return;
+        }
+        if action == Action::Harvest {
+            self.player_assign_mission(object, Mission::Harvest, None, Some(Target::Cell(cell)));
             return;
         }
         let player = self.scenario.player;
@@ -262,9 +273,13 @@ impl World {
     }
 
     /// An order from the player: the object answers (if it is the one to
-    /// speak), and the order is queued.
+    /// speak), and the order is queued. A harvester sent to harvest forgets
+    /// the field it was working.
     ///
-    /// port: TECHNO.CPP TechnoClass::Player_Assign_Mission
+    /// Not ported yet: a harvester sent into a refinery.
+    ///
+    /// port: TECHNO.CPP TechnoClass::Player_Assign_Mission, UNIT.CPP
+    /// UnitClass::Player_Assign_Mission
     fn player_assign_mission(
         &mut self,
         object: ObjectRef,
@@ -272,6 +287,11 @@ impl World {
         target: Option<Target>,
         destination: Option<Target>,
     ) {
+        if let ObjectRef::Unit(i) = object
+            && mission == Mission::Harvest
+        {
+            self.units[i].archive_target = None;
+        }
         if self.allow_voice {
             debug_assert!(mission != Mission::Attack, "attack orders come with combat");
             self.response_move(object);
@@ -481,11 +501,16 @@ impl World {
         }
     }
 
-    /// port: FOOT.CPP FootClass::Assign_Mission (a soldier forgets its
-    /// path), MISSION.CPP MissionClass::Assign_Mission
+    /// port: FOOT.CPP FootClass::Assign_Mission (a soldier or vehicle,
+    /// except the gunboat, forgets its path), MISSION.CPP
+    /// MissionClass::Assign_Mission
     pub(crate) fn assign_mission(&mut self, object: ObjectRef, mission: Mission) {
-        if let ObjectRef::Infantry(i) = object {
-            self.infantry[i].path[0] = crate::path::END;
+        match object {
+            ObjectRef::Infantry(i) => self.infantry[i].foot.path[0] = crate::path::END,
+            ObjectRef::Unit(i) if self.units[i].class().name != "BOAT" => {
+                self.units[i].foot.path[0] = crate::path::END;
+            }
+            _ => {}
         }
         if let Some(missions) = self.missions_mut(object) {
             missions.assign(mission);
@@ -503,7 +528,7 @@ impl World {
             // port: INFANTRY.CPP InfantryClass::Assign_Target (a soldier
             // forgets its path)
             ObjectRef::Infantry(i) => {
-                self.infantry[i].path[0] = crate::path::END;
+                self.infantry[i].foot.path[0] = crate::path::END;
                 self.infantry[i].tar_com = target;
             }
             ObjectRef::Aircraft(i) => self.aircraft[i].tar_com = target,
@@ -517,7 +542,7 @@ impl World {
     /// port: FOOT.CPP FootClass::Assign_Destination
     pub(crate) fn assign_destination(&mut self, object: ObjectRef, target: Option<Target>) {
         match object {
-            ObjectRef::Unit(i) => self.units[i].nav_com = target,
+            ObjectRef::Unit(i) => self.drive_assign_destination(i, target),
             ObjectRef::Infantry(i) => self.infantry_assign_destination(i, target),
             ObjectRef::Aircraft(i) => self.aircraft[i].nav_com = target,
             ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => {}
@@ -538,7 +563,7 @@ impl World {
     /// Not ported yet: aircraft (which land, or fly home) and buildings.
     ///
     /// port: each class's Enter_Idle_Mode
-    fn enter_idle_mode(&mut self, object: ObjectRef) {
+    pub(crate) fn enter_idle_mode(&mut self, object: ObjectRef) {
         match object {
             ObjectRef::Unit(i) => self.unit_enter_idle_mode(i, false),
             ObjectRef::Infantry(i) => self.infantry_enter_idle_mode(i),

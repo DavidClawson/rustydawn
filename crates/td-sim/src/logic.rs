@@ -66,11 +66,10 @@ impl World {
             ObjectRef::Building(id) => self.building_ai(id),
             ObjectRef::Infantry(id) => self.infantry_ai(id),
             ObjectRef::Anim(id) => self.anim_ai(id),
-            ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => {
-                // A vehicle takes up new orders when it's at a cell's centre
-                // (not driving) and its door (if any) is shut; an aircraft
-                // when it isn't landing or taking off. Neither driving, doors
-                // nor flight is ported yet, so always.
+            ObjectRef::Unit(id) => self.unit_ai(id),
+            ObjectRef::Aircraft(_) => {
+                // An aircraft takes up new orders when it isn't landing or
+                // taking off. Flight isn't ported yet, so always.
                 self.commence(object);
                 self.mission_ai(object);
                 self.commence(object);
@@ -206,7 +205,7 @@ impl World {
         }
     }
 
-    fn missions(&self, object: ObjectRef) -> Option<&Missions> {
+    pub(crate) fn missions(&self, object: ObjectRef) -> Option<&Missions> {
         match object {
             ObjectRef::Terrain(_) | ObjectRef::Anim(_) => None,
             ObjectRef::Unit(i) => Some(&self.units[i].missions),
@@ -255,7 +254,11 @@ impl World {
             {
                 self.foot_mission_guard_area(object)
             }
-            Some(Mission::Move) => self.foot_mission_move(object),
+            Some(Mission::Move) => match object {
+                ObjectRef::Unit(i) => self.unit_mission_move(i),
+                ObjectRef::Infantry(_) => self.foot_mission_move(object),
+                _ => TICKS_PER_SECOND * 30,
+            },
             // Not ported yet: MissionClass's own handlers sleep for 30 seconds.
             _ => TICKS_PER_SECOND * 30,
         };
@@ -486,7 +489,31 @@ impl World {
         } else {
             Mission::Guard
         };
-        self.units[id].missions.assign(order);
+        self.assign_mission(ObjectRef::Unit(id), order);
+    }
+
+    /// A vehicle's turn: take up new orders between cells, its mission, then
+    /// driving and the turret.
+    ///
+    /// Not ported yet: a vehicle on guard outside the map leaving it, the SAM
+    /// reloading, the hovercraft's animation, the mammoth tank and visceroid
+    /// healing, transport doors, the dinosaurs' walk, aiming and firing, and
+    /// scattering off a building.
+    ///
+    /// port: UNIT.CPP UnitClass::AI, TARCOM.CPP TarComClass::AI, TURRET.CPP
+    /// TurretClass::AI, DRIVE.CPP DriveClass::AI, TECHNO.CPP TechnoClass::AI
+    fn unit_ai(&mut self, id: usize) {
+        let object = ObjectRef::Unit(id);
+        if !self.units[id].foot.is_driving {
+            self.commence(object);
+        }
+        self.mission_ai(object);
+        self.drive_ai(id);
+        self.turret_ai(id);
+        debug_assert!(self.units[id].tar_com.is_none(), "targets come with combat");
+        if !self.units[id].foot.is_driving {
+            self.commence(object);
+        }
     }
 }
 

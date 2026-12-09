@@ -545,5 +545,52 @@ queues, patrols, pathfinding, AI fixes, ...
     - a civilian stopped partway.
   - Not ported yet: vehicles and aircraft moving, crawling, fear and
     scattering, and clicks on objects.
-  - Next: vehicles moving (DRIVE.CPP: tracks, turning, speed), then the
-    campaign maps' soldiers and vehicles setting off.
+  - Next: vehicles moving (DRIVE.CPP: tracks, turning, speed).
+- **Phase 3, second slice (2026-12-08): vehicles driving:**
+  - Data:
+    - `tools/gen_tracks.py` generates the driving tracks from DRIVE.CPP: 13
+      raw tracks, `RawTracks[]` and `TrackControl[]`. Offsets keep the 32-bit
+      value C computes, whose `XYP_COORD` lets a negative x borrow from y.
+    - `gen_units.py` adds each vehicle's speed type, top speed, turn rate,
+      turret lock and crushability.
+    - `td-data` gained `CONST.CPP Ground[]`'s speed per kind of ground.
+  - `td_sim::dir::Facing`: `FacingClass` (current and desired direction,
+    `Rotation_Adjust`).
+  - `td_sim::foot::Foot`: the movement state soldiers and vehicles share.
+    The path search (`Basic_Path`), `Mark`, `Mission_Move` and the shared
+    per-cell processing now serve both.
+  - `td_sim::drive`, ported:
+    - `Can_Enter_Cell`, `Start_Driver`/`Stop_Driver` and `Mark_Track` (which
+      reserves the cells ahead);
+    - `Assign_Destination` (sets off at once), `Start_Of_Move` (path, turn
+      on the spot, pick the track);
+    - `While_Moving`: one track step per 10 leptons, including switching
+      onto a corner track part way along;
+    - `Smooth_Turn`, `Per_Cell_Process`, `DriveClass::AI`;
+    - the turret (`TurretClass::AI`), vehicles' `Mission_Move`, and
+      clicking with vehicles selected (harvesters on Tiberium get a harvest
+      order).
+  - A vehicle's turn now runs in the original's order: take up orders,
+    mission, drive, turret, take up orders again.
+  - Result: `DRIVE.INI` with `DRIVE.CMD` matches the real game for 3,000
+    ticks, as do the other six test maps. It covers:
+    - a tank turning round and driving round trees and back;
+    - a jeep turned back mid-drive;
+    - a mammoth tank stopped mid-drive;
+    - an MCV driving a diagonal.
+
+    It uses straight, diagonal and corner tracks in several mirrorings, and
+    eight switches onto corners. The 90-degree corner track isn't used.
+  - The campaign maps still part at tick 2. What they do there needs combat
+    (the first shots), harvesting, and reinforcements and teams (hovercraft
+    and transports arriving).
+  - Not ported yet:
+    - vehicles asking friends in the way to move (`Incoming`), and crushing
+      soldiers;
+    - attacking what blocks the way;
+    - docking and the repair bay, MCV deploying;
+    - the hovercraft and gunboat, the dinosaurs' walk;
+    - stealth tanks;
+    - the render's sub-step interpolation (`SimLeptonX`/`Y`).
+  - Next: Phase 4 starts with combat (targets, firing, bullets, damage),
+    which the campaign maps need at tick 2.

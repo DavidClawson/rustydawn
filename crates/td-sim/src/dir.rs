@@ -62,9 +62,87 @@ pub const HUMAN_SHAPE: [u16; 32] = [
     0, 0, 7, 7, 7, 7, 6, 6, 6, 6, 5, 5, 5, 5, 5, 4, 4, 4, 3, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1, 1, 0,
 ];
 
+/// A direction that turns towards a desired one a little each tick.
+///
+/// port: FACING.H FacingClass, FACING.CPP
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Facing {
+    pub current: Dir,
+    pub desired: Dir,
+}
+
+impl Facing {
+    /// Facing `dir`, not turning.
+    pub fn new(dir: Dir) -> Self {
+        Self {
+            current: dir,
+            desired: dir,
+        }
+    }
+
+    /// Faces `dir` at once.
+    pub fn set(&mut self, dir: Dir) {
+        *self = Self::new(dir);
+    }
+
+    pub fn is_rotating(self) -> bool {
+        self.desired != self.current
+    }
+
+    /// The signed turn from the current direction to the desired one.
+    pub fn difference(self) -> i32 {
+        i32::from(self.desired.wrapping_sub(self.current) as i8)
+    }
+
+    /// The signed turn from the current direction to `dir`.
+    pub fn difference_to(self, dir: Dir) -> i32 {
+        i32::from(dir.wrapping_sub(self.current) as i8)
+    }
+
+    /// Turns up to `rate` towards the desired direction, the short way round.
+    /// Returns whether the 32-way facing (the shape drawn) changed.
+    ///
+    /// port: FACING.CPP FacingClass::Rotation_Adjust
+    pub fn rotation_adjust(&mut self, rate: i32) -> bool {
+        if !self.is_rotating() {
+            return false;
+        }
+        let rate = rate.min(127);
+        let old = self.current;
+        let diff = self.difference();
+        if diff.abs() < rate {
+            self.current = self.desired;
+        } else if diff < 0 {
+            self.current = self.current.wrapping_sub(rate as u8);
+        } else {
+            self.current = self.current.wrapping_add(rate as u8);
+        }
+        facing_to_32(self.current) != facing_to_32(old)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turning_the_short_way() {
+        let mut f = Facing::new(DIR_N);
+        f.desired = DIR_W;
+        assert_eq!(f.difference(), -64);
+        f.rotation_adjust(5);
+        assert_eq!(f.current, 251);
+        // The last bit of the turn: less than the rate left, so it snaps.
+        f.current = DIR_W + 3;
+        f.rotation_adjust(5);
+        assert_eq!(f.current, DIR_W);
+        assert!(!f.is_rotating());
+        // Exactly half a turn counts as turning left (the difference is -128).
+        let mut f = Facing::new(DIR_N);
+        f.desired = DIR_S;
+        f.rotation_adjust(5);
+        assert_eq!(f.current, 251);
+    }
 
     #[test]
     fn compass_points() {

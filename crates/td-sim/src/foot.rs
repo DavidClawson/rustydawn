@@ -1,15 +1,17 @@
-//! Moving on foot: a soldier given somewhere to go finds a path there and walks
-//! it one cell at a time, from spot to spot.
+//! What soldiers and vehicles share about moving ([`Foot`]: the planned path,
+//! where they are heading, the path search), and how soldiers walk.
 //!
-//! Each step heads for a free spot in the next cell (preferring the corner
-//! nearest where it came from) and claims it at once, so other soldiers route
-//! round. On arrival the soldier looks around, and either takes the next step
-//! or, at the destination, goes back to its idle mission.
+//! A soldier given somewhere to go finds a path there and walks it one cell at
+//! a time, from spot to spot. Each step heads for a free spot in the next cell
+//! (preferring the corner nearest where it came from) and claims it at once,
+//! so other soldiers route round. On arrival the soldier looks around, and
+//! either takes the next step or, at the destination, goes back to its idle
+//! mission. Vehicles drive along tracks instead (see [`crate::drive`]).
 //!
-//! Not ported yet: vehicles (which drive along tracks), lying down and
-//! crawling, entering transports and buildings, capturing, sabotage, attacking
-//! what blocks the way, crates, cell triggers, Tiberium hurting soldiers, and
-//! the radio contact a tethered soldier keeps.
+//! Not ported yet: lying down and crawling, entering transports and
+//! buildings, capturing, sabotage, attacking what blocks the way, crates, cell
+//! triggers, Tiberium hurting soldiers, and the radio contact a tethered
+//! soldier keeps.
 //!
 //! port: FOOT.CPP FootClass, INFANTRY.CPP InfantryClass (movement)
 
@@ -37,17 +39,61 @@ pub const PATH_RETRY: i32 = 10;
 /// The move buffer `Basic_Path` searches with (C++ `workpath1[200]`).
 const WORKPATH_SIZE: usize = 200;
 /// Full throttle (C++ `MPH_LIGHT_SPEED`).
-const MPH_LIGHT_SPEED: u32 = 255;
+pub(crate) const MPH_LIGHT_SPEED: u32 = 255;
+
+/// The movement state soldiers and vehicles share (C++ FootClass members).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Foot {
+    /// The next moves towards the destination, [`END`] after the last (C++
+    /// `Path`).
+    pub path: [FacingType; CONQUER_PATH_MAX],
+    /// Where it is moving to now, 0 when still (C++ `HeadToCoord`).
+    pub head_to: Coordinate,
+    /// Moving to `head_to` (C++ `IsDriving`).
+    pub is_driving: bool,
+    /// Throttle, 0-255 (C++ `Speed`).
+    pub speed: u8,
+    /// When it may look for a path again (C++ `PathDelay`).
+    pub path_delay: Countdown,
+    /// Path searches left before giving up on a blocked route (C++
+    /// `TryTryAgain`).
+    pub try_try_again: i32,
+    /// The destination is new: a blocked route draws a complaint (C++
+    /// `IsNewNavCom`).
+    pub is_new_nav_com: bool,
+    /// On the map: in its cell's occupier list (C++ `IsDown`).
+    pub is_down: bool,
+    /// Has been inside the map, and may not leave it (C++ `IsLocked`).
+    pub is_locked: bool,
+}
+
+impl Foot {
+    /// Standing still with nowhere to go, made at `frame`; `is_locked` if it
+    /// starts inside the map.
+    pub fn new(frame: u32, is_locked: bool) -> Self {
+        Self {
+            path: [END; CONQUER_PATH_MAX],
+            head_to: 0,
+            is_driving: false,
+            speed: 0,
+            path_delay: Countdown::new(frame, 0),
+            try_try_again: PATH_RETRY,
+            is_new_nav_com: false,
+            is_down: false,
+            is_locked,
+        }
+    }
+}
 
 /// Leptons to whole cells, rounded (C++ `Lepton_To_Cell`).
-fn lepton_to_cell(lepton: i32) -> i32 {
+pub(crate) fn lepton_to_cell(lepton: i32) -> i32 {
     ((lepton + 0x80) as u32 >> 8) as i32
 }
 
 /// The centre of the next cell in `facing` from the cell `coord` is in.
 ///
 /// port: FUNCTION.H Adjacent_Cell (COORDINATE), Coord_Snap
-fn adjacent_cell_coord(coord: Coordinate, facing: FacingType) -> Coordinate {
+pub(crate) fn adjacent_cell_coord(coord: Coordinate, facing: FacingType) -> Coordinate {
     const ADJACENT_COORD: [Coordinate; 8] = [
         0xFF00_0000,
         0xFF00_0100,
@@ -61,13 +107,13 @@ fn adjacent_cell_coord(coord: Coordinate, facing: FacingType) -> Coordinate {
     (coord_add(ADJACENT_COORD[(facing & 7) as usize], coord) & 0xFF00_FF00) | 0x0080_0080
 }
 
-/// What a soldier's path search asks of the map.
-struct SoldierMover<'a> {
+/// What a path search asks of the map for the object searching.
+struct FootMover<'a> {
     world: &'a World,
-    id: usize,
+    object: ObjectRef,
 }
 
-impl PathMover for SoldierMover<'_> {
+impl PathMover for FootMover<'_> {
     /// port: FINDPATH.CPP FootClass::Passable_Cell (threat ignored: it is
     /// always -1 for now)
     fn passable(
@@ -77,8 +123,8 @@ impl PathMover for SoldierMover<'_> {
         _threat: i32,
         mut threshold: MoveType,
     ) -> i32 {
-        let movement = self.world.infantry_can_enter_cell(self.id, cell);
-        let here = i32::from(self.world.infantry[self.id].cell());
+        let movement = self.world.can_enter_cell(self.object, cell);
+        let here = i32::from(coord_cell(self.world.coord_of(self.object)));
         if movement < MoveType::MovingBlock && cell_distance_i32(here, cell) > 1 {
             threshold = MoveType::MovingBlock;
         }
@@ -107,6 +153,61 @@ fn cell_distance_i32(a: i32, b: i32) -> i32 {
 }
 
 impl World {
+    /// A soldier's or vehicle's movement state.
+    pub(crate) fn foot(&self, object: ObjectRef) -> &Foot {
+        match object {
+            ObjectRef::Infantry(i) => &self.infantry[i].foot,
+            ObjectRef::Unit(i) => &self.units[i].foot,
+            _ => unreachable!("only soldiers and vehicles move on the ground"),
+        }
+    }
+
+    pub(crate) fn foot_mut(&mut self, object: ObjectRef) -> &mut Foot {
+        match object {
+            ObjectRef::Infantry(i) => &mut self.infantry[i].foot,
+            ObjectRef::Unit(i) => &mut self.units[i].foot,
+            _ => unreachable!("only soldiers and vehicles move on the ground"),
+        }
+    }
+
+    /// Where the object means to go (C++ `NavCom`).
+    pub(crate) fn nav_com_of(&self, object: ObjectRef) -> Option<Target> {
+        match object {
+            ObjectRef::Infantry(i) => self.infantry[i].nav_com,
+            ObjectRef::Unit(i) => self.units[i].nav_com,
+            ObjectRef::Aircraft(i) => self.aircraft[i].nav_com,
+            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => None,
+        }
+    }
+
+    /// What the object means to attack (C++ `TarCom`).
+    pub(crate) fn tar_com_of(&self, object: ObjectRef) -> Option<Target> {
+        match object {
+            ObjectRef::Infantry(i) => self.infantry[i].tar_com,
+            ObjectRef::Unit(i) => self.units[i].tar_com,
+            ObjectRef::Aircraft(i) => self.aircraft[i].tar_com,
+            ObjectRef::Building(_) | ObjectRef::Terrain(_) | ObjectRef::Anim(_) => None,
+        }
+    }
+
+    /// Whether the object may move into `cell`, and if not, what's in the way.
+    pub(crate) fn can_enter_cell(&self, object: ObjectRef, cell: i32) -> MoveType {
+        match object {
+            ObjectRef::Infantry(i) => self.infantry_can_enter_cell(i, cell),
+            ObjectRef::Unit(i) => self.unit_can_enter_cell(i, cell),
+            _ => MoveType::No,
+        }
+    }
+
+    /// Stops moving. Returns whether it was moving.
+    pub(crate) fn stop_driver(&mut self, object: ObjectRef) -> bool {
+        match object {
+            ObjectRef::Infantry(i) => self.infantry_stop_driver(i),
+            ObjectRef::Unit(i) => self.unit_stop_driver(i),
+            _ => false,
+        }
+    }
+
     /// Whether a soldier may walk into `cell`, and if not, what's in the way.
     ///
     /// Not ported yet: entering, capturing and sabotage (which let a soldier
@@ -121,7 +222,7 @@ impl World {
         let soldier = &self.infantry[id];
         // Once inside the map, a soldier can't leave it (scenario start is over
         // by the time anything moves).
-        if soldier.is_locked && !self.bounds.contains(cell) {
+        if soldier.foot.is_locked && !self.bounds.contains(cell) {
             return MoveType::No;
         }
         let c = &self.cells[cell as usize];
@@ -142,8 +243,6 @@ impl World {
             if self.is_ally(soldier.house, self.owner_of(object)) {
                 match object {
                     ObjectRef::Unit(u) => {
-                        // Units don't drive yet; one with somewhere to go
-                        // would be about to.
                         let moving = self.units[u].nav_com.is_some();
                         retval = retval.max(if moving {
                             MoveType::MovingBlock
@@ -252,17 +351,16 @@ impl World {
         0
     }
 
-    /// Lifts a soldier off the map (out of its cell's list) or puts it back.
-    /// Does nothing if it is already up, or already down.
+    /// Lifts a soldier or vehicle off the map (out of its cells' lists) or
+    /// puts it back. Does nothing if it is already up, or already down.
     ///
     /// port: FOOT.CPP FootClass::Mark (MARK_UP, MARK_DOWN), OBJECT.CPP
     /// ObjectClass::Mark
-    fn infantry_mark(&mut self, id: usize, down: bool) {
-        if self.infantry[id].is_down == down {
+    pub(crate) fn foot_mark(&mut self, object: ObjectRef, down: bool) {
+        if self.foot(object).is_down == down {
             return;
         }
-        self.infantry[id].is_down = down;
-        let object = ObjectRef::Infantry(id);
+        self.foot_mut(object).is_down = down;
         if down {
             self.place_down(object);
         } else {
@@ -282,7 +380,7 @@ impl World {
             self.infantry_stop_driver(id);
         }
         let soldier = &mut self.infantry[id];
-        soldier.path[0] = END;
+        soldier.foot.path[0] = END;
         soldier.nav_com = target;
     }
 
@@ -303,19 +401,17 @@ impl World {
     }
 
     /// The move mission: once there is nowhere left to go, fall back to idle.
-    /// A computer's soldier also looks for something to attack on the way.
+    /// A computer's soldier or vehicle also looks for something to attack on
+    /// the way.
     ///
     /// port: FOOT.CPP FootClass::Mission_Move
     pub(crate) fn foot_mission_move(&mut self, object: ObjectRef) -> i32 {
-        let ObjectRef::Infantry(id) = object else {
-            return 450;
-        };
-        let soldier = &self.infantry[id];
-        if soldier.nav_com.is_none() && !soldier.is_driving && soldier.missions.queued.is_none() {
-            self.infantry_enter_idle_mode(id);
+        let queued = self.missions(object).and_then(|m| m.queued);
+        if self.nav_com_of(object).is_none() && !self.foot(object).is_driving && queued.is_none() {
+            self.enter_idle_mode(object);
         }
-        let soldier = &self.infantry[id];
-        if soldier.tar_com.is_none() && !self.is_human(soldier.house) {
+        let house = self.owner_of(object).expect("movers have owners");
+        if self.tar_com_of(object).is_none() && !self.is_human(house) {
             self.target_something_nearby(object);
         }
         crate::logic::TICKS_PER_SECOND + 3
@@ -327,7 +423,7 @@ impl World {
     /// port: INFANTRY.CPP InfantryClass::Stop_Driver, FOOT.CPP
     /// FootClass::Stop_Driver
     pub(crate) fn infantry_stop_driver(&mut self, id: usize) -> bool {
-        let head_to = self.infantry[id].head_to;
+        let head_to = self.infantry[id].foot.head_to;
         if head_to != 0 {
             self.clear_occupy_bit(head_to);
         }
@@ -337,11 +433,18 @@ impl World {
             self.infantry[id].stop_driver_frame = self.frame as i32;
         }
         self.infantry_do_action(id, DO_STAND_READY, false);
-        let soldier = &mut self.infantry[id];
-        if soldier.head_to != 0 {
-            soldier.head_to = 0;
-            soldier.speed = 0;
-            soldier.is_driving = false;
+        self.foot_stop_driver(ObjectRef::Infantry(id))
+    }
+
+    /// The common end of stopping: nowhere to head, throttle off.
+    ///
+    /// port: FOOT.CPP FootClass::Stop_Driver
+    pub(crate) fn foot_stop_driver(&mut self, object: ObjectRef) -> bool {
+        let foot = self.foot_mut(object);
+        if foot.head_to != 0 {
+            foot.head_to = 0;
+            foot.speed = 0;
+            foot.is_driving = false;
             true
         } else {
             false
@@ -373,8 +476,8 @@ impl World {
         // cell would be picked up here; crates aren't ported.)
         self.infantry_stop_driver(id);
         let soldier = &mut self.infantry[id];
-        soldier.head_to = headto;
-        soldier.is_driving = true;
+        soldier.foot.head_to = headto;
+        soldier.foot.is_driving = true;
         let coord = soldier.coord;
         self.clear_occupy_bit(coord);
         self.set_occupy_bit(id, headto);
@@ -385,41 +488,44 @@ impl World {
     /// friends and enemies before through them. Returns whether there is a
     /// first move.
     ///
-    /// port: FOOT.CPP FootClass::Basic_Path
-    fn infantry_basic_path(&mut self, id: usize) -> bool {
-        self.infantry[id].path[0] = END;
-        let Some(nav) = self.infantry[id].nav_com else {
+    /// port: FOOT.CPP FootClass::Basic_Path (DriveClass::Fixup_Path does
+    /// nothing without three-point turns, an option that is off)
+    pub(crate) fn basic_path(&mut self, object: ObjectRef) -> bool {
+        self.foot_mut(object).path[0] = END;
+        let Some(nav) = self.nav_com_of(object) else {
             return false;
         };
         let mut cell = i32::from(coord_cell(self.target_coord(nav)));
-        let here = i32::from(self.infantry[id].cell());
+        let here = i32::from(coord_cell(self.coord_of(object)));
         // A destination it can't stand on: the nearest cell next to it, if
         // far enough away.
-        if self.infantry_can_enter_cell(id, cell) == MoveType::No && self.nav_distance(id) > 0x0300
-        {
+        if self.can_enter_cell(object, cell) == MoveType::No && self.nav_distance(object) > 0x0300 {
             const FACE_ADJUST: [FacingType; 8] = [0, 1, -1, 2, -2, 3, -3, 4];
             let f2 = path::cell_facing(cell, here);
             for adjust in FACE_ADJUST {
                 let cell2 = path::adjacent(cell, (f2 + adjust) & 7);
-                if self.infantry_can_enter_cell(id, cell2) <= MoveType::Cloak {
+                if self.can_enter_cell(object, cell2) <= MoveType::Cloak {
                     cell = cell2;
                     break;
                 }
             }
         }
 
-        self.infantry_mark(id, false);
-        self.infantry[id].path[0] = END;
-        let human = self.is_human(self.infantry[id].house);
-        let maxtype = if !human
-            || (self.infantry[id].missions.current == Some(Mission::Move)
-                && self.nav_distance(id) < 0x0280)
+        self.foot_mark(object, false);
+        self.foot_mut(object).path[0] = END;
+        let house = self.owner_of(object).expect("movers have owners");
+        let mission = self.missions(object).and_then(|m| m.current);
+        let maxtype = if !self.is_human(house)
+            || (mission == Some(Mission::Move) && self.nav_distance(object) < 0x0280)
         {
             MoveType::Destroyable
         } else {
             MoveType::Temp
         };
-        let mut mover = SoldierMover { world: self, id };
+        let mut mover = FootMover {
+            world: self,
+            object,
+        };
         // Each search's result; Basic_Path copies the best one's moves, but
         // as many as the last search's length (the original reads the length
         // from Find_Path's shared result).
@@ -447,28 +553,28 @@ impl World {
         }
         if let Some(best) = best {
             let count = (last_length.max(0) as usize).min(CONQUER_PATH_MAX);
-            self.infantry[id].path[..count].copy_from_slice(&best.command[..count]);
+            self.foot_mut(object).path[..count].copy_from_slice(&best.command[..count]);
         }
-        self.infantry_mark(id, true);
+        self.foot_mark(object, true);
 
-        let soldier = &mut self.infantry[id];
-        soldier.path_delay = Countdown::new(self.frame, PATH_DELAY);
-        if soldier.path[0] != END {
+        let frame = self.frame;
+        let foot = self.foot_mut(object);
+        foot.path_delay = Countdown::new(frame, PATH_DELAY);
+        if foot.path[0] != END {
             return true;
         }
-        self.infantry_stop_driver(id);
+        self.stop_driver(object);
         false
     }
 
-    /// Leptons from the soldier to its destination.
+    /// Leptons from the object to its destination.
     ///
     /// port: ABSTRACT.CPP AbstractClass::Distance (TARGET); buildings as
     /// destinations aren't ported
-    fn nav_distance(&self, id: usize) -> i32 {
-        let soldier = &self.infantry[id];
-        soldier
-            .nav_com
-            .map_or(0, |nav| distance(soldier.coord, self.target_coord(nav)))
+    pub(crate) fn nav_distance(&self, object: ObjectRef) -> i32 {
+        self.nav_com_of(object).map_or(0, |nav| {
+            distance(self.coord_of(object), self.target_coord(nav))
+        })
     }
 
     /// The walking part of a soldier's turn: plan, start a step, or carry on
@@ -477,7 +583,8 @@ impl World {
     /// port: INFANTRY.CPP InfantryClass::AI (the movement at its end)
     pub(crate) fn infantry_movement(&mut self, id: usize) {
         // Nothing fires yet, so IsFiring is always false.
-        if !self.infantry[id].is_driving {
+        let object = ObjectRef::Infantry(id);
+        if !self.infantry[id].foot.is_driving {
             let soldier = &self.infantry[id];
             let mission = soldier.missions.current;
             if mission == Some(Mission::Guard)
@@ -492,67 +599,67 @@ impl World {
                 && soldier.missions.current != Some(Mission::Guard)
             {
                 let here = i32::from(soldier.cell());
-                if soldier.path[0] != END
-                    && self.infantry_can_enter_cell(id, path::adjacent(here, soldier.path[0]))
+                if soldier.foot.path[0] != END
+                    && self.infantry_can_enter_cell(id, path::adjacent(here, soldier.foot.path[0]))
                         != MoveType::Ok
                 {
-                    self.infantry[id].path[0] = END;
+                    self.infantry[id].foot.path[0] = END;
                 }
-                let d = lepton_to_cell(self.nav_distance(id));
+                let d = lepton_to_cell(self.nav_distance(object));
                 if (d as usize) < CONQUER_PATH_MAX {
-                    self.infantry[id].path[d as usize] = END;
+                    self.infantry[id].foot.path[d as usize] = END;
                 }
-                if self.infantry[id].path[0] == END {
-                    if !self.infantry[id].path_delay.expired(self.frame) {
+                if self.infantry[id].foot.path[0] == END {
+                    if !self.infantry[id].foot.path_delay.expired(self.frame) {
                         return;
                     }
-                    if !self.infantry_basic_path(id) {
-                        if self.nav_distance(id) < 0x0280 {
+                    if !self.basic_path(object) {
+                        if self.nav_distance(object) < 0x0280 {
                             self.infantry_assign_destination(id, None);
-                        } else if self.infantry[id].try_try_again > 0 {
-                            self.infantry[id].try_try_again -= 1;
+                        } else if self.infantry[id].foot.try_try_again > 0 {
+                            self.infantry[id].foot.try_try_again -= 1;
                         } else {
                             // (A complaint is heard, and one trying to enter
                             // something gives up; entering isn't ported.)
-                            self.infantry[id].is_new_nav_com = false;
+                            self.infantry[id].foot.is_new_nav_com = false;
                         }
                         self.infantry_stop_driver(id);
                         return;
                     }
-                    self.infantry[id].try_try_again = PATH_RETRY;
+                    self.infantry[id].foot.try_try_again = PATH_RETRY;
                 }
 
                 let soldier = &self.infantry[id];
-                let acoord = adjacent_cell_coord(soldier.coord, soldier.path[0]);
+                let acoord = adjacent_cell_coord(soldier.coord, soldier.foot.path[0]);
                 let acell = i32::from(coord_cell(acoord));
                 let can = self.infantry_can_enter_cell(id, acell);
                 if can != MoveType::Ok {
                     let soldier = &self.infantry[id];
                     if soldier.missions.current == Some(Mission::Move)
                         && self.is_human(soldier.house)
-                        && self.nav_distance(id) < 0x0200
+                        && self.nav_distance(object) < 0x0200
                     {
                         self.infantry_assign_destination(id, None);
                     }
                     // Not ported yet: attacking an enemy (or wall) in the way.
-                    self.infantry[id].path[0] = END;
+                    self.infantry[id].foot.path[0] = END;
                     self.infantry_stop_driver(id);
-                    self.infantry[id].is_new_nav_com = false;
+                    self.infantry[id].foot.is_new_nav_com = false;
                 } else if self.infantry_start_driver(id, acoord) {
                     let soldier = &mut self.infantry[id];
-                    soldier.facing = direction8(soldier.coord, soldier.head_to);
-                    soldier.speed = 0xFF;
+                    soldier.facing = direction8(soldier.coord, soldier.foot.head_to);
+                    soldier.foot.speed = 0xFF;
                     self.infantry_do_action(id, DO_WALK, false);
                 }
             }
         } else {
-            self.infantry_mark(id, false);
+            self.foot_mark(object, false);
             let soldier = &self.infantry[id];
-            if distance(soldier.coord, soldier.head_to) < 0x0010 {
+            if distance(soldier.coord, soldier.foot.head_to) < 0x0010 {
                 let soldier = &mut self.infantry[id];
-                soldier.path.copy_within(1.., 0);
-                soldier.path[CONQUER_PATH_MAX - 1] = END;
-                soldier.coord = soldier.head_to;
+                soldier.foot.path.copy_within(1.., 0);
+                soldier.foot.path[CONQUER_PATH_MAX - 1] = END;
+                soldier.coord = soldier.foot.head_to;
                 self.infantry_stop_driver(id);
                 self.infantry_per_cell_process(id, true);
                 let soldier = &self.infantry[id];
@@ -564,23 +671,23 @@ impl World {
                     if soldier.missions.current == Some(Mission::Move) {
                         self.infantry_enter_idle_mode(id);
                     }
-                    self.infantry[id].path[0] = END;
+                    self.infantry[id].foot.path[0] = END;
                 }
             } else {
                 // Lying down isn't ported, so it walks at full speed. Every
                 // house's ground speed bias is 1 in a campaign.
                 let max_speed = u32::from(soldier.class().max_speed).min(MPH_LIGHT_SPEED);
-                let step = fixed_to_cardinal(max_speed, u32::from(soldier.speed)) as u16;
+                let step = fixed_to_cardinal(max_speed, u32::from(soldier.foot.speed)) as u16;
                 let soldier = &mut self.infantry[id];
                 soldier.coord = coord_move(
                     soldier.coord,
-                    direction(soldier.coord, soldier.head_to),
+                    direction(soldier.coord, soldier.foot.head_to),
                     step,
                 );
             }
-            self.infantry_mark(id, true);
+            self.foot_mark(object, true);
         }
-        self.infantry[id].is_new_nav_com = false;
+        self.infantry[id].foot.is_new_nav_com = false;
     }
 
     /// A soldier has reached the middle of a spot: its mission gets a look in,
@@ -598,11 +705,30 @@ impl World {
             self.infantry[id].missions.commence(frame);
         }
         self.look(object, true);
-        let soldier = &self.infantry[id];
-        let cell = soldier.cell();
-        let house = soldier.house;
+        self.foot_per_cell_process(object);
+    }
+
+    /// The part of reaching a cell that soldiers and vehicles share: once in
+    /// the map it may not leave (except the hovercraft and gunboat), and one
+    /// moving into the player's view is revealed.
+    ///
+    /// Not ported yet: a stealth tank shimmering next to an enemy that can
+    /// detect it, stopping short when its target comes in range, cell
+    /// triggers and crates.
+    ///
+    /// port: FOOT.CPP FootClass::Per_Cell_Process, TECHNO.CPP
+    /// TechnoClass::Per_Cell_Process
+    pub(crate) fn foot_per_cell_process(&mut self, object: ObjectRef) {
+        let cell = coord_cell(self.coord_of(object));
+        let house = self.owner_of(object).expect("movers have owners");
         if self.bounds.contains(i32::from(cell)) {
-            self.infantry[id].is_locked = true;
+            let lockable = match object {
+                ObjectRef::Unit(i) => !matches!(self.units[i].class().name, "LST" | "BOAT"),
+                _ => true,
+            };
+            if lockable {
+                self.foot_mut(object).is_locked = true;
+            }
         }
         if self.discovered_by(object) & self.scenario.player.bit() == 0
             && self.cells[usize::from(cell)].is_visible(house)

@@ -1,15 +1,17 @@
 //! Vehicles (and the dinosaurs, which the original also treats as vehicles):
-//! placement from a scenario's `[UNITS]` section.
+//! placement from a scenario's `[UNITS]` section. Driving is in
+//! [`crate::drive`].
 //!
-//! port: UNIT.CPP UnitClass (placement only; movement, missions and combat arrive
-//! with the object system)
+//! port: UNIT.CPP UnitClass (placement)
 
 use td_data::UnitType;
 use td_formats::{Profile, atoi, strtok};
 
 use crate::coord::{Coordinate, cell_coord, coord_add, coord_cell};
-use crate::dir::{DIR_W, Dir, dir_facing, facing_dir};
+use crate::dir::{DIR_W, Dir, Facing, dir_facing, facing_dir};
+use crate::drive::Drive;
 use crate::fixed::fixed_to_cardinal;
+use crate::foot::Foot;
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::CellNumber;
@@ -23,10 +25,11 @@ pub struct Unit {
     pub house: House,
     /// The centre of the unit.
     pub coord: Coordinate,
-    /// The body's direction.
-    pub facing: Dir,
-    /// The turret's direction (also the gunboat's body art; see the renderer).
-    pub turret_facing: Dir,
+    /// The body's direction (C++ `PrimaryFacing`).
+    pub facing: Facing,
+    /// The turret's direction, also the gunboat's body art (C++
+    /// `SecondaryFacing`; see the renderer).
+    pub turret_facing: Facing,
     pub strength: i16,
     pub ammo: i16,
     /// A cloaking unit placed outside the playable area starts cloaked.
@@ -45,6 +48,10 @@ pub struct Unit {
     /// Which houses have discovered it, one bit per house (C++
     /// `IsDiscoveredByPlayerMask`).
     pub discovered: u16,
+    /// Its path, where it is heading, and the rest of its movement.
+    pub foot: Foot,
+    /// The track it is driving.
+    pub drive: Drive,
 }
 
 impl Unit {
@@ -70,8 +77,8 @@ impl Unit {
 /// type are skipped. Scenario loading skips the "can it go here" check, so units
 /// can share cells.
 ///
-/// Not ported yet: missions (kept as text), the trigger, cell occupancy, and the
-/// gunboat's drive off the map edge (only its west-facing start is).
+/// Not ported yet: the trigger, and the gunboat's drive off the map edge (only
+/// its west-facing start is).
 ///
 /// port: UNIT.CPP UnitClass::Read_INI, UnitClass::UnitClass, UnitClass::Unlimbo,
 /// TURRET.CPP TurretClass::Unlimbo, TECHNO.CPP TechnoClass::Unlimbo
@@ -98,8 +105,8 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             utype: class.id,
             house,
             coord: cell_coord(cell),
-            facing: dir,
-            turret_facing: dir,
+            facing: Facing::new(dir),
+            turret_facing: Facing::new(dir),
             strength: fixed_to_cardinal(u32::from(class.strength), strength as u32) as i16,
             ammo: class.ammo,
             cloaked: class.is_cloakable && !world.bounds.contains(i32::from(cell)),
@@ -108,10 +115,13 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             nav_com: None,
             archive_target: None,
             is_a_lemon: false,
+            // TechnoClass::Unlimbo: locked inside the map once placed there.
+            foot: Foot::new(world.frame, world.bounds.contains(i32::from(cell))),
+            drive: Drive::default(),
         };
         // The gunboat always starts heading west, to sail off the map.
         if class.name == "BOAT" {
-            unit.facing = DIR_W;
+            unit.facing = Facing::new(DIR_W);
         }
         // `new UnitClass`: a heap slot, then the constructor's lemon roll.
         let house = unit.house;
@@ -123,6 +133,7 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         // revealed to its own house, which has the player's units look around.
         let object = ObjectRef::Unit(id);
         world.place_down(object);
+        world.units[id].foot.is_down = true;
         let sort_y = world.units[id].sort_y();
         world.layer.sorted_add(sort_y, object);
         world.logic.push(object);
@@ -168,7 +179,7 @@ mod tests {
         assert_eq!(u.class().name, "MTNK");
         assert_eq!(u.cell(), 2000);
         assert_eq!(u.coord, cell_coord(2000));
-        assert_eq!((u.facing, u.turret_facing), (64, 64));
+        assert_eq!((u.facing.current, u.turret_facing.current), (64, 64));
         assert_eq!(i32::from(u.strength), i32::from(u.class().strength) / 2);
         assert_eq!(u.missions.current, Some(Mission::Guard));
         assert!(!u.cloaked);
@@ -178,7 +189,7 @@ mod tests {
     #[test]
     fn facing_snaps_to_compass_points() {
         let (units, _) = load(b"[UNITS]\r\n0=BadGuy,LTNK,256,2000,100,Guard,None\r\n");
-        assert_eq!(units[0].facing, 96);
+        assert_eq!(units[0].facing.current, 96);
     }
 
     #[test]
@@ -191,8 +202,8 @@ mod tests {
     fn gunboats_face_west_and_stealth_tanks_off_map_start_cloaked() {
         let (units, _) =
             load(b"[UNITS]\r\n0=GoodGuy,BOAT,256,2000,0,Guard\r\n1=BadGuy,STNK,256,0,0,Guard\r\n");
-        assert_eq!(units[0].facing, DIR_W);
-        assert_eq!(units[0].turret_facing, 0);
+        assert_eq!(units[0].facing.current, DIR_W);
+        assert_eq!(units[0].turret_facing.current, 0);
         assert!(units[1].cloaked);
     }
 }

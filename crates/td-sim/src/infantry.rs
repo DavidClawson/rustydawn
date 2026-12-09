@@ -12,12 +12,11 @@ use td_formats::{Profile, atoi, strtok};
 use crate::coord::{Coordinate, cell_coord, coord_add, coord_cell, spot_index};
 use crate::dir::Dir;
 use crate::fixed::fixed_to_cardinal;
-use crate::foot::CONQUER_PATH_MAX;
+use crate::foot::Foot;
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::CellNumber;
-use crate::mission::{Countdown, Mission, Missions};
-use crate::path::{END, FacingType};
+use crate::mission::{Mission, Missions};
 use crate::stage::Stage;
 use crate::target::Target;
 use crate::world::{INFANTRY_MAX, World};
@@ -38,7 +37,7 @@ impl World {
         // A soldier standing between moves takes up any new orders.
         let frame = self.frame;
         let soldier = &mut self.infantry[id];
-        if !soldier.is_driving
+        if !soldier.foot.is_driving
             && soldier
                 .doing
                 .is_none_or(|d| MASTER_DO_CONTROLS[d].interrupt)
@@ -54,7 +53,7 @@ impl World {
             Some(d) => usize::from(soldier.stage.stage) >= usize::from(class.do_controls[d].count),
         };
         if finished {
-            let next = if soldier.is_driving {
+            let next = if soldier.foot.is_driving {
                 DO_WALK
             } else {
                 DO_STAND_READY
@@ -260,31 +259,12 @@ pub struct Infantry {
     /// Which houses have discovered it, one bit per house (C++
     /// `IsDiscoveredByPlayerMask`).
     pub discovered: u16,
-    /// The next moves towards `nav_com`, [`crate::path::END`] after the last
-    /// (C++ `Path`).
-    pub path: [FacingType; CONQUER_PATH_MAX],
-    /// The spot it is walking to, 0 when standing (C++ `HeadToCoord`).
-    pub head_to: Coordinate,
-    /// Walking to `head_to` (C++ `IsDriving`).
-    pub is_driving: bool,
-    /// Throttle, 0-255 (C++ `Speed`).
-    pub speed: u8,
-    /// When it may look for a path again (C++ `PathDelay`).
-    pub path_delay: Countdown,
-    /// Path searches left before giving up on a blocked route (C++
-    /// `TryTryAgain`).
-    pub try_try_again: i32,
-    /// The destination is new: a blocked route draws a complaint (C++
-    /// `IsNewNavCom`).
-    pub is_new_nav_com: bool,
+    /// Its path, the spot it is walking to, and the rest of its movement.
+    pub foot: Foot,
     /// The frame it last stopped walking, -1 for never. The Remaster keeps
     /// drawing a soldier who stopped within two frames, and has a path, as
     /// walking (C++ `StopDriverFrame`).
     pub stop_driver_frame: i32,
-    /// On the map: in its cell's occupier list (C++ `IsDown`).
-    pub is_down: bool,
-    /// Has been inside the map, and may not leave it (C++ `IsLocked`).
-    pub is_locked: bool,
 }
 
 impl Infantry {
@@ -370,24 +350,19 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             doing: None,
             stage: Stage::default(),
             is_a_lemon,
-            path: [END; CONQUER_PATH_MAX],
-            head_to: 0,
-            is_driving: false,
-            speed: 0,
-            path_delay: Countdown::new(world.frame, 0),
-            try_try_again: crate::foot::PATH_RETRY,
-            is_new_nav_com: false,
-            stop_driver_frame: -1,
-            is_down: false,
             // TechnoClass::Unlimbo: locked inside the map once placed there.
-            is_locked: world.bounds.contains(i32::from(coord_cell(coord))),
+            foot: Foot::new(
+                world.frame,
+                world.bounds.contains(i32::from(coord_cell(coord))),
+            ),
+            stop_driver_frame: -1,
         };
         let sort_y = soldier.sort_y();
         if let Ok(id) = world.infantry.alloc(soldier) {
             // Unlimbo, as for vehicles.
             let object = ObjectRef::Infantry(id);
             world.place_down(object);
-            world.infantry[id].is_down = true;
+            world.infantry[id].foot.is_down = true;
             world.set_occupy_bit(id, coord);
             world.layer.sorted_add(sort_y, object);
             world.logic.push(object);

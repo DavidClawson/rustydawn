@@ -16,11 +16,12 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `HELIPAD.INI` | A computer helipad with its helicopter waiting on the pad, and no player units in sight. |
 | `ORDERS.INI` | The player's orders, from `ORDERS.CMD`: guard area for a tank and riflemen, guard for a guard tower, stop for Rambo, the tanks and an unarmed civilian, and selections (the first one's voice reply, an enemy that can't be selected, and Rambo's idle speech stopping while he's selected). |
 | `INFANTRY.INI` | Soldiers on guard, fidgeting: riflemen and a grenadier on both sides, and the player's Rambo, Moebius and a civilian (whose idle speech draws from `Sim_Random`). |
+| `DRIVE.INI` | Vehicles driving, from `DRIVE.CMD`: a medium tank turning round and driving round a line of trees and back (straight, diagonal and corner tracks, and switching onto a corner part way along), a jeep sent back while still moving, a mammoth tank stopped on the way, and an MCV driving north-west. The 90-degree corner track isn't used: paths rarely turn that sharply. |
 | `WALK.INI` | Soldiers walking, from `WALK.CMD`: a rifleman round a line of trees and back (the pathfinder, spots, the move flash), two sent together to one cell (only the first answers), a grenadier and Rambo sent onto a power plant (no flash; they stop beside it), and a civilian stopped partway (it forgets the rest of its path). |
 
 A map can have a command log beside it with the same name ending `.CMD`
 (the format is in `td_sim::command`); `compare.py` plays it in both engines.
-Scatter orders need movement, so no log uses them yet.
+Scattering isn't ported yet, so no log uses `scatter`.
 
 They are plain scenario INI files with CRLF line endings, like the game's own.
 There is no `[TEMPLATE]` or BIN file, so every cell is clear ground. Neither INI
@@ -34,7 +35,10 @@ part, often far from where the map's subject is. Things to keep out so far:
 - **Enemies a computer unit can find.** Target acquisition comes with combat.
   The computer's armed helicopter finds the player's units across the whole
   map, so it gets a map of its own.
-- **Computer civilians.** They wander off at random (`Scatter`), which comes
-  with movement. The player's own civilians are fine.
+- **Computer civilians.** They wander off at random (`Scatter`), which isn't
+  ported. The player's own civilians are fine.
+- **Anything in a vehicle's way.** A vehicle blocked by a friend asks it to
+  move (`Incoming`), and one driving at soldiers makes them scatter; neither
+  is ported. Keep vehicles' routes clear of each other and of soldiers.
 - **A player with nothing in view.** The oracle's object query fails when the
   player can see no object.

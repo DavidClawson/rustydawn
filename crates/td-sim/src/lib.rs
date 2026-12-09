@@ -14,6 +14,7 @@ pub mod building;
 pub mod command;
 pub mod coord;
 pub mod dir;
+pub mod drive;
 pub mod fixed;
 pub mod foot;
 pub mod heap;

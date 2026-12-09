@@ -20,6 +20,8 @@ mod smudges;
 mod templates;
 #[rustfmt::skip] // generated; see tools/gen_terrains.py
 mod terrains;
+#[rustfmt::skip] // generated; see tools/gen_tracks.py
+mod tracks;
 #[rustfmt::skip] // generated; see tools/gen_units.py
 mod units;
 
@@ -31,6 +33,7 @@ pub use overlays::OVERLAYS;
 pub use smudges::SMUDGES;
 pub use templates::TEMPLATES;
 pub use terrains::TERRAINS;
+pub use tracks::{RAW_TRACKS, TRACK_CONTROL};
 pub use units::UNITS;
 
 /// What a patch of ground is, for movement and building purposes.
@@ -50,6 +53,29 @@ pub enum LandType {
 }
 
 impl LandType {
+    /// How fast `speed` moves over this ground, as a fraction of 256 (0 is
+    /// impassable).
+    ///
+    /// port: CONST.CPP Ground[] (the `Cost` columns)
+    pub fn speed(self, speed: SpeedType) -> u8 {
+        const S1: u8 = 0x00;
+        const S3: u8 = 0x70;
+        const S4: u8 = 0xA0;
+        const S5: u8 = 0xC0;
+        const S6: u8 = 0xFF;
+        // Foot, tracked, harvester, wheeled, winged, hover, float.
+        const COST: [[u8; 7]; 7] = [
+            [S3, S3, S3, S4, S6, S5, S1], // clear
+            [S5, S4, S4, S4, S6, S5, S1], // road
+            [S1, S1, S1, S1, S6, S5, S6], // water
+            [S1, S1, S1, S1, S6, S1, S1], // rock
+            [S1, S1, S1, S1, S6, S1, S1], // wall
+            [S3, S3, S3, S4, S6, S5, S1], // Tiberium
+            [S3, S3, S3, S4, S6, S5, S1], // beach
+        ];
+        COST[self as usize][speed as usize]
+    }
+
     /// Whether structures (and Tiberium, walls and other overlays placed at scenario
     /// start) may go on this ground.
     ///
@@ -536,6 +562,31 @@ pub struct UnitType {
     pub is_tracked: bool,
     /// Turret center offset along the body centerline (C++ `toffset`, member `TurretOffset`).
     pub turret_offset: i16,
+    /// The turret faces forward while moving (C++ `IsLockTurret`).
+    pub is_lock_turret: bool,
+    /// How it gets about, which decides what each kind of ground costs it (C++ `Speed`).
+    pub speed: SpeedType,
+    /// Top speed in leptons per tick at full throttle (C++ `MaxSpeed`, an `MPHType`).
+    pub max_speed: u8,
+    /// How fast it turns: the most its facing changes in a tick (C++ `ROT`).
+    pub rot: u8,
+    /// Heavy vehicles can drive over it (C++ `IsCrushable`).
+    pub is_crushable: bool,
+}
+
+/// How an object gets about.
+///
+/// port: DEFINES.H SpeedType
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum SpeedType {
+    Foot,
+    Track,
+    Harvester,
+    Wheel,
+    Winged,
+    Hover,
+    Float,
 }
 
 /// No vehicle.
@@ -983,6 +1034,58 @@ mod tests {
         assert!(InfantryType::from_name("E7").is_none());
     }
 }
+
+/// One step along a track: where the vehicle's centre is, relative to the cell
+/// it is heading for, and which way it faces.
+///
+/// port: DRIVE.H DriveClass::TrackType
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrackStep {
+    /// A COORDINATE (y in the high word, x in the low, each signed). 0 ends
+    /// the track, except as the first step.
+    pub offset: u32,
+    pub facing: u8,
+}
+
+/// A track's steps, and the step indexes it acts on.
+///
+/// port: DRIVE.H DriveClass::RawTrackType
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RawTrack {
+    pub steps: &'static [TrackStep],
+    /// Where a vehicle may switch to a turning track for its next move, or -1.
+    pub jump: i32,
+    /// Where a vehicle joins this track when switching onto it (plus one), or 0.
+    pub entry: i32,
+    /// The step at which the vehicle counts as entering the next cell, or -1.
+    pub cell: i32,
+}
+
+/// How to drive from one path facing to the next: which raw track, mirrored
+/// how.
+///
+/// port: DRIVE.H DriveClass::TurnTrackType
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TurnTrack {
+    /// The raw track (1-based), or 0 when the turn is too sharp to drive.
+    pub track: i8,
+    /// The raw track to use from a standstill (1-based).
+    pub start_track: i8,
+    /// The facing at the end of the track.
+    pub facing: u8,
+    /// [`TRACK_TRANSPOSE`], [`TRACK_FLIP_X`], [`TRACK_FLIP_Y`] and
+    /// [`TRACK_DOUBLE`].
+    pub flag: u8,
+}
+
+/// Swap the track's x and y (C++ `F_T`).
+pub const TRACK_TRANSPOSE: u8 = 0x01;
+/// Negate x (C++ `F_X`).
+pub const TRACK_FLIP_X: u8 = 0x02;
+/// Negate y (C++ `F_Y`).
+pub const TRACK_FLIP_Y: u8 = 0x04;
+/// The track covers two path steps (C++ `F_D`).
+pub const TRACK_DOUBLE: u8 = 0x08;
 
 /// An animation type: an explosion, fire, smoke, the move flash, ...
 ///
