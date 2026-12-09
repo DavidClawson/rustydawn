@@ -491,5 +491,23 @@ queues, patrols, pathfinding, AI fixes, ...
       ever found), every mission besides guard, movement (computer civilians
       wandering off included), fear, flying aircraft, the house AI (power
       damage included) and the trees' logic.
-  - Next: the rest of the object logic, one class at a time, each checked
-    against small test maps and unit tests (see "How exact, and where").
+    - Then the command log (the rest of 2.3):
+      - `td_sim::command`: the player's commands (select, clear, guard, stop,
+        scatter), the requests the Remaster's interface makes of the DLL. They
+        become events (`MEGAMISSION`, `IDLE`, `SCATTER`), queued with the
+        frame and carried out at the end of the next tick's logic, as
+        `Queue_AI` does. `World::tick` takes the tick's commands.
+      - A `CommandLog` is a text file of `TICKS COMMAND` lines.
+        `td-headless run --commands` and the oracle driver's `--commands` play
+        the same log; `compare.py` picks up a test map's `NAME.CMD`.
+      - Also ported: targets (`TarCom`, `NavCom`, `ArchiveTarget`), guard
+        area, `EventClass::Execute` for those events, and vehicles and
+        aircraft starting queued missions.
+      - Found on the way: selecting draws `Sim_Random` for the voice reply,
+        but only the game's first selection (the DLL then turns voices off).
+        `Sim_Random` only ever picks sounds and music, so it never changes how
+        a game plays out.
+      - Result: `ORDERS.INI` with its log matches the real game for 3,000
+        ticks, as do the other four test maps.
+  - Next: Phase 3, movement. Campaign maps part at tick 2 because soldiers
+    start walking.

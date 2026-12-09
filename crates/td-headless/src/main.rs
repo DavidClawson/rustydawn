@@ -53,6 +53,10 @@ enum Command {
         /// Run a second time and fail unless it prints exactly the same.
         #[arg(long)]
         determinism: bool,
+        /// A command log to play (see `td_sim::command`): each line is the
+        /// number of ticks run, then a command such as `select unit 0`.
+        #[arg(long)]
+        commands: Option<PathBuf>,
     },
 }
 
@@ -182,6 +186,7 @@ fn main() -> Result<()> {
             objects,
             every,
             determinism,
+            commands,
         } => {
             let mut data = open_data(cli.data)?;
             // A campaign name, or a path to a scenario's .INI file.
@@ -190,7 +195,24 @@ fn main() -> Result<()> {
             } else {
                 scenario.to_ascii_uppercase()
             };
-            run::run(&mut data, &scenario, ticks, objects, every, determinism)
+            let log = match commands {
+                Some(path) => {
+                    let text = std::fs::read_to_string(&path)
+                        .with_context(|| format!("reading {}", path.display()))?;
+                    td_sim::command::CommandLog::parse(&text)
+                        .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?
+                }
+                None => td_sim::command::CommandLog::default(),
+            };
+            run::run(
+                &mut data,
+                &scenario,
+                ticks,
+                objects,
+                every,
+                determinism,
+                &log,
+            )
         }
         Command::Shp(cmd) => {
             let mut data = open_data(cli.data)?;

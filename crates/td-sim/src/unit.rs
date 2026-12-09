@@ -14,6 +14,7 @@ use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::CellNumber;
 use crate::mission::{Mission, Missions};
+use crate::target::Target;
 use crate::world::World;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +32,12 @@ pub struct Unit {
     /// A cloaking unit placed outside the playable area starts cloaked.
     pub cloaked: bool,
     pub missions: Missions,
+    /// What it means to attack (C++ `TarCom`).
+    pub tar_com: Option<Target>,
+    /// Where it means to go (C++ `NavCom`).
+    pub nav_com: Option<Target>,
+    /// Where it returns to: its post in guard-area mode (C++ `ArchiveTarget`).
+    pub archive_target: Option<Target>,
     /// Rolled when the unit is made (see [`World::roll_lemon`]); never true.
     pub is_a_lemon: bool,
     /// The next object in the same cell (C++ `ObjectClass::Next`).
@@ -97,6 +104,9 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             ammo: class.ammo,
             cloaked: class.is_cloakable && !world.bounds.contains(i32::from(cell)),
             missions: Missions::new(world.frame),
+            tar_com: None,
+            nav_com: None,
+            archive_target: None,
             is_a_lemon: false,
         };
         // The gunboat always starts heading west, to sail off the map.

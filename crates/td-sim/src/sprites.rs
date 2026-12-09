@@ -344,6 +344,9 @@ mod tests {
             ammo: class.ammo,
             cloaked: false,
             missions: crate::mission::Missions::new(0),
+            tar_com: None,
+            nav_com: None,
+            archive_target: None,
             is_a_lemon: false,
         }
     }
@@ -442,6 +445,9 @@ mod tests {
             facing: 64,
             strength: 50,
             missions: crate::mission::Missions::new(0),
+            tar_com: None,
+            nav_com: None,
+            archive_target: None,
             doing: None,
             stage: crate::stage::Stage::default(),
             is_a_lemon: false,

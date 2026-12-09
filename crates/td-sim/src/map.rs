@@ -23,6 +23,16 @@ pub fn cell_number(x: u16, y: u16) -> CellNumber {
     y * MAP_CELL_W + x
 }
 
+/// port: COORD.CPP Cell_X
+pub fn cell_x(cell: CellNumber) -> u16 {
+    cell % MAP_CELL_W
+}
+
+/// port: COORD.CPP Cell_Y
+pub fn cell_y(cell: CellNumber) -> u16 {
+    cell / MAP_CELL_W
+}
+
 /// What a cell's ground is made of and what lies on it. More of CellClass arrives as
 /// the sim grows.
 ///

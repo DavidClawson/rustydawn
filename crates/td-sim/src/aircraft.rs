@@ -11,6 +11,7 @@ use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::CellNumber;
 use crate::mission::Missions;
+use crate::target::Target;
 
 /// C++ `FLIGHT_LEVEL`: the altitude, in pixels, of an aircraft in flight.
 pub const FLIGHT_LEVEL: i32 = 24;
@@ -30,6 +31,12 @@ pub struct Aircraft {
     pub strength: i16,
     pub ammo: i16,
     pub missions: Missions,
+    /// What it means to attack (C++ `TarCom`).
+    pub tar_com: Option<Target>,
+    /// Where it means to go (C++ `NavCom`).
+    pub nav_com: Option<Target>,
+    /// Where it returns to: its post in guard-area mode (C++ `ArchiveTarget`).
+    pub archive_target: Option<Target>,
     /// Rolled when the aircraft is made (see [`crate::world::World::roll_lemon`]);
     /// never true.
     pub is_a_lemon: bool,
@@ -56,6 +63,9 @@ impl Aircraft {
             strength: class.strength as i16,
             ammo: class.ammo,
             missions: Missions::new(frame),
+            tar_com: None,
+            nav_com: None,
+            archive_target: None,
             is_a_lemon: false,
             next: None,
             discovered: 0,

@@ -11,6 +11,7 @@ use td_formats::Profile;
 
 use crate::aircraft::Aircraft;
 use crate::building::{self, Building};
+use crate::command::{Command, Event};
 use crate::coord::Coordinate;
 use crate::heap::Heap;
 use crate::house::House;
@@ -65,6 +66,14 @@ pub struct World {
     pub layer: Layer,
     /// Every object that thinks, in the order it was placed (C++ `Logic`).
     pub logic: Vec<ObjectRef>,
+    /// The player's selected objects, in the order selected (C++
+    /// `CurrentObject`).
+    pub selection: Vec<ObjectRef>,
+    /// Whether selecting an object plays a voice reply (C++ `AllowVoice`).
+    pub allow_voice: bool,
+    /// Orders given and not yet carried out, with the frame each was given on
+    /// (C++ `OutList`).
+    pub out_list: Vec<(u32, Event)>,
     /// The C runtime `rand()`, behind `Random_Pick`.
     pub rand: CrtRand,
     /// The `Sim_Random` table, behind `Sim_Random_Pick`.
@@ -97,6 +106,9 @@ impl World {
             aircraft: Heap::new(AIRCRAFT_MAX),
             layer: Layer::new(),
             logic: Vec::new(),
+            selection: Vec::new(),
+            allow_voice: true,
+            out_list: Vec::new(),
             rand: CrtRand::new(seed),
             sim_random: SimRandom::new(),
             frame: 0,
@@ -177,7 +189,11 @@ impl World {
     ///
     /// port: DLLInterface.cpp CNC_Advance_Instance (GAME_NORMAL), LOGIC.CPP
     /// LogicClass::AI
-    pub fn tick(&mut self) {
+    pub fn tick(&mut self, commands: &[Command]) {
+        for &command in commands {
+            self.command(command);
+        }
+
         // Map.Layer[LAYER_GROUND].Sort(): one bubble pass, not a full sort.
         let mut layer = std::mem::take(&mut self.layer);
         layer.sort_pass(|object| self.sort_y(object));
@@ -187,6 +203,9 @@ impl World {
             self.logic_ai();
         }
         self.first_update = false;
+
+        // Queue_AI: the orders given before this tick.
+        self.queue_ai();
 
         self.frame += 1;
     }
@@ -246,8 +265,8 @@ mod tests {
     #[test]
     fn the_first_tick_skips_the_logic() {
         let mut world = World::for_tests(Theater::Temperate);
-        world.tick();
-        world.tick();
+        world.tick(&[]);
+        world.tick(&[]);
         assert_eq!(world.frame, 2);
         assert!(!world.first_update);
     }

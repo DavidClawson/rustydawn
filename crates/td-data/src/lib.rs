@@ -445,6 +445,8 @@ pub struct BuildingType {
     pub armor: ArmorType,
     /// How many cells it reveals around itself (C++ `sightrange`).
     pub sight_range: u8,
+    /// The player can select it (C++ `is_selectable`).
+    pub is_selectable: bool,
     /// The main weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `primary`).
     pub primary: i8,
     /// The second weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `secondary`).
@@ -505,6 +507,8 @@ pub struct UnitType {
     pub ammo: i16,
     /// How many cells it reveals around itself (C++ `sightrange`).
     pub sight_range: u8,
+    /// The player can select it (C++ `is_selectable`).
+    pub is_selectable: bool,
     /// The main weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `primary`).
     pub primary: i8,
     /// The second weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `secondary`).
@@ -568,6 +572,8 @@ pub struct AircraftType {
     pub ammo: i16,
     /// How many cells it reveals around itself (C++ `sightrange`).
     pub sight_range: u8,
+    /// The player can select it (C++ `is_selectable`).
+    pub is_selectable: bool,
     /// The main weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `primary`).
     pub primary: i8,
     /// The second weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `secondary`).

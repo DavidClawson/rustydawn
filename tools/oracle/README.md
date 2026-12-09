@@ -32,6 +32,7 @@ tools/oracle/run.sh SCG01EA 1500 --every 100     # a digest every 100 ticks
 tools/oracle/run.sh SCG01EA 0 --objects          # every object at tick 0
 tools/oracle/run.sh SCG01EA 0 --shroud           # the player's shroud, drawn
 tools/oracle/run.sh tools/oracle/scenarios/GUARDS.INI 300   # a test map (any path ending .INI)
+tools/oracle/run.sh tools/oracle/scenarios/ORDERS.INI 300 --commands tools/oracle/scenarios/ORDERS.CMD
 tools/oracle/compare.py                          # rustydawn vs the game: tick 0, every map
 tools/oracle/compare.py --ticks 30 SCG01EA       # the first tick where they part
 ```
@@ -114,9 +115,13 @@ listed.
   exposes them, both random generators and the player's shroud. Missions and
   credits aren't covered yet; other `GAME_STATE_*` requests and the player info
   can add them.
-- **No player commands yet.** The DLL takes them through `CNC_Handle_Input` and
-  the other `CNC_Handle_*` exports. A command log replayed through those is how a
-  played mission will be compared.
+- **Player commands, so far: selecting, guard, stop and scatter.** `--commands`
+  (for both `run.sh` and `td-headless run`) plays a command log, one DLL call per
+  command between ticks: `CNC_Select_Object`, `CNC_Clear_Object_Selection` and
+  `CNC_Handle_Unit_Request`. Move and attack orders (`CNC_Handle_Input`) and the
+  sidebar (`CNC_Handle_Sidebar_Request`) come with movement, combat and
+  production. The first selection of a game plays a voice reply whose pick
+  moves `Sim_Random`, so rustydawn keeps that draw too.
 - **Single player only.** Campaign maps start through
   `CNC_Start_Instance_Variation`, test maps through `CNC_Start_Custom_Instance`.
 - **The player must see something.** The DLL fails the object query when no

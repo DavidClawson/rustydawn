@@ -5,6 +5,9 @@
     tools/oracle/compare.py                    # tick 0 of every campaign scenario
     tools/oracle/compare.py --ticks 30 SCG01EA # the first 30 ticks of one
 
+A test map (a path ending .INI) with a command log beside it (the same name
+ending .CMD) is played with those commands in both engines.
+
 A tick matches when its line (object count, both random generators and the
 object digest) and its object listing are identical. Exits non-zero if any
 scenario differs. Needs RUSTYDAWN_TD_DATA (see README.md).
@@ -36,6 +39,10 @@ def ticks_of(text):
 
 def compare(name, ticks, every):
     args = [name, str(ticks), "--objects", "--every", str(every)]
+    # A test map's command log, if it has one, sits beside it as NAME.CMD.
+    log = Path(name).with_suffix(".CMD")
+    if name.upper().endswith(".INI") and log.exists():
+        args += ["--commands", str(log)]
     ours = subprocess.run([str(HEADLESS), "run", *args], capture_output=True, text=True)
     real = subprocess.run([str(HERE / "run.sh"), *args], capture_output=True, text=True)
     stem = Path(name).stem.upper()

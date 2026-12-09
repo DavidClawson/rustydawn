@@ -99,6 +99,79 @@ typedef bool(__cdecl *StartFn)(int, int, int, int, const char *, const char *, c
 typedef bool(__cdecl *StartCustomFn)(const char *, const char *, const char *, int, bool);
 typedef bool(__cdecl *AdvanceFn)(uint64_t);
 typedef bool(__cdecl *StateFn)(int, uint64_t, unsigned char *, unsigned int);
+typedef bool(__cdecl *SelectFn)(uint64_t, int, int);
+typedef void(__cdecl *ClearSelectionFn)(uint64_t);
+typedef void(__cdecl *UnitRequestFn)(int, uint64_t);
+
+/* DLLInterface.h DllObjectTypeEnum and UnitRequestEnum. */
+enum { DLL_INFANTRY = 1, DLL_UNIT = 2, DLL_AIRCRAFT = 3, DLL_BUILDING = 4 };
+enum { INPUT_UNIT_SCATTER = 1, INPUT_UNIT_GUARD_MODE = 4, INPUT_UNIT_STOP = 5 };
+
+/*
+ * A command log, as td_sim::command::CommandLog reads it: each line is the
+ * number of ticks run, then a command. Commands are given between ticks, after
+ * that tick's state is printed, through the same DLL calls the Remaster's
+ * interface makes.
+ */
+typedef struct {
+    int tick;
+    char verb[16];
+    int kind; /* DllObjectTypeEnum, for select */
+    int id;
+} Command;
+
+static Command *commands;
+static int command_count;
+
+static int read_commands(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        fprintf(stderr, "can't open %s\n", path);
+        return 0;
+    }
+    char line[256];
+    int number = 0;
+    int capacity = 0;
+    while (fgets(line, sizeof line, f)) {
+        number++;
+        char *p = line;
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+        if (*p == '#' || *p == '\n' || *p == '\r' || *p == 0) {
+            continue;
+        }
+        Command c = {0};
+        char kind[16] = "";
+        int fields = sscanf(p, "%d %15s %15s %d", &c.tick, c.verb, kind, &c.id);
+        int ok = fields >= 2;
+        if (ok && strcmp(c.verb, "select") == 0) {
+            ok = fields == 4;
+            c.kind = strcmp(kind, "infantry") == 0   ? DLL_INFANTRY
+                     : strcmp(kind, "unit") == 0     ? DLL_UNIT
+                     : strcmp(kind, "aircraft") == 0 ? DLL_AIRCRAFT
+                     : strcmp(kind, "building") == 0 ? DLL_BUILDING
+                                                     : 0;
+            ok = ok && c.kind != 0;
+        } else if (ok) {
+            ok = fields == 2 && (strcmp(c.verb, "clear") == 0 || strcmp(c.verb, "guard") == 0 ||
+                                 strcmp(c.verb, "stop") == 0 || strcmp(c.verb, "scatter") == 0);
+        }
+        if (!ok) {
+            fprintf(stderr, "%s line %d: can't read: %s", path, number, line);
+            fclose(f);
+            return 0;
+        }
+        if (command_count == capacity) {
+            capacity = capacity ? capacity * 2 : 64;
+            commands = (Command *)realloc(commands, capacity * sizeof(Command));
+        }
+        commands[command_count++] = c;
+    }
+    fclose(f);
+    return 1;
+}
 
 static void __cdecl on_event(const void *event) { (void)event; }
 
@@ -264,14 +337,17 @@ static void usage(void)
 {
     fprintf(stderr,
             "usage: oracle.exe DLL CONTENT_DIR SCENARIO TICKS [--objects] [--every N] [--shroud]\n"
-            "  SCENARIO     a campaign scenario (SCG01EA) or a path to a scenario .INI file\n"
+            "                  [--commands FILE]\n"
             "  DLL          path to TiberianDawn.dll\n"
             "  CONTENT_DIR  folder with the classic MIX files (e.g. ...\\TIBERIAN_DAWN\\CD1\\)\n"
-            "  SCENARIO     campaign scenario name, e.g. SCG01EA (GDI), SCB05EA (Nod), SCJ01EA\n"
+            "  SCENARIO     a campaign scenario, e.g. SCG01EA (GDI), SCB05EA (Nod), SCJ01EA,\n"
+            "               or a path to a scenario .INI file\n"
             "  TICKS        number of game ticks to run\n"
             "  --objects    print every object, not just the digest\n"
             "  --every N    only read and print the state every N ticks (and the last)\n"
-            "  --shroud     draw the player's shroud: # mapped, a-l shadow icon 0-11, . neither\n");
+            "  --shroud     draw the player's shroud: # mapped, a-l shadow icon 0-11, . neither\n"
+            "  --commands   a command log (td_sim::command): lines of `TICKS COMMAND`, e.g.\n"
+            "               `30 select unit 0`, `30 guard`, `60 stop`, `61 clear`, `90 scatter`\n");
 }
 
 int main(int argc, char **argv)
@@ -294,6 +370,10 @@ int main(int argc, char **argv)
             show_shroud = 1;
         } else if (strcmp(argv[i], "--every") == 0 && i + 1 < argc) {
             every = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--commands") == 0 && i + 1 < argc) {
+            if (!read_commands(argv[++i])) {
+                return 2;
+            }
         } else {
             usage();
             return 2;
@@ -385,7 +465,11 @@ int main(int argc, char **argv)
     StartCustomFn start_custom = (StartCustomFn)GetProcAddress(dll, "CNC_Start_Custom_Instance");
     AdvanceFn advance = (AdvanceFn)GetProcAddress(dll, "CNC_Advance_Instance");
     StateFn state = (StateFn)GetProcAddress(dll, "CNC_Get_Game_State");
-    if (!version || !add_mod_path || !init || !start || !start_custom || !advance || !state) {
+    SelectFn select_object = (SelectFn)GetProcAddress(dll, "CNC_Select_Object");
+    ClearSelectionFn clear_selection = (ClearSelectionFn)GetProcAddress(dll, "CNC_Clear_Object_Selection");
+    UnitRequestFn unit_request = (UnitRequestFn)GetProcAddress(dll, "CNC_Handle_Unit_Request");
+    if (!version || !add_mod_path || !init || !start || !start_custom || !advance || !state || !select_object ||
+        !clear_selection || !unit_request) {
         fprintf(stderr, "missing CNC_* exports\n");
         return 1;
     }
@@ -434,7 +518,23 @@ int main(int argc, char **argv)
         return 1;
     }
     int shroud_width = ((int *)buffer)[2];
+    int next_command = 0;
     for (int tick = 0; tick <= ticks; tick++) {
+        /* The commands given after the previous tick's line. */
+        while (tick > 0 && next_command < command_count && commands[next_command].tick == tick - 1) {
+            Command *c = &commands[next_command++];
+            if (strcmp(c->verb, "select") == 0) {
+                select_object(0, c->kind, c->id);
+            } else if (strcmp(c->verb, "clear") == 0) {
+                clear_selection(0);
+            } else if (strcmp(c->verb, "guard") == 0) {
+                unit_request(INPUT_UNIT_GUARD_MODE, 0);
+            } else if (strcmp(c->verb, "stop") == 0) {
+                unit_request(INPUT_UNIT_STOP, 0);
+            } else if (strcmp(c->verb, "scatter") == 0) {
+                unit_request(INPUT_UNIT_SCATTER, 0);
+            }
+        }
         if (tick > 0 && !advance(0)) {
             printf("# advance returned false at tick %d (game over)\n", tick);
             break;

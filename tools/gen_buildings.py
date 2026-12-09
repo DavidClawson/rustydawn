@@ -209,6 +209,7 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"is_buildable: {boolean(var, a['is_buildable'])}, "
         f"strength: {strength}, max_strength: {strength * 2}, armor: {armor(var, a['armor'])}, "
         f"sight_range: {integer(var, a['sightrange'], 0, 255)}, "
+        f"is_selectable: {boolean(var, a['is_selectable'])}, "
         f"primary: {weapon(var, a['primary'], defines)}, secondary: {weapon(var, a['secondary'], defines)}, "
         f"occupy: &{occ}, overlap: &{ovl}, anims: [{', '.join(anims)}] }}, "
         f"// {enum_name} ({var}: {a['size']}, {occ_name}, {ovl_name})"

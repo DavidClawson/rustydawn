@@ -15,10 +15,13 @@
 
 use td_data::{BSTATE_CONSTRUCTION, BSTATE_IDLE, LandType, WEAPON_NONE};
 
+use crate::coord::{coord_cell, distance};
 use crate::fixed::cardinal_to_fixed;
 use crate::house::House;
 use crate::layer::ObjectRef;
+use crate::map::{cell_x, cell_y};
 use crate::mission::{Countdown, Mission, Missions};
+use crate::target::Target;
 use crate::world::World;
 
 /// Game ticks per second.
@@ -53,14 +56,31 @@ impl World {
     /// everything in each class's AI besides the mission machine.
     ///
     /// port: TERRAIN.CPP TerrainClass::AI, TECHNO.CPP TechnoClass::AI (its call
-    /// to MissionClass::AI)
+    /// to MissionClass::AI), UNIT.CPP UnitClass::AI and AIRCRAFT.CPP
+    /// AircraftClass::AI (their calls to Commence)
     fn object_ai(&mut self, object: ObjectRef) {
         match object {
             ObjectRef::Terrain(_) => {}
             ObjectRef::Building(id) => self.building_ai(id),
             ObjectRef::Infantry(id) => self.infantry_ai(id),
-            _ => self.mission_ai(object),
+            ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => {
+                // A vehicle takes up new orders when it's at a cell's centre
+                // (not driving) and its door (if any) is shut; an aircraft
+                // when it isn't landing or taking off. Neither driving, doors
+                // nor flight is ported yet, so always.
+                self.commence(object);
+                self.mission_ai(object);
+                self.commence(object);
+            }
         }
+    }
+
+    /// Starts the queued mission, if any.
+    ///
+    /// port: MISSION.CPP MissionClass::Commence
+    pub(crate) fn commence(&mut self, object: ObjectRef) -> bool {
+        let frame = self.frame;
+        self.missions_mut(object).is_some_and(|m| m.commence(frame))
     }
 
     /// Stretches an animation delay to the game speed.
@@ -193,7 +213,7 @@ impl World {
         }
     }
 
-    fn missions_mut(&mut self, object: ObjectRef) -> Option<&mut Missions> {
+    pub(crate) fn missions_mut(&mut self, object: ObjectRef) -> Option<&mut Missions> {
         match object {
             ObjectRef::Terrain(_) => None,
             ObjectRef::Unit(i) => Some(&mut self.units[i].missions),
@@ -227,6 +247,11 @@ impl World {
         }
         let delay = match missions.current {
             Some(Mission::Guard) => self.mission_guard(object),
+            Some(Mission::GuardArea)
+                if matches!(object, ObjectRef::Unit(_) | ObjectRef::Infantry(_)) =>
+            {
+                self.foot_mission_guard_area(object)
+            }
             // Not ported yet: MissionClass's own handlers sleep for 30 seconds.
             _ => TICKS_PER_SECOND * 30,
         };
@@ -259,6 +284,74 @@ impl World {
             self.infantry_random_animate(id);
         }
         TICKS_PER_SECOND + self.rand.irandom(0, 4)
+    }
+
+    /// Guard a spot (the archive target): attack whatever comes near it, go
+    /// back to it after straying, and otherwise idle there.
+    ///
+    /// Not ported yet: weapon ranges (taken as 0, so a unit counts as strayed
+    /// when it is more than a cell from its post; it can't be until movement is
+    /// ported), and approaching a target.
+    ///
+    /// port: FOOT.CPP FootClass::Mission_Guard_Area
+    fn foot_mission_guard_area(&mut self, object: ObjectRef) -> i32 {
+        if let ObjectRef::Unit(i) = object
+            && self.units[i].class().is_harvester
+        {
+            self.assign_mission(object, Mission::Harvest);
+            return 1 + self.rand.irandom(1, 10);
+        }
+        let coord = self.coord_of(object);
+        let (archive, nav_com, tar_com) = match object {
+            ObjectRef::Unit(i) => {
+                let u = &self.units[i];
+                (u.archive_target, u.nav_com, u.tar_com)
+            }
+            ObjectRef::Infantry(i) => {
+                let s = &self.infantry[i];
+                (s.archive_target, s.nav_com, s.tar_com)
+            }
+            _ => unreachable!("only vehicles and soldiers guard an area here"),
+        };
+        let mut archive = archive.unwrap_or(Target::Cell(coord_cell(coord)));
+        let mut nav_com = nav_com;
+        // Don't guard a cell off the map.
+        if let Some(Target::Cell(cell)) = nav_com {
+            let (x, y) = (i32::from(cell_x(cell)), i32::from(cell_y(cell)));
+            let b = &self.bounds;
+            if x < b.x || y < b.y || x >= b.x + b.width || y >= b.y + b.height {
+                self.assign_target(object, None);
+                self.assign_destination(object, None);
+                nav_com = None;
+                archive = Target::Cell(coord_cell(coord));
+            }
+        }
+        self.set_archive(object, archive);
+        // Strayed too far from the post: head back.
+        let maxrange = 0x0100;
+        let away = distance(self.center_coord_of(object), self.target_coord(archive));
+        if nav_com.is_none() && (away > maxrange || (tar_com.is_none() && away > 0x0200)) {
+            self.assign_target(object, None);
+            self.assign_destination(object, Some(archive));
+        }
+        if tar_com.is_none() {
+            // Look for targets from the post, not from where the unit stands.
+            if self.target_something_nearby(object) {
+                return 1;
+            }
+            if let ObjectRef::Infantry(i) = object {
+                self.infantry_random_animate(i);
+            }
+        }
+        TICKS_PER_SECOND + self.rand.irandom(0, 4)
+    }
+
+    fn set_archive(&mut self, object: ObjectRef, archive: Target) {
+        match object {
+            ObjectRef::Unit(i) => self.units[i].archive_target = Some(archive),
+            ObjectRef::Infantry(i) => self.infantry[i].archive_target = Some(archive),
+            _ => {}
+        }
     }
 
     /// Not ported yet: the hovercraft (which unloads or leaves the map).
@@ -355,14 +448,17 @@ impl World {
     /// Picks the mission a vehicle falls back to with nothing to do: guard, or
     /// harvest for a harvester.
     ///
-    /// Not ported yet: the cases that need a target or destination (attack,
-    /// move) and a loaned transport unloading.
+    /// Not ported yet: a loaned transport unloading.
     ///
     /// port: UNIT.CPP UnitClass::Enter_Idle_Mode (single player)
     pub(crate) fn unit_enter_idle_mode(&mut self, id: usize, initial: bool) {
         let unit = &self.units[id];
         let class = unit.class();
-        let order = if class.primary == WEAPON_NONE && class.is_harvester {
+        let order = if unit.tar_com.is_some() {
+            Mission::Attack
+        } else if unit.nav_com.is_some() {
+            Mission::Move
+        } else if class.primary == WEAPON_NONE && class.is_harvester {
             if unit.missions.current == Some(Mission::Harvest) {
                 return;
             }
@@ -412,7 +508,7 @@ mod tests {
         let mut wakes = Vec::new();
         let mut calls = world.rand.calls();
         for tick in 1..=60 {
-            world.tick();
+            world.tick(&[]);
             if world.rand.calls() != calls {
                 wakes.push(tick);
                 calls = world.rand.calls();

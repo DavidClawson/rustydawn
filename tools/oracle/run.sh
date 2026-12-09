@@ -39,6 +39,13 @@ if [[ ${#args[@]} -gt 0 && ${args[0],,} == *.ini ]]; then
     ini=$(realpath "${args[0]}")
     args[0]="Z:${ini//\//\\}"
 fi
+# So does a command log.
+for i in "${!args[@]}"; do
+    if [[ ${args[i]} == --commands && $((i + 1)) -lt ${#args[@]} ]]; then
+        log=$(realpath "${args[i + 1]}")
+        args[i + 1]="Z:${log//\//\\}"
+    fi
+done
 
 mkdir -p "$cache/work"
 cp -f "$root/CONQUER.INI" "$cache/work/CONQUER.INI"

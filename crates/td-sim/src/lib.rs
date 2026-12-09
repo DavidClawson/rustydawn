@@ -10,6 +10,7 @@
 
 pub mod aircraft;
 pub mod building;
+pub mod command;
 pub mod coord;
 pub mod dir;
 pub mod fixed;
@@ -27,6 +28,7 @@ pub mod shroud;
 pub mod smudge;
 pub mod sprites;
 pub mod stage;
+pub mod target;
 pub mod terrain;
 pub mod unit;
 pub mod world;

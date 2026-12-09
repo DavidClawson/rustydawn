@@ -5,6 +5,7 @@
 use anyhow::{Result, bail};
 use td_assets::GameData;
 use td_assets::scenario_map::{TheaterArt, load_map};
+use td_sim::command::CommandLog;
 use td_sim::coord::{Coordinate, coord_add, coord_x, coord_y};
 use td_sim::dir::{BODY_SHAPE, facing_to_32};
 use td_sim::layer::ObjectRef;
@@ -229,6 +230,7 @@ fn run_lines(
     ticks: u32,
     objects: bool,
     every: u32,
+    log: &CommandLog,
 ) -> Result<Vec<String>> {
     // The real single-player game never seeds rand(): it starts at 1.
     let (mut world, art) = load_map(data, scenario, 1)?;
@@ -236,7 +238,8 @@ fn run_lines(
     let mut lines = Vec::new();
     for tick in 0..=ticks {
         if tick > 0 {
-            world.tick();
+            // The commands given after the previous tick's line.
+            world.tick(&log.at(tick - 1));
         }
         if tick % every == 0 || tick == ticks {
             lines.extend(tick_lines(&world, &art, tick, objects));
@@ -252,14 +255,15 @@ pub fn run(
     objects: bool,
     every: u32,
     determinism: bool,
+    log: &CommandLog,
 ) -> Result<()> {
     println!("# rustydawn {scenario}, {ticks} ticks");
-    let lines = run_lines(data, scenario, ticks, objects, every)?;
+    let lines = run_lines(data, scenario, ticks, objects, every, log)?;
     for line in &lines {
         println!("{line}");
     }
     if determinism {
-        let again = run_lines(data, scenario, ticks, objects, every)?;
+        let again = run_lines(data, scenario, ticks, objects, every, log)?;
         if let Some(i) = (0..lines.len()).find(|&i| lines.get(i) != again.get(i)) {
             bail!(
                 "a second run differs at line {}: {:?} vs {:?}",

@@ -77,6 +77,7 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"full_name: {text_id(var, a['name'])}, strength: {integer(var, a['strength'], 0, 0xFFFF)}, "
         f"armor: {armor(var, a['armor'])}, ammo: {integer(var, a['ammo'], -1, 0x7FFF)}, "
         f"sight_range: {integer(var, a['sightrange'], 0, 255)}, "
+        f"is_selectable: {boolean(var, a['is_selectable'])}, "
         f"primary: {weapon(var, a['primary'], defines)}, secondary: {weapon(var, a['secondary'], defines)}, "
         f"is_transporter: {boolean(var, a['is_transporter'])}, "
         f"is_fixed_wing: {boolean(var, a['is_fixedwing'])}, "

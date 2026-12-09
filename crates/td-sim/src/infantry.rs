@@ -17,6 +17,7 @@ use crate::layer::ObjectRef;
 use crate::map::CellNumber;
 use crate::mission::{Mission, Missions};
 use crate::stage::Stage;
+use crate::target::Target;
 use crate::world::{INFANTRY_MAX, World};
 
 impl World {
@@ -114,6 +115,7 @@ impl World {
                 // Moebius sometimes speaks; the first pick is made for anyone.
                 let player = self.scenario.player;
                 if self.sim_random.irandom(1, 20) == 1
+                    && !self.selection.contains(&ObjectRef::Infantry(id))
                     && class.name == "MOEBIUS"
                     && self.infantry[id].discovered & player.bit() != 0
                 {
@@ -123,8 +125,11 @@ impl World {
             2 => {
                 self.infantry_do_action(id, DO_IDLE2, false);
                 self.infantry_face_randomly(id);
-                // The player's Rambo sometimes speaks.
-                if house == self.scenario.player && class.name == "RMBO" {
+                // The player's Rambo sometimes speaks, unless selected.
+                if !self.selection.contains(&ObjectRef::Infantry(id))
+                    && house == self.scenario.player
+                    && class.name == "RMBO"
+                {
                     self.sim_random.irandom(0, 2);
                 }
             }
@@ -226,6 +231,12 @@ pub struct Infantry {
     pub facing: Dir,
     pub strength: i16,
     pub missions: Missions,
+    /// What it means to attack (C++ `TarCom`).
+    pub tar_com: Option<Target>,
+    /// Where it means to go (C++ `NavCom`).
+    pub nav_com: Option<Target>,
+    /// Where it returns to: its post in guard-area mode (C++ `ArchiveTarget`).
+    pub archive_target: Option<Target>,
     /// The animation it is playing (a `DO_*` number), `None` before its first
     /// turn (C++ `Doing`, `DO_NOTHING`).
     pub doing: Option<usize>,
@@ -317,6 +328,9 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             facing: dir,
             strength: fixed_to_cardinal(u32::from(class.strength), strength as u32) as i16,
             missions: Missions::new(world.frame),
+            tar_com: None,
+            nav_com: None,
+            archive_target: None,
             doing: None,
             stage: Stage::default(),
             is_a_lemon,
@@ -368,8 +382,8 @@ mod tests {
     fn a_soldier_stands_ready_after_its_first_turn() {
         let mut world = one_soldier();
         assert_eq!(world.infantry[0].doing, None);
-        world.tick(); // the first update skips the logic
-        world.tick();
+        world.tick(&[]); // the first update skips the logic
+        world.tick(&[]);
         assert_eq!(world.infantry[0].doing, Some(DO_STAND_READY));
     }
 
@@ -388,8 +402,8 @@ mod tests {
     #[test]
     fn fidgets_end_back_at_stand_ready() {
         let mut world = one_soldier();
-        world.tick();
-        world.tick();
+        world.tick(&[]);
+        world.tick(&[]);
         world.infantry_do_action(0, DO_SALUTE1, false);
         let count = world.infantry[0].class().do_controls[DO_SALUTE1].count;
         for _ in 0..u32::from(count) * 2 + 1 {

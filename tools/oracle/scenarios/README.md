@@ -14,7 +14,12 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `TWOTANKS.INI` | Two tanks on guard: the mission timers, and the `rand()` calls each wake-up makes. |
 | `GUARDS.INI` | Guarding tanks with buildings around them: the player's helipad and its Orca, an armed and an unarmed computer building, and the buildings' looping animations. |
 | `HELIPAD.INI` | A computer helipad with its helicopter waiting on the pad, and no player units in sight. |
+| `ORDERS.INI` | The player's orders, from `ORDERS.CMD`: guard area for a tank and riflemen, guard for a guard tower, stop for Rambo, the tanks and an unarmed civilian, and selections (the first one's voice reply, an enemy that can't be selected, and Rambo's idle speech stopping while he's selected). |
 | `INFANTRY.INI` | Soldiers on guard, fidgeting: riflemen and a grenadier on both sides, and the player's Rambo, Moebius and a civilian (whose idle speech draws from `Sim_Random`). |
+
+A map can have a command log beside it with the same name ending `.CMD`
+(the format is in `td_sim::command`); `compare.py` plays it in both engines.
+Scatter orders need movement, so no log uses them yet.
 
 They are plain scenario INI files with CRLF line endings, like the game's own.
 There is no `[TEMPLATE]` or BIN file, so every cell is clear ground. Neither INI
