@@ -184,6 +184,13 @@ pub fn read_allies(ini: &td_formats::Profile) -> [u16; House::ALL.len()] {
     })
 }
 
+/// Each house's starting money: `Credits` in its section, in hundreds.
+///
+/// port: HOUSE.CPP HouseClass::Read_INI (Credits)
+pub fn read_credits(ini: &td_formats::Profile) -> [i32; House::ALL.len()] {
+    House::ALL.map(|house| ini.int(house.ini_name(), "Credits", 0) * 100)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

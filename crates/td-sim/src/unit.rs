@@ -224,7 +224,7 @@ impl World {
                 let crewman = InfantryType::from_name(crewman).expect("crewmen exist");
                 if let Some(i) = self.create_infantry(crewman, house) {
                     self.infantry[i].is_technician = class.primary == WEAPON_NONE;
-                    if self.infantry_unlimbo(i, coord, DIR_N) {
+                    if self.infantry_unlimbo(i, coord, DIR_N, false) {
                         let max = i32::from(self.infantry[i].class().strength);
                         self.infantry[i].strength = self.rand.irandom(5, max / 2) as i16;
                         self.infantry_scatter(i, 0, true, false);

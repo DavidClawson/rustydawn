@@ -22,6 +22,7 @@ use crate::layer::{Layer, ObjectRef};
 use crate::map::{
     Cell, MAP_CELL_TOTAL, MapBounds, MapError, TemplateArt, overpass, read_binary, theater_from_ini,
 };
+use crate::mission::Countdown;
 use crate::overlay::{self, OverlayError};
 use crate::random::{CrtRand, SimRandom};
 use crate::scenario::ScenarioInfo;
@@ -75,6 +76,15 @@ pub struct World {
     pub(crate) to_damage: Vec<ObjectRef>,
     /// Each house's allies, one bit per house (C++ `HouseClass::Allies`).
     pub allies: [u16; House::ALL.len()],
+    /// Each house's power output and use (C++ `HouseClass::Power`, `Drain`).
+    pub power: [i32; House::ALL.len()],
+    pub drain: [i32; House::ALL.len()],
+    /// Each house's money; its stored Tiberium is always 0 so far (C++
+    /// `HouseClass::Credits`).
+    pub credits: [i32; House::ALL.len()],
+    /// Each house's timer for damage when short of power (C++
+    /// `HouseClass::DamageTime`).
+    pub damage_time: [Countdown; House::ALL.len()],
     /// Each animation type's frame count, its art's where the table leaves it
     /// to the art (C++ `AnimTypeClass::Stages`, filled in from
     /// `Get_Build_Frame_Count`).
@@ -135,6 +145,10 @@ impl World {
             bullets: Heap::new(BULLET_MAX),
             to_damage: Vec::new(),
             allies: House::ALL.map(House::bit),
+            power: [0; House::ALL.len()],
+            drain: [0; House::ALL.len()],
+            credits: [0; House::ALL.len()],
+            damage_time: [Countdown::new(0, crate::logic::TICKS_PER_SECOND * 60); House::ALL.len()],
             anim_stages: td_data::ANIMS.iter().map(|a| a.stages).collect(),
             terrain_frames: vec![-1; td_data::TERRAINS.len()],
             layer: Layer::new(),
@@ -185,6 +199,7 @@ impl World {
             None => {}
         }
         world.allies = crate::house::read_allies(ini);
+        world.credits = crate::house::read_credits(ini);
         terrain::read_ini(ini, &mut world);
         unit::read_ini(ini, &mut world);
         infantry::read_ini(ini, &mut world);
@@ -301,6 +316,21 @@ impl World {
     /// port: HOUSE.CPP HouseClass::Is_Ally
     pub fn is_ally(&self, house: House, other: Option<House>) -> bool {
         other.is_some_and(|o| self.allies[house as usize] & o.bit() != 0)
+    }
+
+    /// How much of what the house uses its power plants cover, as a fixed
+    /// fraction (0x100 when there's enough, and with no power at all 0).
+    ///
+    /// port: HOUSE.CPP HouseClass::Power_Fraction
+    pub fn power_fraction(&self, house: House) -> i32 {
+        let (power, drain) = (self.power[house as usize], self.drain[house as usize]);
+        if power == 0 {
+            0
+        } else if drain == 0 {
+            0x100
+        } else {
+            crate::fixed::cardinal_to_fixed(drain as u32, power as u32) as i32
+        }
     }
 }
 

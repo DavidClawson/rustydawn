@@ -451,8 +451,8 @@ impl World {
     }
 
     /// Not ported yet: breaking radio contact and leaving a team (neither of
-    /// which a player's unit has yet), the flash of a clicked target, entering
-    /// a refinery, and scattering (which comes with movement).
+    /// which a player's unit has yet), the flash of a clicked target, and
+    /// entering a refinery.
     ///
     /// port: EVENT.CPP EventClass::Execute
     fn execute(&mut self, event: Event) {
@@ -488,8 +488,15 @@ impl World {
                 self.assign_target(whom, None);
                 self.enter_idle_mode(whom);
             }
-            Event::Scatter(_) => {
-                // Not ported yet: Scatter.
+            Event::Scatter(whom) => {
+                // (Nothing is tethered by radio to a building yet.)
+                if self.exists(whom) {
+                    match whom {
+                        ObjectRef::Infantry(i) => self.infantry_scatter(i, 0, true, false),
+                        ObjectRef::Unit(i) => self.unit_scatter(i, 0, true, false),
+                        _ => {}
+                    }
+                }
             }
             Event::Animation { anim, owner, coord } => {
                 if let Some(id) = self.create_anim(anim, coord, 0, 1) {
@@ -519,15 +526,27 @@ impl World {
     /// is none; aiming at itself means aiming at its own cell. A soldier
     /// forgets its path.
     ///
-    /// Not ported yet: buildings keeping a target, and the engineer heading
-    /// for a building to capture.
+    /// A building (but the SAM site) takes only a target in range.
+    ///
+    /// Not ported yet: the engineer heading for a building to capture.
     ///
     /// port: TECHNO.CPP TechnoClass::Assign_Target, INFANTRY.CPP
-    /// InfantryClass::Assign_Target
+    /// InfantryClass::Assign_Target, BUILDING.CPP BuildingClass::Assign_Target
     pub(crate) fn assign_target(&mut self, object: ObjectRef, target: Option<Target>) {
         if let ObjectRef::Infantry(i) = object {
             self.infantry[i].foot.path[0] = crate::path::END;
         }
+        // BuildingClass::Assign_Target: a building (but the SAM site) won't
+        // take a target it can't reach.
+        let target = match object {
+            ObjectRef::Building(i)
+                if self.buildings[i].class().name != "SAM"
+                    && !self.in_range_target(object, target, 0, true) =>
+            {
+                None
+            }
+            _ => target,
+        };
         if target == self.tar_com_of(object) {
             return;
         }
@@ -545,10 +564,8 @@ impl World {
             ObjectRef::Unit(i) => self.units[i].tar_com = target,
             ObjectRef::Infantry(i) => self.infantry[i].tar_com = target,
             ObjectRef::Aircraft(i) => self.aircraft[i].tar_com = target,
-            ObjectRef::Building(_)
-            | ObjectRef::Terrain(_)
-            | ObjectRef::Anim(_)
-            | ObjectRef::Bullet(_) => {}
+            ObjectRef::Building(i) => self.buildings[i].tar_com = target,
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) | ObjectRef::Bullet(_) => {}
         }
     }
 
@@ -582,7 +599,8 @@ impl World {
 
     /// Picks the mission an object falls back to with nothing to do.
     ///
-    /// Not ported yet: aircraft (which land, or fly home) and buildings.
+    /// Not ported yet: aircraft (which land, or fly home) and buildings (which
+    /// only go idle while a scenario loads, so far).
     ///
     /// port: each class's Enter_Idle_Mode
     pub(crate) fn enter_idle_mode(&mut self, object: ObjectRef) {

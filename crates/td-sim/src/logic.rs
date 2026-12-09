@@ -3,17 +3,24 @@
 //! due.
 //!
 //! Ported so far: the mission state machine; the guard missions of vehicles,
-//! soldiers, landed aircraft and buildings; buildings' animations; soldiers'
-//! animations, fidgets and fighting (in [`crate::infantry`] and
-//! [`crate::combat`]); and soldiers' move, attack and hunt missions (their
-//! walking is in [`crate::foot`]). Only soldiers find targets so far. Every
-//! other mission, and the rest of each class's AI (aircraft's movement,
-//! cloaking, vehicles' and buildings' firing, ...), isn't ported yet, and its
-//! objects just sleep.
+//! soldiers, landed aircraft and buildings; buildings' animations, power and
+//! fighting (in [`crate::defense`]); soldiers' and vehicles' fighting (in
+//! [`crate::infantry`], [`crate::drive`] and [`crate::combat`]); their move,
+//! attack and hunt missions (walking is in [`crate::foot`]); and the houses'
+//! turns, as far as damage from low power. Every other mission, and the rest
+//! of each class's AI (aircraft's movement, cloaking, factories, ...), isn't
+//! ported yet, and its objects just sleep.
 //!
 //! port: LOGIC.CPP LogicClass::AI, MISSION.CPP MissionClass::AI, each class's
 //! Mission_Guard and Enter_Idle_Mode, FOOT.CPP FootClass::Mission_Move,
-//! Mission_Attack, Mission_Hunt, Mission_Guard_Area
+//! Mission_Attack, Mission_Hunt, Mission_Guard_Area, HOUSE.CPP HouseClass::AI
+
+/// How often a house short of power has its buildings damaged.
+const DAMAGE_DELAY: i32 = TICKS_PER_SECOND * 60;
+/// The money the computer keeps back before it repairs a building.
+const REPAIR_THRESHHOLD: i32 = 1000;
+/// Frames between the obelisk's charging frames.
+const OBELISK_ANIMATION_RATE: u8 = 15;
 
 use td_data::{BSTATE_CONSTRUCTION, BSTATE_IDLE, LandType, WEAPON_NONE};
 
@@ -50,6 +57,47 @@ impl World {
                 index += diff;
             }
             index = (index + 1).max(0);
+        }
+        // Not ported yet: the teams' turns before the objects', and the
+        // factories' after.
+        for house in House::ALL {
+            self.house_ai(house);
+        }
+    }
+
+    /// A house's turn. Once a minute, a house short of power has each of its
+    /// buildings that uses power and is above half strength lose a point.
+    ///
+    /// Not ported yet: winning and losing, the computer's teams and alerts,
+    /// the free harvester, the player's warnings, triggers, and the special
+    /// weapons.
+    ///
+    /// port: HOUSE.CPP HouseClass::AI
+    fn house_ai(&mut self, house: House) {
+        let h = house as usize;
+        self.power[h] = self.power[h].max(0);
+        self.drain[h] = self.drain[h].max(0);
+        let frame = self.frame;
+        if self.damage_time[h].expired(frame) {
+            if self.power_fraction(house) < 0x100 {
+                let ids: Vec<usize> = self.buildings.iter().map(|(id, _)| id).collect();
+                for id in ids {
+                    let Some(b) = self.buildings.get(id) else {
+                        continue;
+                    };
+                    if b.house == house && b.health_ratio() > 0x80 && b.class().drain != 0 {
+                        let mut damage = 1;
+                        self.take_damage(
+                            ObjectRef::Building(id),
+                            &mut damage,
+                            0,
+                            crate::combat::WARHEAD_AP,
+                            None,
+                        );
+                    }
+                }
+            }
+            self.damage_time[h] = Countdown::new(frame, DAMAGE_DELAY);
         }
     }
 
@@ -141,10 +189,12 @@ impl World {
         }
     }
 
-    /// A building's turn: its animation, then its missions.
+    /// A building's turn: its animation, its missions, reloading, its power
+    /// output following its strength, the obelisk's charge, and a turret
+    /// turning. A destroyed building crumbles once its countdown runs out.
     ///
-    /// Not ported yet: power changes, the obelisk's charge, factories, repair,
-    /// and the other per-type work after the missions.
+    /// Not ported yet: factories, repair, selling, explosives going off, and
+    /// the computer repairing, selling and building.
     ///
     /// port: BUILDING.CPP BuildingClass::AI
     fn building_ai(&mut self, id: usize) {
@@ -191,6 +241,11 @@ impl World {
         }
 
         self.mission_ai(ObjectRef::Building(id));
+        // TechnoClass::AI: reload.
+        let b = &mut self.buildings[id];
+        if b.arms.arm != 0 {
+            b.arms.arm -= 1;
+        }
 
         let b = &mut self.buildings[id];
         if b.ready_to_commence && b.missions.commence(frame) {
@@ -204,6 +259,82 @@ impl World {
             let b = &mut self.buildings[id];
             b.stage.set_rate(rate);
             b.stage.stage = class.anims[queued].start as u16;
+        }
+
+        // Its power output follows its strength.
+        let b = &mut self.buildings[id];
+        if b.strength != b.last_strength {
+            let old = b.power_output();
+            b.last_strength = b.strength;
+            let new = b.power_output();
+            self.power[b.house as usize] += new - old;
+        }
+
+        // A destroyed building crumbles once its countdown runs out.
+        let b = &self.buildings[id];
+        if b.strength == 0 {
+            if b.count_down.expired(frame) {
+                self.building_crumble(id);
+            }
+            return;
+        }
+
+        // The obelisk charges while it has a target and enough power.
+        if class.name == "OBLI" && b.bstate != Some(BSTATE_CONSTRUCTION) {
+            let armed = self.target_legal(b.tar_com) && self.power_fraction(b.house) >= 0x100;
+            let b = &mut self.buildings[id];
+            if armed {
+                if !b.is_charged {
+                    if b.is_charging {
+                        if stage_changed && b.stage.stage >= 4 {
+                            b.is_charged = true;
+                            b.is_charging = false;
+                            b.stage.set_rate(0);
+                        }
+                    } else {
+                        b.is_charged = false;
+                        b.is_charging = true;
+                        b.stage.stage = 0;
+                        b.stage.set_rate(OBELISK_ANIMATION_RATE);
+                    }
+                }
+            } else if b.is_charging || b.is_charged {
+                b.is_charging = false;
+                b.is_charged = false;
+                b.stage.stage = 0;
+                b.stage.set_rate(0);
+            }
+        }
+
+        // The computer repairs a badly damaged building if it can afford to,
+        // and otherwise, if angry, may sell it off (more likely in later
+        // missions).
+        // Not ported yet: repairing, factories, and the computer's building.
+        let b = &self.buildings[id];
+        let house = b.house;
+        if !self.is_human(house) && !building_up {
+            let number = i32::from(self.scenario.number);
+            let ratio = match number {
+                0..=6 => 0x40,
+                7..=10 => 0x80,
+                _ => 0xC0,
+            };
+            if class.is_repairable && b.health_ratio() <= ratio {
+                let ticked_off = b.arms.is_ticked_off;
+                if self.credits[house as usize] >= REPAIR_THRESHHOLD {
+                    debug_assert!(false, "the computer repairing its buildings isn't ported");
+                } else if ticked_off && number > 2 && self.rand.irandom(0, 50) < number {
+                    debug_assert!(false, "the computer selling its buildings isn't ported");
+                }
+            }
+        }
+
+        let b = &mut self.buildings[id];
+        b.arms.is_in_recoil_state = false;
+        // A turret turns towards where it was told to face.
+        if class.is_turret_equipped && !building_up && b.facing.is_rotating() {
+            let rate = if class.name == "SAM" { 15 } else { 12 };
+            b.facing.rotation_adjust(rate);
         }
     }
 
@@ -261,11 +392,14 @@ impl World {
                 ObjectRef::Infantry(_) => self.foot_mission_move(object),
                 _ => TICKS_PER_SECOND * 30,
             },
-            // Not ported yet: buildings' and aircraft's.
+            // Not ported yet: aircraft's.
             Some(Mission::Attack) if matches!(object, ObjectRef::Infantry(_)) => {
                 self.foot_mission_attack(object)
             }
             Some(Mission::Attack) if let ObjectRef::Unit(i) = object => self.unit_mission_attack(i),
+            Some(Mission::Attack) if let ObjectRef::Building(i) = object => {
+                self.building_mission_attack(i)
+            }
             Some(Mission::Hunt) if matches!(object, ObjectRef::Infantry(_)) => {
                 self.foot_mission_hunt(object)
             }
@@ -447,35 +581,6 @@ impl World {
             return TICKS_PER_SECOND * 3;
         }
         self.foot_mission_guard(ObjectRef::Aircraft(id))
-    }
-
-    /// An armed building looks for a target twice a second; an unarmed one idles.
-    /// An armed one is always ready to start another mission.
-    ///
-    /// Not ported yet: buildings finding targets (`Greatest_Threat` finds
-    /// nothing for them), the repair bay calling in a waiting customer, and
-    /// the building's animation state.
-    ///
-    /// port: BUILDING.CPP BuildingClass::Mission_Guard
-    fn building_mission_guard(&mut self, id: usize) -> i32 {
-        if self.buildings[id].class().primary != WEAPON_NONE {
-            let object = ObjectRef::Building(id);
-            self.buildings[id].ready_to_commence = true;
-            // (Buildings don't keep a target yet, so it never has one.)
-            let target = self.greatest_threat(object, crate::combat::THREAT_NORMAL);
-            self.assign_target(object, target);
-            if self.target_legal(target) {
-                self.buildings[id].missions.assign(Mission::Attack);
-                return 1;
-            }
-            return TICKS_PER_SECOND / 2;
-        }
-        // Status 0 begins the idle animation; after that it just waits.
-        if self.buildings[id].missions.status == 0 {
-            self.begin_mode(id, BSTATE_IDLE, false);
-            self.buildings[id].missions.status = 1;
-        }
-        TICKS_PER_SECOND * 5
     }
 
     /// The attack mission for a vehicle; the gunboat hunts instead.

@@ -199,10 +199,8 @@ impl World {
             ObjectRef::Infantry(i) => self.infantry[i].tar_com,
             ObjectRef::Unit(i) => self.units[i].tar_com,
             ObjectRef::Aircraft(i) => self.aircraft[i].tar_com,
-            ObjectRef::Building(_)
-            | ObjectRef::Terrain(_)
-            | ObjectRef::Anim(_)
-            | ObjectRef::Bullet(_) => None,
+            ObjectRef::Building(i) => self.buildings[i].tar_com,
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) | ObjectRef::Bullet(_) => None,
         }
     }
 

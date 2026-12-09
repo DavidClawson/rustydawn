@@ -495,6 +495,16 @@ pub struct BuildingType {
     pub primary: i8,
     /// The second weapon's WeaponType number, or [`WEAPON_NONE`] (C++ `secondary`).
     pub secondary: i8,
+    /// Power it makes at full strength (C++ `Power`).
+    pub power: i16,
+    /// Power it uses (C++ `Drain`).
+    pub drain: i16,
+    /// Survivors run out when it is destroyed (C++ `IsCrew`).
+    pub is_crew: bool,
+    /// Can be repaired (C++ `IsRepairable`).
+    pub is_repairable: bool,
+    /// Can't be damaged (C++ `IsImmune`).
+    pub is_immune: bool,
     /// The cells it occupies, as offsets from its upper-left cell (`x + y*MAP_CELL_W`, with
     /// `MAP_CELL_W` = 64). C++ `sizelist` (member `OccupyList`); the trailing `REFRESH_EOL`
     /// is dropped, and a `NULL` list (which `Occupy_List` reports as just `REFRESH_EOL`) is

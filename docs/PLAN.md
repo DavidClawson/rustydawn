@@ -709,3 +709,37 @@ queues, patrols, pathfinding, AI fixes, ...
     running home when hurt, cloaking.
   - Next: buildings firing (turrets turning, the obelisk's charge, power),
     and buildings being destroyed.
+- **Phase 4, fourth slice (2026-12-09): buildings fighting:**
+  - Data: buildings gain their power output and use, crew, repairable and
+    immunity flags; houses their starting money.
+  - Power: each house's output (following its plants' strength) and use;
+    `Power_Fraction`. The houses get a turn (`HouseClass::AI`), so far only
+    for the minute-by-minute damage to buildings when short of power.
+  - Buildings find targets in range (`Greatest_Threat`, `Assign_Target`),
+    turn a turret to face them, and fire (`Fire_Data`, `Fire_Coord`,
+    `Fire_Direction`, `Can_Fire`, `Fire_At`, `Mission_Guard`,
+    `Mission_Attack`): the guard tower, turret, advanced guard tower (only
+    with enough power) and obelisk (charging first, with enough power; its
+    laser scorches the ground).
+  - `BuildingClass::Take_Damage`: fires once badly hurt, the computer's
+    buildings turning on whoever hurts them, and destruction (craters, fires,
+    fireballs; eight frames later the building comes off the map, taking its
+    concrete, and leaves smoke, scorch marks, craters and sometimes
+    survivors).
+  - Found along the way: a building is revealed to the player when an
+    animation attaches to it and it overlaps a cell they can see
+    (`Overlap_Down`), now ported for buildings; and an explosion's animation
+    sorts above the projectile's target only if the blast didn't destroy it.
+  - The player's scatter order works.
+  - Result: `TOWER.INI`, `TURRET.INI`, `RUBBLE.INI`, `OBELISK.INI`,
+    `LOWPOWER.INI` and `SCATTER.INI` match the real game for 3,000 ticks, as
+    do the other test maps. The campaign maps part at the same tick or later
+    (SCG01EA now at tick 3, was 2). A debug build now stops on six of the
+    71 campaign maps within 3,000 ticks, at "not ported" asserts for things
+    buildings fighting now reaches: SAM sites being hit (SCB35EA, SCG12EA,
+    SCG12EB), the computer repairing (SCB37EA, SCG15EC) and calling
+    defenders to its base (SCG40EA).
+  - Not ported yet: the SAM site (which needs aircraft in flight),
+    repairing, selling, factories, the computer's base defence and building,
+    and the overlaps of everything but buildings.
+  - Next: aircraft flying (Phase 4's last part), or the computer's bases.

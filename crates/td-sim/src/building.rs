@@ -1,19 +1,23 @@
 //! Buildings: placement from a scenario's `[STRUCTURES]` section, with their bibs
 //! (the concrete aprons drawn as smudges).
 //!
-//! port: BUILDING.CPP BuildingClass, BDATA.CPP BuildingTypeClass (placement only)
+//! How buildings fight, and are destroyed, is in [`crate::defense`].
+//!
+//! port: BUILDING.CPP BuildingClass, BDATA.CPP BuildingTypeClass (placement)
 
 use td_data::{BSTATE_IDLE, BuildingType, OverlayType, SmudgeType};
 use td_formats::{Profile, atoi, strtok};
 
+use crate::combat::Arms;
 use crate::coord::{Coordinate, cell_coord, coord_add, coord_cell, xy_coord};
-use crate::dir::Dir;
+use crate::dir::{Dir, Facing};
 use crate::fixed::{cardinal_to_fixed, fixed_to_cardinal};
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::{CellNumber, MAP_CELL_W, MapBounds};
-use crate::mission::{Mission, Missions};
+use crate::mission::{Countdown, Mission, Missions};
 use crate::stage::Stage;
+use crate::target::Target;
 use crate::world::{BUILDING_MAX, World};
 use crate::{overlay, smudge};
 
@@ -38,8 +42,9 @@ pub struct Building {
     pub house: House,
     /// The top-left corner of its top-left cell.
     pub coord: Coordinate,
-    /// Only turrets and SAM sites draw it.
-    pub facing: Dir,
+    /// Which way it faces; only turrets and SAM sites turn, and draw it (C++
+    /// `PrimaryFacing`).
+    pub facing: Facing,
     pub strength: i16,
     /// The next object in the same cell (C++ `ObjectClass::Next`).
     pub next: Option<ObjectRef>,
@@ -60,9 +65,68 @@ pub struct Building {
     /// The object it is in radio contact with (C++ `RadioClass::Radio`): a helipad's
     /// aircraft.
     pub radio: Option<ObjectRef>,
+    /// What it means to fire at (C++ `TarCom`).
+    pub tar_com: Option<Target>,
+    pub arms: Arms,
+    /// The strength its power output was last worked out for (C++
+    /// `LastStrength`); 0 until its first turn.
+    pub last_strength: i16,
+    /// The obelisk's charge (C++ `IsCharging`, `IsCharged`).
+    pub is_charging: bool,
+    pub is_charged: bool,
+    /// Once destroyed, the frames until the rubble is left (C++ `CountDown`).
+    pub count_down: Countdown,
 }
 
 impl Building {
+    /// A new building of `class`, facing `facing`, not yet placed.
+    ///
+    /// port: BUILDING.CPP BuildingClass::BuildingClass, TECHNO.CPP
+    /// TechnoClass::TechnoClass (buildings have unlimited ammunition)
+    pub fn new(
+        class: &BuildingType,
+        house: House,
+        coord: Coordinate,
+        facing: Dir,
+        frame: u32,
+    ) -> Self {
+        Self {
+            next: None,
+            discovered: 0,
+            radio: None,
+            missions: Missions::new(frame),
+            bstate: None,
+            queued_bstate: None,
+            stage: Stage::default(),
+            ready_to_commence: false,
+            btype: class.id,
+            house,
+            coord,
+            facing: Facing::new(facing),
+            strength: class.max_strength as i16,
+            tar_com: None,
+            arms: Arms::new(-1, class.is_two_shooter),
+            last_strength: 0,
+            is_charging: false,
+            is_charged: false,
+            count_down: Countdown::new(frame, 0),
+        }
+    }
+}
+
+impl Building {
+    /// The power it makes at its last-noted strength.
+    ///
+    /// port: BUILDING.CPP BuildingClass::Power_Output
+    pub fn power_output(&self) -> i32 {
+        let class = self.class();
+        if class.power == 0 {
+            return 0;
+        }
+        let ratio = cardinal_to_fixed(u32::from(class.max_strength), self.last_strength as u32);
+        fixed_to_cardinal(class.power as u32, ratio) as i32
+    }
+
     pub fn class(&self) -> &'static BuildingType {
         BuildingType::get(self.btype).expect("buildings are built from valid types")
     }
@@ -212,21 +276,9 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             let at = cell_coord(at as CellNumber);
             smudge::mark_down(&mut world.cells, &bounds, bib, at, Some(house), true);
         }
-        let building = Building {
-            next: None,
-            discovered: 0,
-            radio: None,
-            missions: Missions::new(world.frame),
-            bstate: None,
-            queued_bstate: None,
-            stage: Stage::default(),
-            ready_to_commence: false,
-            btype: class.id,
-            house,
-            coord,
-            facing,
-            strength: fixed_to_cardinal(u32::from(class.max_strength), strength as u32) as i16,
-        };
+        let mut building = Building::new(class, house, coord, facing, world.frame);
+        building.strength =
+            fixed_to_cardinal(u32::from(class.max_strength), strength as u32) as i16;
         let sort_y = building.sort_y();
         if let Ok(id) = world.buildings.alloc(building) {
             let object = ObjectRef::Building(id);

@@ -479,18 +479,28 @@ impl World {
     /// Puts a new soldier on the map at the free spot nearest `coord`, if it
     /// may stand there, facing `dir`, and starts it on its idle mission. The
     /// computer's soldiers with no sight that the player can't see stay
-    /// undiscovered.
+    /// undiscovered. While a scenario loads (`scenario_init`, which a
+    /// destroyed building's survivors are placed under too) any spot will do
+    /// and nothing stops it.
     ///
     /// port: INFANTRY.CPP InfantryClass::Unlimbo, FOOT.CPP FootClass::Unlimbo,
     /// TECHNO.CPP TechnoClass::Unlimbo, OBJECT.CPP ObjectClass::Unlimbo
-    pub(crate) fn infantry_unlimbo(&mut self, id: usize, coord: Coordinate, dir: Dir) -> bool {
-        let coord = self.closest_free_spot(coord, false);
+    pub(crate) fn infantry_unlimbo(
+        &mut self,
+        id: usize,
+        coord: Coordinate,
+        dir: Dir,
+        scenario_init: bool,
+    ) -> bool {
+        let coord = self.closest_free_spot(coord, scenario_init);
         if coord == 0 {
             return false;
         }
         let cell = coord_cell(coord);
         self.infantry[id].coord = coord;
-        if self.infantry_can_enter_cell(id, i32::from(cell)) != crate::path::MoveType::Ok {
+        if !scenario_init
+            && self.infantry_can_enter_cell(id, i32::from(cell)) != crate::path::MoveType::Ok
+        {
             return false;
         }
         let object = ObjectRef::Infantry(id);

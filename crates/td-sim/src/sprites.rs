@@ -81,13 +81,19 @@ fn health_ratio(max: u16, strength: i16) -> u32 {
 pub fn building_frame(b: &Building, frame_count: u16) -> u16 {
     let class = b.class();
     let damaged = b.health_ratio() < 0x0080;
-    // Fetch_Stage. The obelisk isn't charging.
+    // Fetch_Stage, but the obelisk shows its charge.
     let mut shapenum = i32::from(b.stage.stage);
     if class.name == "OBLI" {
-        shapenum = 0;
+        shapenum = if b.is_charged {
+            3
+        } else if b.is_charging {
+            i32::from(b.stage.stage)
+        } else {
+            0
+        };
     }
     if class.is_turret_equipped {
-        shapenum = i32::from(BODY_SHAPE[facing_to_32(b.facing)]);
+        shapenum = i32::from(BODY_SHAPE[facing_to_32(b.facing.current)]);
         if class.name == "SAM" {
             // The launcher starts underground, where the frame comes from the
             // animation stage rather than the facing.
@@ -343,21 +349,11 @@ mod tests {
 
     fn building(name: &str, facing: Dir, ratio: u32) -> Building {
         let class = BuildingType::from_name(name).unwrap();
-        Building {
-            next: None,
-            discovered: 0,
-            radio: None,
-            missions: crate::mission::Missions::new(0),
-            bstate: Some(BSTATE_IDLE),
-            queued_bstate: None,
-            stage: idle_stage(class),
-            ready_to_commence: false,
-            btype: class.id,
-            house: House::Bad,
-            coord: 0x0A00_0A00,
-            facing,
-            strength: crate::fixed::fixed_to_cardinal(u32::from(class.max_strength), ratio) as i16,
-        }
+        let mut b = Building::new(class, House::Bad, 0x0A00_0A00, facing, 0);
+        b.bstate = Some(BSTATE_IDLE);
+        b.stage = idle_stage(class);
+        b.strength = crate::fixed::fixed_to_cardinal(u32::from(class.max_strength), ratio) as i16;
+        b
     }
 
     fn unit(name: &str, facing: Dir, turret: Dir) -> Unit {

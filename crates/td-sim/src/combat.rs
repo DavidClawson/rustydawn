@@ -82,6 +82,8 @@ pub const WARHEAD_FEEDME: u8 = 11;
 /// BulletType numbers: the flame and the laser.
 const BULLET_FLAME: u8 = 8;
 const BULLET_LASER: u8 = 12;
+/// C++ `SMUDGE_SCORCH1`.
+pub(crate) const SMUDGE_SCORCH1: i8 = 6;
 
 /// A soldier's, vehicle's, building's or aircraft's weapon state (C++
 /// TechnoClass and CrewClass members).
@@ -172,6 +174,7 @@ impl World {
         match object {
             ObjectRef::Infantry(i) => Some(&self.infantry[i].arms),
             ObjectRef::Unit(i) => Some(&self.units[i].arms),
+            ObjectRef::Building(i) => Some(&self.buildings[i].arms),
             _ => None,
         }
     }
@@ -180,6 +183,7 @@ impl World {
         match object {
             ObjectRef::Infantry(i) => Some(&mut self.infantry[i].arms),
             ObjectRef::Unit(i) => Some(&mut self.units[i].arms),
+            ObjectRef::Building(i) => Some(&mut self.buildings[i].arms),
             _ => None,
         }
     }
@@ -324,21 +328,64 @@ impl World {
     fn fire_data(&self, object: ObjectRef, which: i32) -> (Coordinate, i32) {
         match object {
             ObjectRef::Unit(i) => self.turret_fire_data(i, which),
+            ObjectRef::Building(i) => self.building_fire_data(i),
             _ => (self.fire_coord(object, which), 0),
+        }
+    }
+
+    /// Where a defensive building's gun sits, and how far its barrel reaches
+    /// (which counts towards its range).
+    ///
+    /// port: BUILDING.CPP BuildingClass::Fire_Data
+    fn building_fire_data(&self, id: usize) -> (Coordinate, i32) {
+        let b = &self.buildings[id];
+        let coord = b.center_coord();
+        match b.class().name {
+            "GTWR" | "ATWR" => (coord_move(coord, DIR_N, 0x0030), 0x0040),
+            "OBLI" => (
+                coord_move(coord_move(coord, DIR_N, 0x00A8), DIR_W, 0x0018),
+                0,
+            ),
+            "SAM" | "GUN" => (coord_move(coord, DIR_N, 0x0030), 0x0080),
+            _ => (coord, 0),
+        }
+    }
+
+    /// Where a defensive building's shots leave from: the end of a turret's
+    /// barrel, a guard tower's gun pointed at its target, the obelisk's tip.
+    ///
+    /// port: BUILDING.CPP BuildingClass::Fire_Coord
+    fn building_fire_coord(&self, id: usize) -> Coordinate {
+        let b = &self.buildings[id];
+        let coord = b.center_coord();
+        match b.class().name {
+            "GTWR" | "ATWR" => {
+                let coord = coord_move(coord, DIR_N, 0x0030);
+                match b.tar_com {
+                    Some(t) if self.target_legal(b.tar_com) => {
+                        coord_move(coord, direction(coord, self.target_coord(t)), 0x0040)
+                    }
+                    _ => coord,
+                }
+            }
+            "OBLI" => coord_move(coord_move(coord, DIR_N, 0x00A8), DIR_W, 0x0018),
+            "SAM" | "GUN" => coord_move(coord_move(coord, DIR_N, 0x0030), b.facing.current, 0x0080),
+            _ => coord,
         }
     }
 
     /// Where shots leave from: a soldier's gun, a little above its feet (a
     /// flamethrower's from its feet), or a vehicle's barrel.
     ///
-    /// Not ported yet: buildings and aircraft (their centres are used for
-    /// now; nothing of theirs fires yet).
+    /// Not ported yet: aircraft (their centres are used for now; nothing of
+    /// theirs fires yet).
     ///
     /// port: INFANTRY.CPP InfantryClass::Fire_Coord, TURRET.CPP
     /// TurretClass::Fire_Coord, OBJECT.CPP ObjectClass::Fire_Coord
     pub(crate) fn fire_coord(&self, object: ObjectRef, which: i32) -> Coordinate {
         match object {
             ObjectRef::Unit(i) => self.turret_fire_coord(i, which),
+            ObjectRef::Building(i) => self.building_fire_coord(i),
             ObjectRef::Infantry(i) => {
                 let soldier = &self.infantry[i];
                 if soldier.class().name == "E4" {
@@ -714,7 +761,7 @@ impl World {
     /// map, and picks at random among equal best.
     ///
     /// port: TECHNO.CPP TechnoClass::Greatest_Threat
-    fn techno_greatest_threat(&mut self, me: ObjectRef, method: u16) -> Option<Target> {
+    pub(crate) fn techno_greatest_threat(&mut self, me: ObjectRef, method: u16) -> Option<Target> {
         let mut mask = 0;
         if method & THREAT_CIVILIANS != 0 {
             mask |= MASK_BUILDING | MASK_INFANTRY | MASK_UNIT;
@@ -900,11 +947,12 @@ impl World {
 
     /// The best target for the object.
     ///
-    /// Not ported yet: buildings and aircraft, which find nothing.
+    /// Not ported yet: aircraft, which find nothing.
     pub(crate) fn greatest_threat(&mut self, object: ObjectRef, threat: u16) -> Option<Target> {
         match object {
             ObjectRef::Infantry(i) => self.infantry_greatest_threat(i, threat),
             ObjectRef::Unit(_) => self.foot_greatest_threat(object, threat),
+            ObjectRef::Building(i) => self.building_greatest_threat(i, threat),
             _ => None,
         }
     }
@@ -935,7 +983,12 @@ impl World {
     /// [`FireError::Ok`].
     ///
     /// port: TECHNO.CPP TechnoClass::Can_Fire
-    fn techno_can_fire(&self, object: ObjectRef, target: Option<Target>, which: i32) -> FireError {
+    pub(crate) fn techno_can_fire(
+        &self,
+        object: ObjectRef,
+        target: Option<Target>,
+        which: i32,
+    ) -> FireError {
         if !self.target_legal(target) {
             return FireError::Illegal;
         }
@@ -1030,7 +1083,9 @@ impl World {
     /// firing animation is over, nor while it is in an animation that can't be
     /// cut short, nor while walking (defender advantage is on in a campaign).
     ///
-    /// Not ported yet: buildings and aircraft.
+    /// Vehicles and buildings have their own rules.
+    ///
+    /// Not ported yet: aircraft.
     ///
     /// port: INFANTRY.CPP InfantryClass::Can_Fire
     pub(crate) fn can_fire(
@@ -1042,6 +1097,7 @@ impl World {
         let id = match object {
             ObjectRef::Infantry(id) => id,
             ObjectRef::Unit(id) => return self.unit_can_fire(id, target, which),
+            ObjectRef::Building(id) => return self.building_can_fire(id, target, which),
             _ => return self.techno_can_fire(object, target, which),
         };
         let soldier = &self.infantry[id];
@@ -1082,7 +1138,7 @@ impl World {
     /// weapon has one, bar the flamethrower's), and the obelisk's laser.
     ///
     /// port: TECHNO.CPP TechnoClass::Fire_At
-    fn techno_fire_at(
+    pub(crate) fn techno_fire_at(
         &mut self,
         object: ObjectRef,
         target: Option<Target>,
@@ -1168,20 +1224,21 @@ impl World {
                 self.sight_from(owner, cell, 1, false);
             }
         }
-        debug_assert!(
-            weapon.fires != BULLET_LASER,
-            "the obelisk's laser isn't ported"
-        );
+        // The obelisk's laser scorches the ground where it strikes. (The beam
+        // itself is only drawn.)
+        if weapon.fires == BULLET_LASER {
+            let scorch = self.rand.irandom(0, 5) as i8;
+            self.create_smudge(SMUDGE_SCORCH1 + scorch, target_coord);
+        }
         Some(bullet)
     }
 
     /// Which way shots leave: the way the object or its turret faces. The
-    /// rocket launcher's missiles leave tilted up towards north or south.
-    ///
-    /// Not ported yet: buildings' own directions.
+    /// rocket launcher's missiles leave tilted up towards north or south. A
+    /// building without a turret fires straight at its target.
     ///
     /// port: TECHNO.CPP TechnoClass::Fire_Direction, TURRET.CPP
-    /// TurretClass::Fire_Direction
+    /// TurretClass::Fire_Direction, BUILDING.CPP BuildingClass::Fire_Direction
     fn fire_direction(&self, object: ObjectRef) -> crate::dir::Dir {
         match object {
             ObjectRef::Infantry(i) => self.infantry[i].facing,
@@ -1211,6 +1268,15 @@ impl World {
                 turret.current
             }
             ObjectRef::Aircraft(i) => self.aircraft[i].facing,
+            ObjectRef::Building(i) => {
+                let b = &self.buildings[i];
+                match b.tar_com {
+                    _ if b.class().is_turret_equipped => b.facing.current,
+                    Some(t) => self.direction_to(object, t),
+                    // Direction(TARGET_NONE): towards the map's corner.
+                    None => direction(self.center_coord_of(object), 0),
+                }
+            }
             _ => 0,
         }
     }
@@ -1225,6 +1291,9 @@ impl World {
         target: Option<Target>,
         which: i32,
     ) -> Option<usize> {
+        if let ObjectRef::Building(id) = object {
+            return self.building_fire_at(id, target, which);
+        }
         let ObjectRef::Infantry(id) = object else {
             return self.techno_fire_at(object, target, which);
         };
@@ -1367,8 +1436,8 @@ impl World {
 
     /// Damages the object.
     ///
-    /// Not ported yet: buildings and aircraft being destroyed (they lose
-    /// strength, and stop at 0).
+    /// Not ported yet: aircraft being destroyed (they lose strength, and stop
+    /// at 0).
     pub(crate) fn take_damage(
         &mut self,
         object: ObjectRef,
@@ -1385,8 +1454,8 @@ impl World {
             ObjectRef::Aircraft(_) => {
                 self.foot_take_damage(object, damage, distance, warhead, source)
             }
-            ObjectRef::Building(_) => {
-                self.techno_take_damage(object, damage, distance, warhead, source)
+            ObjectRef::Building(i) => {
+                self.building_take_damage(i, damage, distance, warhead, source)
             }
             ObjectRef::Terrain(i) => self.terrain_take_damage(i, damage, distance, warhead, source),
             ObjectRef::Anim(_) | ObjectRef::Bullet(_) => DamageResult::None,
@@ -1482,7 +1551,7 @@ impl World {
     /// drops everything it was doing; otherwise an enemy's hit annoys it.
     ///
     /// port: TECHNO.CPP TechnoClass::Take_Damage
-    fn techno_take_damage(
+    pub(crate) fn techno_take_damage(
         &mut self,
         object: ObjectRef,
         damage: &mut i32,

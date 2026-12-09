@@ -1,0 +1,557 @@
+//! Buildings fighting: guard towers, turrets, the advanced guard tower and
+//! the obelisk find something in range, turn to face it if they have a
+//! turret, and fire; they fire back at whoever hurts them.
+//!
+//! Not ported yet: the SAM site, which rises out of the ground to fire at
+//! aircraft.
+//!
+//! port: BUILDING.CPP BuildingClass (Greatest_Threat, Can_Fire, Fire_At,
+//! Mission_Guard, Mission_Attack)
+
+use crate::anim::{ANIM_FIRE_MED, ANIM_FIRE_SMALL, ANIM_ON_FIRE_MED, ANIM_SMOKE_M};
+use crate::combat::{
+    DamageResult, FireError, SMUDGE_SCORCH1, THREAT_AIR, THREAT_AREA, THREAT_BOATS,
+    THREAT_BUILDINGS, THREAT_INFANTRY, THREAT_NORMAL, THREAT_RANGE, THREAT_VEHICLES, WARHEAD_FIRE,
+};
+use crate::coord::cell_coord;
+use crate::layer::ObjectRef;
+use crate::logic::TICKS_PER_SECOND;
+use crate::map::CellNumber;
+use crate::mission::{Countdown, Mission};
+use crate::smudge::SMUDGE_CRATER1;
+use crate::target::Target;
+use crate::world::World;
+use td_data::{BSTATE_IDLE, WEAPON_NONE};
+
+/// C++ `BULLET_BULLET`, `BULLET_LASER` and `BULLET_SPREADFIRE`.
+const BULLET_BULLET: u8 = 1;
+const BULLET_LASER: u8 = 12;
+const BULLET_SPREADFIRE: u8 = 16;
+/// C++ `ANIM_MUZZLE_FLASH` and `ANIM_GUN_N`.
+const ANIM_MUZZLE_FLASH: i8 = 34;
+const ANIM_GUN_N: i8 = 50;
+/// C++ `ANIM_ON_FIRE_SMALL` and `ANIM_ON_FIRE_BIG`.
+const ANIM_ON_FIRE_SMALL: i8 = 39;
+const ANIM_ON_FIRE_BIG: i8 = 41;
+
+impl World {
+    /// What a building would fire at: soldiers, vehicles and boats in range
+    /// (a computer's buildings fire at buildings too), and aircraft for an
+    /// anti-aircraft weapon. The SAM site looks twice as far, for aircraft
+    /// only.
+    ///
+    /// port: BUILDING.CPP BuildingClass::Greatest_Threat
+    pub(crate) fn building_greatest_threat(
+        &mut self,
+        id: usize,
+        mut threat: u16,
+    ) -> Option<Target> {
+        let b = &self.buildings[id];
+        let class = b.class();
+        if class.name != "SAM" {
+            threat |= THREAT_INFANTRY | THREAT_BOATS | THREAT_VEHICLES | THREAT_RANGE;
+            if !self.is_human(b.house) {
+                threat |= THREAT_BUILDINGS;
+            }
+        } else {
+            threat |= THREAT_AREA;
+        }
+        if td_data::WeaponType::get(class.primary).is_some_and(|w| w.bullet().is_antiaircraft) {
+            threat |= THREAT_AIR;
+        }
+        self.techno_greatest_threat(ObjectRef::Building(id), threat)
+    }
+
+    /// Why a building can't fire now: a turret still turning, or pointing
+    /// more than about 11 degrees off; the advanced guard tower short of
+    /// power; the obelisk not yet charged.
+    ///
+    /// port: BUILDING.CPP BuildingClass::Can_Fire
+    pub(crate) fn building_can_fire(
+        &self,
+        id: usize,
+        target: Option<Target>,
+        which: i32,
+    ) -> FireError {
+        let object = ObjectRef::Building(id);
+        let fire = self.techno_can_fire(object, target, which);
+        if fire != FireError::Ok {
+            return fire;
+        }
+        let b = &self.buildings[id];
+        let class = b.class();
+        if class.is_turret_equipped {
+            if b.facing.is_rotating() {
+                return FireError::Rotating;
+            }
+            let tar_com = b.tar_com.expect("it can fire, so it has a target");
+            if b.facing
+                .difference_to(self.direction_to(object, tar_com))
+                .abs()
+                > 8
+            {
+                return FireError::Facing;
+            }
+        }
+        if class.name == "ATWR" && self.power_fraction(b.house) < 0x100 {
+            return FireError::Busy;
+        }
+        if class.name == "OBLI" && !b.is_charged {
+            return FireError::Busy;
+        }
+        FireError::Ok
+    }
+
+    /// Fires, with a flash at the barrel: a machine-gun flash pointing the
+    /// way the building faces for small arms, none for the guard tower's
+    /// chain gun, a muzzle flash otherwise. Firing uses up the obelisk's
+    /// charge.
+    ///
+    /// port: BUILDING.CPP BuildingClass::Fire_At
+    pub(crate) fn building_fire_at(
+        &mut self,
+        id: usize,
+        target: Option<Target>,
+        which: i32,
+    ) -> Option<usize> {
+        let object = ObjectRef::Building(id);
+        let bullet = self.techno_fire_at(object, target, which)?;
+        let class = self.buildings[id].class();
+        debug_assert!(class.name != "SAM", "the SAM site isn't ported");
+        let fires = self.weapon(object, which).expect("it fired it").fires;
+        let anim = if fires == BULLET_BULLET {
+            let facing = crate::dir::dir_facing(self.buildings[id].facing.current);
+            Some(ANIM_GUN_N + facing as i8)
+        } else {
+            match fires {
+                BULLET_SPREADFIRE => None,
+                BULLET_LASER => {
+                    let b = &mut self.buildings[id];
+                    b.is_charging = false;
+                    b.is_charged = false;
+                    b.stage.stage = 0;
+                    b.stage.set_rate(0);
+                    None
+                }
+                _ => Some(ANIM_MUZZLE_FLASH),
+            }
+        };
+        if let Some(anim) = anim {
+            let at = self.fire_coord(object, which);
+            if let Some(a) = self.create_anim(anim, at, 0, 1) {
+                self.anim_attach_to(a, object);
+            }
+        }
+        Some(bullet)
+    }
+
+    /// The guard mission for a building. An armed one looks for something
+    /// in range and attacks it; any other plays its idle animation.
+    ///
+    /// Not ported yet: the repair bay starting on a vehicle that has driven
+    /// on.
+    ///
+    /// port: BUILDING.CPP BuildingClass::Mission_Guard
+    pub(crate) fn building_mission_guard(&mut self, id: usize) -> i32 {
+        let object = ObjectRef::Building(id);
+        if self.buildings[id].class().primary != WEAPON_NONE {
+            self.buildings[id].ready_to_commence = true;
+            if !self.target_legal(self.buildings[id].tar_com) {
+                let target = self.greatest_threat(object, THREAT_NORMAL);
+                self.assign_target(object, target);
+            }
+            if self.target_legal(self.buildings[id].tar_com) {
+                self.assign_mission(object, Mission::Attack);
+                return 1;
+            }
+            return TICKS_PER_SECOND / 2;
+        }
+        // Status 0 begins the idle animation; after that it just waits.
+        if self.buildings[id].missions.status == 0 {
+            self.begin_mode(id, BSTATE_IDLE, false);
+            self.buildings[id].missions.status = 1;
+        }
+        TICKS_PER_SECOND * 5
+    }
+
+    /// The attack mission for a building: fire when it can, turn a turret
+    /// towards the target, and go back to guarding once the target is gone
+    /// or out of range.
+    ///
+    /// port: BUILDING.CPP BuildingClass::Mission_Attack
+    pub(crate) fn building_mission_attack(&mut self, id: usize) -> i32 {
+        let object = ObjectRef::Building(id);
+        debug_assert!(
+            self.buildings[id].class().name != "SAM",
+            "the SAM site isn't ported"
+        );
+        self.buildings[id].ready_to_commence = true;
+        let tar_com = self.buildings[id].tar_com;
+        match self.can_fire(object, tar_com, 0) {
+            FireError::Illegal | FireError::Cant | FireError::Range | FireError::Ammo => {
+                self.assign_target(object, None);
+                self.assign_mission(object, Mission::Guard);
+                self.commence(object);
+            }
+            FireError::Facing => {
+                let dir = self.direction_to(object, tar_com.expect("it is legal"));
+                self.buildings[id].facing.desired = dir;
+                return 2;
+            }
+            FireError::Rearm | FireError::Busy => return 1,
+            FireError::Cloaked => {
+                debug_assert!(false, "buildings don't cloak");
+            }
+            FireError::Ok => {
+                self.fire_at(object, tar_com, 0);
+                return 1;
+            }
+            // Buildings don't move or turn while firing.
+            FireError::Moving | FireError::Rotating => {}
+        }
+        TICKS_PER_SECOND
+    }
+}
+
+impl World {
+    /// Damage to a building. Crossing half strength, or being hit while below
+    /// it, sets small fires on some of its cells (more, and bigger, from
+    /// fire); an armed building (but the SAM site) with nothing in range
+    /// turns on an enemy that hurts it, if the computer owns it.
+    ///
+    /// Destroyed, it leaves a crater in each cell, with fires and a fireball,
+    /// and its rubble a few frames later.
+    ///
+    /// Not ported yet: the temple's weakness to
+    /// the ion cannon, the SAM site's armour while underground, the oil
+    /// pump's fire, the player's base-under-attack warning, and the
+    /// computer calling defenders to an unarmed building.
+    ///
+    /// port: BUILDING.CPP BuildingClass::Take_Damage
+    pub(crate) fn building_take_damage(
+        &mut self,
+        id: usize,
+        damage: &mut i32,
+        distance: i32,
+        warhead: u8,
+        source: Option<ObjectRef>,
+    ) -> DamageResult {
+        let object = ObjectRef::Building(id);
+        if source == Some(object) {
+            return DamageResult::None;
+        }
+        let class = self.buildings[id].class();
+        let house = self.buildings[id].house;
+        // TechnoClass::Base_Is_Attacked.
+        debug_assert!(
+            class.primary != WEAPON_NONE
+                || self.is_human(house)
+                || !source.is_some_and(|s| {
+                    matches!(s, ObjectRef::Infantry(_) | ObjectRef::Unit(_))
+                        && !self.is_ally(house, self.owner_of(s))
+                })
+                || (self.infantry.iter().all(|(_, s)| s.house != house)
+                    && self.units.iter().all(|(_, u)| u.house != house)),
+            "the computer calling defenders to its base isn't ported"
+        );
+        debug_assert!(class.name != "SAM", "the SAM site isn't ported");
+        debug_assert!(
+            class.name != "TMPL" || warhead != crate::combat::WARHEAD_PB,
+            "the ion cannon against the temple isn't ported"
+        );
+        let result = self.techno_take_damage(object, damage, distance, warhead, source);
+        match result {
+            DamageResult::Destroyed => {
+                // (Nothing is ever loaded into a building.) A crater in each
+                // cell, maybe fires, and a fireball.
+                let cell = i32::from(self.buildings[id].cell());
+                for &offset in class.occupy {
+                    let at = cell_coord((cell + i32::from(offset)) as CellNumber);
+                    let crater = self.rand.irandom(0, 5) as i8;
+                    self.create_smudge(SMUDGE_CRATER1 + crater, at);
+                    if self.rand.irandom(0, 1) == 0 {
+                        // The compiler evaluates the arguments right to left.
+                        let loops = self.rand.irandom(1, 3) as i8;
+                        let delay = self.rand.irandom(0, 7) as u8;
+                        let spot = self.coord_scatter(at, 0x0080);
+                        self.create_anim(ANIM_FIRE_SMALL, spot, delay, loops);
+                        if self.rand.irandom(0, 1) == 0 {
+                            let loops = self.rand.irandom(1, 3) as i8;
+                            let delay = self.rand.irandom(0, 7) as u8;
+                            let spot = self.coord_scatter(at, 0x0040);
+                            self.create_anim(ANIM_FIRE_MED, spot, delay, loops);
+                        }
+                    }
+                    let delay = self.rand.irandom(0, 3) as u8;
+                    let spot = self.coord_scatter(at, 0x0040);
+                    self.create_anim(ANIM_FBALL1, spot, delay, 1);
+                }
+                // The rubble is left eight frames on (at once if it was
+                // being sold).
+                let frame = self.frame;
+                let b = &mut self.buildings[id];
+                if b.missions.current == Some(Mission::Deconstruction) {
+                    b.count_down = Countdown::new(frame, 0);
+                    b.stage.set_rate(0);
+                } else {
+                    b.count_down = Countdown::new(frame, 8);
+                }
+                // (An early win, which ends the game when a house loses its
+                // last building, is off.)
+            }
+            DamageResult::Half | DamageResult::Major => {
+                debug_assert!(class.name != "V19", "the oil pump's fire isn't ported");
+                let cell = i32::from(self.buildings[id].cell());
+                for &offset in class.occupy {
+                    let at = cell_coord((cell + i32::from(offset)) as CellNumber);
+                    let anim = if warhead == WARHEAD_FIRE {
+                        match self.rand.irandom(0, 13) {
+                            0..=4 => {
+                                let loops = self.rand.irandom(1, 3) as i8;
+                                let at = self.coord_scatter(at, 0x0060);
+                                self.create_anim(ANIM_ON_FIRE_SMALL, at, 0, loops)
+                            }
+                            5..=7 => {
+                                let loops = self.rand.irandom(1, 3) as i8;
+                                let at = self.coord_scatter(at, 0x0060);
+                                self.create_anim(ANIM_ON_FIRE_MED, at, 0, loops)
+                            }
+                            8 => {
+                                let at = self.coord_scatter(at, 0x0060);
+                                self.create_anim(ANIM_ON_FIRE_BIG, at, 0, 1)
+                            }
+                            _ => None,
+                        }
+                    } else if self.rand.irandom(0, 1) == 0 {
+                        // The compiler evaluates the arguments right to left.
+                        let loops = self.rand.irandom(1, 3) as i8;
+                        let delay = self.rand.irandom(0, 7) as u8;
+                        let at = self.coord_scatter(at, 0x0060);
+                        self.create_anim(ANIM_FIRE_SMALL, at, delay, loops)
+                    } else {
+                        None
+                    };
+                    if let Some(a) = anim {
+                        self.anim_attach_to(a, object);
+                    }
+                }
+            }
+            DamageResult::Light | DamageResult::None => {}
+        }
+        if let Some(source) = source
+            && result != DamageResult::None
+        {
+            let b = &self.buildings[id];
+            if class.name != "SAM"
+                && !self.is_ally(house, self.owner_of(source))
+                && class.primary != WEAPON_NONE
+                && (!self.target_legal(b.tar_com)
+                    || !self.in_range_target(object, b.tar_com, 0, true))
+            {
+                // (Smart defence is off in a campaign.)
+                if !matches!(source, ObjectRef::Aircraft(_)) && !self.is_human(house) {
+                    self.assign_target(object, Some(Target::Object(source)));
+                } else if !self.buildings[id].facing.is_rotating() {
+                    // Random_Pick(DIR_N, DIR_MAX), DIR_MAX being 254.
+                    let dir = self.rand.irandom(0, 254) as u8;
+                    self.buildings[id].facing.desired = dir;
+                }
+            }
+        }
+        result
+    }
+}
+
+/// C++ `ANIM_FBALL1`.
+const ANIM_FBALL1: i8 = 0;
+
+impl World {
+    /// Clears away a destroyed building: it stops using and making power and
+    /// comes off the map, taking its concrete with it, then leaves its
+    /// rubble, and is gone.
+    ///
+    /// port: BUILDING.CPP BuildingClass::AI (Strength 0), BuildingClass::Limbo,
+    /// OBJECT.CPP ObjectClass::Limbo, BuildingClass::Mark (MARK_UP), SMUDGE.CPP
+    /// SmudgeClass::Disown, BuildingClass::~BuildingClass
+    pub(crate) fn building_crumble(&mut self, id: usize) {
+        let object = ObjectRef::Building(id);
+        let b = &self.buildings[id];
+        // BuildingClass::Limbo. (No factories, Tiberium storage or sidebar
+        // yet.)
+        let h = b.house as usize;
+        self.power[h] -= b.power_output();
+        self.drain[h] -= i32::from(b.class().drain);
+        // ObjectClass::Limbo.
+        self.detach_all(object);
+        self.pick_up(object);
+        // BuildingClass::Mark (MARK_UP): its concrete goes too, except under
+        // a wall.
+        let class = self.buildings[id].class();
+        let origin = i32::from(self.buildings[id].cell());
+        if let Some((bib, at)) = crate::building::bib_and_offset(class, origin) {
+            for h in 0..i32::from(bib.height) {
+                for w in 0..i32::from(bib.width) {
+                    let n = (at + w + h * 64) as usize;
+                    let c = &mut self.cells[n];
+                    if !c.overlay_type().is_some_and(|o| o.is_wall) {
+                        c.smudge = -1;
+                        c.smudge_data = 0;
+                        c.owner = None;
+                    }
+                }
+            }
+        }
+        self.layer.remove(object);
+        if let Some(at) = self.logic.iter().position(|&o| o == object) {
+            self.logic.remove(at);
+        }
+        self.drop_debris(id);
+        self.buildings.free(id);
+    }
+
+    /// What's left of a destroyed building, cell by cell: sometimes a
+    /// survivor, who runs and then hunts (or guards, for the player); smoke
+    /// half the time; and a scorch mark or a crater.
+    ///
+    /// Not ported yet: Dr. Chan in the Nod mission, and the survivors who
+    /// attack whoever planted the explosives that blew the building up
+    /// (there are no commandos yet).
+    ///
+    /// port: BUILDING.CPP BuildingClass::Drop_Debris, BuildingClass::Crew_Type,
+    /// TECHNO.CPP TechnoClass::Crew_Type
+    fn drop_debris(&mut self, id: usize) {
+        let b = &self.buildings[id];
+        let class = b.class();
+        let house = b.house;
+        debug_assert!(
+            class.name != "MISS",
+            "the mission building's Dr. Chan isn't ported"
+        );
+        let cell = i32::from(b.cell());
+        // A building sold to the player is no WhomToRepay (no engineers or
+        // commandos yet), and nothing is captured.
+        let odds = 2;
+        for &offset in class.occupy {
+            let newcell = (cell + i32::from(offset)) as CellNumber;
+            let at = cell_coord(newcell);
+            // (The house isn't about to blow up: winning and losing aren't
+            // ported.)
+            if self.rand.irandom(0, odds) == 1 {
+                let crew = self.building_crew_type(id);
+                let crew = td_data::InfantryType::get(crew).expect("crew types exist");
+                debug_assert!(
+                    !crew.is_civilian,
+                    "technicians from buildings aren't ported"
+                );
+                if let Some(i) = self.create_infantry(crew, house) {
+                    if self.infantry_unlimbo(i, at, crate::dir::DIR_N, true) {
+                        let max = i32::from(self.infantry[i].class().strength);
+                        self.infantry[i].strength = self.rand.irandom(5, max) as i16;
+                        self.infantry_scatter(i, 0, true, false);
+                        let mission = if self.is_human(house) {
+                            Mission::Guard
+                        } else {
+                            Mission::Hunt
+                        };
+                        self.assign_mission(ObjectRef::Infantry(i), mission);
+                    } else {
+                        self.infantry.free(i);
+                    }
+                }
+            }
+            if self.rand.irandom(0, 5) <= 2 {
+                // The compiler evaluates the arguments right to left.
+                let loops = self.rand.irandom(1, 2) as i8;
+                let delay = self.rand.irandom(0, 5) as u8;
+                let spot = self.coord_scatter(at, 0x0050);
+                self.create_anim(ANIM_SMOKE_M, spot, delay, loops);
+            }
+            if self.rand.irandom(0, 3) == 0 {
+                let scorch = self.rand.irandom(0, 5) as i8;
+                self.create_smudge(SMUDGE_SCORCH1 + scorch, at);
+            } else {
+                let crater = self.rand.irandom(0, 5) as i8;
+                let spot = self.coord_scatter(at, 0x0080);
+                self.create_smudge(SMUDGE_CRATER1 + crater, spot);
+            }
+        }
+    }
+
+    /// The soldier who runs out of a destroyed building: a rifleman, now and
+    /// then a civilian from an unarmed building (always from a Tiberium
+    /// silo), and any civilian from a neutral one.
+    ///
+    /// An engineer sometimes runs out of the player's construction yard.
+    fn building_crew_type(&mut self, id: usize) -> i8 {
+        const E1: i8 = 0;
+        // The engineer, E6 in scenarios (C++ `INFANTRY_E7`).
+        const E7: i8 = 5;
+        const C1: i8 = 7;
+        const C7: i8 = 13;
+        const C9: i8 = 15;
+        let b = &self.buildings[id];
+        let class = b.class();
+        let house = b.house;
+        match class.name {
+            "SILO" => return if self.rand.irandom(0, 1) == 0 { C1 } else { C7 },
+            "FACT" if self.is_human(house) && self.rand.irandom(0, 3) == 0 => return E7,
+            _ => {}
+        }
+        if self.act_like(house) == crate::house::House::Neutral {
+            return self.rand.irandom(i32::from(C1), i32::from(C9)) as i8;
+        }
+        if class.primary == WEAPON_NONE && self.rand.irandom(0, 6) == 1 {
+            return if self.rand.irandom(0, 1) == 0 { C1 } else { C7 };
+        }
+        E1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use td_data::Theater;
+    use td_formats::Profile;
+
+    use crate::coord::{Coordinate, coord_x, coord_y};
+    use crate::house::House;
+    use crate::layer::ObjectRef;
+    use crate::target::Target;
+    use crate::world::World;
+
+    #[test]
+    fn power_fraction_is_output_over_use() {
+        let mut world = World::for_tests(Theater::Temperate);
+        let h = House::Bad as usize;
+        assert_eq!(world.power_fraction(House::Bad), 0, "no power at all");
+        world.power[h] = 100;
+        assert_eq!(world.power_fraction(House::Bad), 0x100, "nothing uses it");
+        world.drain[h] = 170;
+        assert_eq!(
+            world.power_fraction(House::Bad),
+            150,
+            "an obelisk and a tower on 100"
+        );
+        world.power[h] = 200;
+        assert!(world.power_fraction(House::Bad) >= 0x100);
+    }
+
+    #[test]
+    fn a_guard_tower_fires_from_its_gun_pointed_at_the_target() {
+        let ini = Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[INFANTRY]\r\n\
+              0=GoodGuy,E1,256,1558,0,Guard,192,None\r\n1=GoodGuy,E1,256,1492,0,Guard,192,None\r\n\
+              [STRUCTURES]\r\n0=BadGuy,GTWR,256,1555,0,None\r\n",
+        );
+        let mut world = World::for_scenario("TOWER", &ini, Theater::Temperate);
+        crate::infantry::read_ini(&ini, &mut world);
+        crate::building::read_ini(&ini, &mut world);
+        let tower = ObjectRef::Building(0);
+        let target = Some(Target::Object(ObjectRef::Infantry(1)));
+        // The tower only takes a target in range.
+        world.assign_target(tower, target);
+        assert_eq!(world.buildings[0].tar_com, target);
+        // Where the real game puts its first muzzle flash (TOWER.INI, tick 2).
+        let at = |c: Coordinate| (coord_x(c), coord_y(c));
+        assert_eq!(at(world.fire_coord(tower, 0)), (5042, 6186));
+    }
+}

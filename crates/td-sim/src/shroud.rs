@@ -246,9 +246,7 @@ impl World {
         }
     }
 
-    /// Puts an object into the cells it covers.
-    ///
-    /// Not ported: the overlap list, which only marks cells for redrawing.
+    /// Puts an object into the cells it covers, and the cells it overlaps.
     ///
     /// port: MAP.CPP MapClass::Place_Down
     pub(crate) fn place_down(&mut self, object: ObjectRef) {
@@ -258,6 +256,32 @@ impl World {
             if (0..MAP_CELL_TOTAL as i32).contains(&n) {
                 self.occupy_down(n as CellNumber, object);
                 self.cells[n as usize].recalc_attributes();
+            }
+        }
+        self.overlap_down(object);
+    }
+
+    /// Puts an object into the cells it overlaps (drawn over, not
+    /// occupied): one that overlaps a cell the player can see is revealed to
+    /// them. Only buildings' overlaps are known so far.
+    ///
+    /// Not ported yet: the overlaps of vehicles, soldiers and aircraft, which
+    /// follow their sprites' size (`Coord_Spillage_List`), and of trees
+    /// (which have nothing to reveal); and the cells' lists of overlappers,
+    /// which are only used for drawing.
+    ///
+    /// port: MAP.CPP MapClass::Overlap_Down, CELL.CPP CellClass::Overlap_Down
+    pub(crate) fn overlap_down(&mut self, object: ObjectRef) {
+        let ObjectRef::Building(id) = object else {
+            return;
+        };
+        let origin = i32::from(coord_cell(self.buildings[id].coord));
+        let player = self.scenario.player;
+        for &offset in self.buildings[id].class().overlap {
+            let n = origin + i32::from(offset);
+            if (0..MAP_CELL_TOTAL as i32).contains(&n) && self.cells[n as usize].is_visible(player)
+            {
+                self.revealed(object, player);
             }
         }
     }
@@ -551,12 +575,15 @@ impl World {
     /// A building's opening: a helipad comes with an aircraft parked on it, an
     /// Orca for GDI and an attack helicopter for anyone else.
     ///
-    /// Not ported: power output and drain. A refinery's free harvester doesn't
-    /// come while a scenario loads.
+    /// It starts using power. A refinery's free harvester doesn't come while a
+    /// scenario loads.
+    ///
+    /// Not ported: Tiberium storage.
     ///
     /// port: BUILDING.CPP BuildingClass::Grand_Opening
     fn grand_opening(&mut self, building: usize) {
         let b = &self.buildings[building];
+        self.drain[b.house as usize] += i32::from(b.class().drain);
         if b.class().name != "HPAD" {
             return;
         }

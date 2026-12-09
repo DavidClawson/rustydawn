@@ -378,7 +378,9 @@ impl World {
                     if class.explosion != -1
                         && let Some(anim) = self.create_anim(class.explosion, at, 0, 1)
                     {
-                        self.anims[anim].sort_target = tar_com;
+                        // Read again: the explosion lets go of a target it
+                        // destroys.
+                        self.anims[anim].sort_target = self.bullets[id].tar_com;
                     }
                     self.delete_bullet(id);
                 }

@@ -26,11 +26,16 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `CREW.INI` | `TANKS.INI` with a computer jeep in place of the light tank: the jeep is destroyed and its crewman climbs out, scatters, and hunts the tank. |
 | `CRUSH.INI` | A computer medium tank beside two of the player's riflemen, a cell apart: it shells them, their rifles provoke it, and it drives over each in turn. The player's power plant, far off, is only there to be seen. |
 | `JEEP.INI` | The player's jeep on guard against two computer riflemen: its machine gun, and the riflemen fighting back. |
+| `TOWER.INI` | A computer guard tower with no power plant, and two of the player's riflemen, one in its range only. The tower picks one, fires its chain gun, takes rifle fire and turns on whoever hurts it; once a minute, short of power, it loses a point of strength. |
+| `TURRET.INI` | A computer turret against two riflemen and a medium tank on different sides: the turret turns to each target, fires, and is destroyed (craters, fires, fireballs, then its rubble). Nobody survives it. |
+| `RUBBLE.INI` | Two computer tanks shelling the player's power plant: fires once it is badly hurt, its power falling with its strength, and its destruction, with two riflemen running out of the ruins. |
+| `OBELISK.INI` | A computer obelisk and advanced guard tower on an advanced power plant, against two riflemen and a medium tank: the obelisk charges and fires its laser (scorching the ground), the tower fires its missiles. |
+| `LOWPOWER.INI` | `OBELISK.INI` on an ordinary power plant, too little for both: the obelisk never charges, and the tower only fires once the tank has destroyed the obelisk. |
+| `SCATTER.INI` | From `SCATTER.CMD`: the player's medium tank, jeep, riflemen and grenadier scatter; again while still moving (the vehicles ignore it); and again once stopped. |
 | `WALK.INI` | Soldiers walking, from `WALK.CMD`: a rifleman round a line of trees and back (the pathfinder, spots, the move flash), two sent together to one cell (only the first answers), a grenadier and Rambo sent onto a power plant (no flash; they stop beside it), and a civilian stopped partway (it forgets the rest of its path). |
 
 A map can have a command log beside it with the same name ending `.CMD`
 (the format is in `td_sim::command`); `compare.py` plays it in both engines.
-Scattering isn't ported yet, so no log uses `scatter`.
 
 They are plain scenario INI files with CRLF line endings, like the game's own.
 There is no `[TEMPLATE]` or BIN file, so every cell is clear ground. Neither INI
@@ -39,12 +44,16 @@ parser takes comments, so notes about a map go here rather than in the file.
 Keep each map to what is ported. Anything that isn't will make the two engines
 part, often far from where the map's subject is. Things to keep out so far:
 
-- **Power shortages.** A house with less power than its buildings drain damages
-  them once a minute. Give each house that has buildings a power plant.
-- **Enemies a building or aircraft can find.** Soldiers and vehicles pick
-  targets and fire; buildings and aircraft don't yet. The computer's armed
-  helicopter finds the player's units across the whole map, so it gets a map
-  of its own.
+- **Aircraft, and SAM sites.** Aircraft don't fly or fight yet, so a SAM site
+  has nothing to do. The computer's armed helicopter finds the player's units
+  across the whole map, so it gets a map of its own.
+- **The computer's unarmed buildings under attack.** The computer calls its
+  soldiers and vehicles to defend them (`Base_Is_Attacked`), which isn't
+  ported; nor are its repairs (it needs 1,000 credits) or selling off a
+  building (from the third mission on). Test maps have no money.
+- **Civilians from a destroyed building.** An unarmed building sometimes
+  leaves a civilian, who may be a technician; which buildings make
+  technicians isn't known yet.
 - **One turn removing two objects ahead of it in the logic.** The real game
   steps back through its object list by one for each object removed during a
   turn, as if each had come earlier; when the first object (a tank crushing
