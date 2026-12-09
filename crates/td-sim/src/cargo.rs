@@ -1,0 +1,435 @@
+//! Transports carrying others: passengers are taken out of the world while
+//! carried. The armoured personnel carrier lets them out through its door;
+//! the transport helicopter lands and lets them out one at a time, each held
+//! by radio until clear of it. A destroyed carrier's passengers climb out
+//! where they can, and die where they can't (or, in an aircraft, at all).
+//!
+//! Not ported yet: loading (soldiers boarding a carrier), the hovercraft,
+//! and the cargo plane.
+//!
+//! port: CARGO.H CargoClass, CARGO.CPP, UNIT.CPP UnitClass::Mission_Unload
+//! (the APC), UnitClass::Desired_Load_Dir, UnitClass::APC_Open_Door,
+//! UnitClass::APC_Close_Door, AIRCRAFT.CPP AircraftClass::Mission_Unload
+//! (the helicopter), AircraftClass::Exit_Object
+
+use crate::aircraft::FLIGHT_LEVEL;
+use crate::coord::{coord_cell, coord_move};
+use crate::dir::{DIR_N, DIR_NE, DIR_S, Dir, dir_facing, facing_dir};
+use crate::harvest::Radio;
+use crate::layer::ObjectRef;
+use crate::logic::TICKS_PER_SECOND;
+use crate::map::CellNumber;
+use crate::mission::Mission;
+use crate::path::{MoveType, adjacent};
+use crate::target::Target;
+use crate::world::World;
+
+/// The direction one quarter-turn left of north-west (C++ `DIR_NW`).
+const DIR_NW: Dir = 224;
+
+/// The steps of the APC's unload mission.
+const INITIAL_CHECK: i32 = 0;
+const MANEUVERING: i32 = 1;
+const OPENING_DOOR: i32 = 2;
+const UNLOADING: i32 = 3;
+const CLOSING_DOOR: i32 = 4;
+
+impl World {
+    /// Takes passengers aboard a vehicle: the first goes into limbo (the
+    /// others are already there), and all go to the front of the hold.
+    ///
+    /// port: CARGO.CPP CargoClass::Attach
+    pub(crate) fn unit_attach(&mut self, carrier: usize, passengers: &[ObjectRef]) {
+        let Some(&first) = passengers.first() else {
+            return;
+        };
+        debug_assert!(
+            matches!(first, ObjectRef::Infantry(i) if !self.infantry[i].foot.is_down),
+            "boarding a vehicle isn't ported"
+        );
+        self.units[carrier]
+            .cargo
+            .splice(0..0, passengers.iter().copied());
+    }
+
+    /// Takes passengers aboard an aircraft (all already in limbo).
+    ///
+    /// port: CARGO.CPP CargoClass::Attach
+    pub(crate) fn aircraft_attach(&mut self, carrier: usize, passengers: &[ObjectRef]) {
+        debug_assert!(
+            passengers
+                .iter()
+                .all(|&p| matches!(p, ObjectRef::Infantry(i) if !self.infantry[i].foot.is_down)),
+            "boarding an aircraft isn't ported"
+        );
+        self.aircraft[carrier]
+            .cargo
+            .splice(0..0, passengers.iter().copied());
+    }
+
+    /// Takes the first passenger out of the hold (still in limbo).
+    ///
+    /// port: CARGO.CPP CargoClass::Detach_Object
+    pub(crate) fn unit_detach_object(&mut self, carrier: usize) -> Option<ObjectRef> {
+        let cargo = &mut self.units[carrier].cargo;
+        (!cargo.is_empty()).then(|| cargo.remove(0))
+    }
+
+    /// The APC's door opens (quickly when it faces north-east or north-west,
+    /// the two ways it can be drawn open), unless it is moving or turning.
+    ///
+    /// port: UNIT.CPP UnitClass::APC_Open_Door
+    fn apc_open_door(&mut self, id: usize) {
+        let unit = &mut self.units[id];
+        // (The original's `IsRotating` is never set, so a turning vehicle
+        // opens its door too.)
+        if !unit.foot.is_driving && !unit.drive.is_rotating {
+            let rate = if matches!(unit.facing.current, DIR_NW | DIR_NE) {
+                10
+            } else {
+                1
+            };
+            unit.door.open(rate, 2);
+        }
+    }
+
+    /// port: UNIT.CPP UnitClass::APC_Close_Door
+    pub(crate) fn apc_close_door(&mut self, id: usize) {
+        self.units[id].door.close(10, 2);
+    }
+
+    /// The way for passengers to get out: the open, friendly neighbouring
+    /// cell nearest behind the vehicle (but not straight south, and better
+    /// south-west or south-east), and the direction to turn to so the door
+    /// faces it. No cell if none is any good.
+    ///
+    /// port: UNIT.CPP UnitClass::Desired_Load_Dir (with no passenger)
+    fn desired_load_dir(&self, id: usize) -> (Dir, Option<CellNumber>) {
+        const FACING_S: u8 = 4;
+        const FACING_SE: u8 = 3;
+        const FACING_SW: u8 = 5;
+        let unit = &self.units[id];
+        let faceto = unit.facing.current.wrapping_add(DIR_S);
+        let here = i32::from(coord_cell(unit.coord));
+        let mut bestval = -1;
+        let mut bestdir = 0;
+        for face in 0..8u8 {
+            let cellnum = adjacent(here, face as i8);
+            let cell = &self.cells[(cellnum & 0xFFF) as usize];
+            let mut value = if cell.land.speed(td_data::SpeedType::Foot) == 0
+                || cell.building
+                || cell.vehicle
+                || cell.has_terrain
+                || cell.spots & 0x1F == 0x1F
+                || self
+                    .cell_techno(cellnum as CellNumber)
+                    .is_some_and(|t| !self.is_ally(unit.house, self.owner_of(t)))
+            {
+                -128
+            } else {
+                128
+            };
+            // Dir_Diff takes the two as signed bytes, unwrapped.
+            let diff = i32::from(faceto as i8) - i32::from(facing_dir(face) as i8);
+            value -= diff.abs();
+            if face == FACING_S {
+                value -= 100;
+            }
+            if face == FACING_SW || face == FACING_SE {
+                value += 64;
+            }
+            if bestval == -1 || value > bestval {
+                bestval = value;
+                bestdir = face;
+            }
+        }
+        if bestval > 0 {
+            const DESIRED_TO_ACTUAL: [Dir; 8] = [
+                DIR_S, 160, // DIR_SW
+                DIR_NW, DIR_NW, DIR_NE, DIR_NE, DIR_NE, 96, // DIR_SE
+            ];
+            let cell = adjacent(here, bestdir as i8) as CellNumber;
+            return (DESIRED_TO_ACTUAL[usize::from(bestdir)], Some(cell));
+        }
+        (DIR_S, None)
+    }
+
+    /// The APC unloading: turn the door towards open ground, open it, let
+    /// the passengers out one a turn (each to a free neighbouring cell,
+    /// moving into it), then close the door and guard. One that can't get
+    /// out goes back in, and the door closes.
+    ///
+    /// port: UNIT.CPP UnitClass::Mission_Unload (the APC)
+    pub(crate) fn unit_mission_unload(&mut self, id: usize) -> i32 {
+        let class = self.units[id].class();
+        debug_assert!(
+            class.name == "APC",
+            "unloading a {} isn't ported",
+            class.name
+        );
+        let object = ObjectRef::Unit(id);
+        match self.units[id].missions.status {
+            INITIAL_CHECK => {
+                let (dir, cell) = self.desired_load_dir(id);
+                if !self.units[id].cargo.is_empty() && cell.is_some_and(|c| c != 0) {
+                    self.do_turn(id, dir);
+                    self.units[id].missions.status = MANEUVERING;
+                    return 1;
+                }
+                self.assign_mission(object, Mission::Guard);
+            }
+            MANEUVERING => {
+                if !self.units[id].drive.is_rotating {
+                    self.apc_open_door(id);
+                    if self.units[id].door.is_opening() {
+                        self.units[id].missions.status = OPENING_DOOR;
+                        return 1;
+                    }
+                }
+            }
+            OPENING_DOOR => {
+                if self.units[id].door.is_open() {
+                    self.units[id].missions.status = UNLOADING;
+                    return 1;
+                }
+                if !self.units[id].door.is_opening() {
+                    self.units[id].missions.status = INITIAL_CHECK;
+                }
+            }
+            UNLOADING => {
+                if let Some(passenger) = self.unit_detach_object(id) {
+                    let ObjectRef::Infantry(p) = passenger else {
+                        unreachable!("only soldiers ride in an APC");
+                    };
+                    let unit = &self.units[id];
+                    let toface = DIR_S.wrapping_add(unit.facing.current);
+                    let (coord, here) = (unit.coord, i32::from(coord_cell(unit.coord)));
+                    let mut placed = false;
+                    for face in 0..8u8 {
+                        let newface = toface.wrapping_add(face);
+                        let newcell = adjacent(here, dir_facing(newface) as i8);
+                        if self.infantry_can_enter_cell(p, newcell) == MoveType::Ok {
+                            self.scenario_init += 1;
+                            self.infantry_unlimbo(
+                                p,
+                                coord_move(coord, newface, 0x0080),
+                                newface,
+                                true,
+                            );
+                            self.scenario_init -= 1;
+                            self.assign_mission(passenger, Mission::Move);
+                            self.assign_destination(
+                                passenger,
+                                Some(Target::Cell(newcell as CellNumber)),
+                            );
+                            placed = true;
+                            break;
+                        }
+                    }
+                    if placed {
+                        self.look(passenger, false);
+                    } else {
+                        self.unit_attach(id, &[passenger]);
+                        self.units[id].missions.status = CLOSING_DOOR;
+                    }
+                } else {
+                    self.units[id].missions.status = CLOSING_DOOR;
+                }
+            }
+            CLOSING_DOOR => {
+                if self.units[id].door.is_open() {
+                    self.apc_close_door(id);
+                }
+                if self.units[id].door.is_closed() {
+                    self.assign_mission(object, Mission::Guard);
+                }
+            }
+            _ => {}
+        }
+        TICKS_PER_SECOND
+    }
+
+    /// A destroyed vehicle's passengers: each soldier climbs out where it
+    /// stood if it can, looks round and scatters; the rest die with it,
+    /// counted as the attacker's kills.
+    ///
+    /// port: UNIT.CPP UnitClass::Take_Damage (the passengers)
+    pub(crate) fn unit_lose_passengers(&mut self, id: usize, source: Option<ObjectRef>) {
+        let coord = self.units[id].coord;
+        while let Some(passenger) = self.unit_detach_object(id) {
+            let ObjectRef::Infantry(p) = passenger else {
+                unreachable!("only soldiers ride in vehicles");
+            };
+            if self.infantry_unlimbo(p, coord, DIR_N, false) {
+                self.look(passenger, false);
+                self.infantry_scatter(p, 0, true, false);
+            } else {
+                self.record_the_kill(passenger, source);
+                self.delete_limbo_infantry(p);
+            }
+        }
+    }
+
+    /// Takes the first passenger out of an aircraft's hold (still in limbo).
+    ///
+    /// port: CARGO.CPP CargoClass::Detach_Object
+    pub(crate) fn aircraft_detach_object(&mut self, carrier: usize) -> Option<ObjectRef> {
+        let cargo = &mut self.aircraft[carrier].cargo;
+        (!cargo.is_empty()).then(|| cargo.remove(0))
+    }
+
+    /// A landed aircraft lets a passenger out: into the first neighbouring
+    /// cell it may enter, looking behind first, then the back corners, the
+    /// front corners, ahead, and the sides. The passenger is put down at the
+    /// aircraft, walks there, and is held (tethered) until it arrives.
+    /// False if it can't be put down.
+    ///
+    /// port: AIRCRAFT.CPP AircraftClass::Exit_Object
+    pub(crate) fn aircraft_exit_object(&mut self, id: usize, passenger: ObjectRef) -> bool {
+        // Facings: S, SW, SE, NW, NE, N, W, E.
+        const TOFACE: [u8; 8] = [4, 5, 3, 7, 1, 0, 6, 2];
+        let ObjectRef::Infantry(p) = passenger else {
+            unreachable!("only soldiers ride in aircraft")
+        };
+        let coord = self.aircraft[id].coord;
+        let here = i32::from(coord_cell(coord));
+        let mut found = None;
+        for face in TOFACE {
+            let cell = adjacent(here, face as i8);
+            if self.infantry_can_enter_cell(p, cell) == MoveType::Ok {
+                found = Some((face, cell));
+                break;
+            }
+        }
+        // (With nowhere to go, the original reads past its table.)
+        let Some((face, cell)) = found else {
+            debug_assert!(false, "a passenger with nowhere to get out isn't ported");
+            return false;
+        };
+        if !self.infantry_unlimbo(p, coord, facing_dir(face), false) {
+            return false;
+        }
+        self.assign_mission(passenger, Mission::Move);
+        self.assign_destination(passenger, Some(Target::Cell(cell as CellNumber)));
+        let object = ObjectRef::Aircraft(id);
+        if self.transmit(object, Radio::Hello, Some(passenger)) == Radio::Roger {
+            self.transmit(object, Radio::Unload, None);
+        }
+        self.look(passenger, false);
+        true
+    }
+
+    /// A transport helicopter's unload: find a clear landing zone (near the
+    /// reinforcement waypoint if its own isn't), fly there, land, let the
+    /// passengers out one at a time (each waiting for the last to get
+    /// clear), then fall back on its idle mission. Taken off with
+    /// passengers still aboard, it looks for a landing zone again.
+    ///
+    /// Not ported: the cargo plane's (fixed-wing) unload.
+    ///
+    /// port: AIRCRAFT.CPP AircraftClass::Mission_Unload
+    pub(crate) fn aircraft_mission_unload(&mut self, id: usize) -> i32 {
+        const SEARCH_FOR_LZ: i32 = 0;
+        const FLY_TO_LZ: i32 = 1;
+        const LAND_ON_LZ: i32 = 2;
+        const UNLOAD_PASSENGERS: i32 = 3;
+        const TAKE_OFF: i32 = 4;
+        let object = ObjectRef::Aircraft(id);
+        debug_assert!(
+            !self.aircraft[id].class().is_fixed_wing,
+            "the cargo plane's unload isn't ported"
+        );
+        let a = &self.aircraft[id];
+        match a.missions.status {
+            SEARCH_FOR_LZ => {
+                // (The original also unloads where it stands on reaching
+                // `As_Coord(NavCom)`, which with no destination is never.)
+                if a.altitude == 0 && self.target_legal(a.nav_com) {
+                    self.aircraft[id].missions.status = UNLOAD_PASSENGERS;
+                } else if !self.is_lz_clear(id, a.nav_com) {
+                    let reinf = self.waypoints[crate::trigger::WAYPT_REINF];
+                    debug_assert!(
+                        reinf >= 0,
+                        "unloading with no reinforcement waypoint isn't ported"
+                    );
+                    let lz = self.new_lz(id, Some(Target::Cell(reinf as CellNumber)), false);
+                    self.assign_destination(object, lz);
+                } else if a.altitude == FLIGHT_LEVEL {
+                    self.aircraft[id].missions.status = FLY_TO_LZ;
+                } else {
+                    self.aircraft[id].missions.status = TAKE_OFF;
+                }
+            }
+            FLY_TO_LZ => {
+                if self.is_lz_clear(id, a.nav_com) {
+                    let distance = self.process_fly_to(id, true);
+                    let a = &mut self.aircraft[id];
+                    if distance < 0x0100 {
+                        a.body_facing.desired = a.pose_dir();
+                        if distance < 0x0010 {
+                            a.missions.status = LAND_ON_LZ;
+                        }
+                        return 1;
+                    }
+                    a.body_facing.desired = a.facing.desired;
+                    return 5;
+                }
+                self.aircraft[id].missions.status = SEARCH_FOR_LZ;
+            }
+            LAND_ON_LZ => {
+                if a.is_taking_off {
+                    self.aircraft[id].missions.status = TAKE_OFF;
+                } else if self.process_landing(id) {
+                    self.aircraft[id].missions.status = UNLOAD_PASSENGERS;
+                }
+                return 1;
+            }
+            UNLOAD_PASSENGERS => {
+                if !a.is_tethered {
+                    if let Some(passenger) = self.aircraft_detach_object(id) {
+                        // Out of its cell while the passenger gets out.
+                        self.pick_up(object);
+                        if !self.aircraft_exit_object(id, passenger) {
+                            let ObjectRef::Infantry(p) = passenger else {
+                                unreachable!("only soldiers ride in aircraft")
+                            };
+                            self.delete_limbo_infantry(p);
+                        }
+                        self.place_down(object);
+                        if self.aircraft[id].cargo.is_empty() {
+                            self.aircraft_enter_idle_mode(id);
+                        }
+                    } else {
+                        self.aircraft_enter_idle_mode(id);
+                    }
+                }
+            }
+            TAKE_OFF => {
+                if self.process_take_off(id) {
+                    if !self.aircraft[id].cargo.is_empty() {
+                        self.aircraft[id].missions.status = SEARCH_FOR_LZ;
+                        let a = &self.aircraft[id];
+                        let cell = coord_cell(a.coord);
+                        if let Some(contact) = a.radio
+                            && self.cell_building(cell) == Some(contact)
+                        {
+                            self.transmit(object, Radio::OverOut, None);
+                        }
+                    } else {
+                        self.aircraft_enter_idle_mode(id);
+                    }
+                }
+                return 1;
+            }
+            _ => unreachable!("no other unload step"),
+        }
+        10
+    }
+
+    /// Deletes a soldier that isn't on the map (carried, or never placed).
+    pub(crate) fn delete_limbo_infantry(&mut self, id: usize) {
+        self.leave_team(ObjectRef::Infantry(id));
+        self.detach_all(ObjectRef::Infantry(id));
+        self.infantry.free(id);
+    }
+}

@@ -268,6 +268,9 @@ impl World {
         crate::team::read_ini(ini, &mut world);
         world.allies = crate::house::read_allies(ini);
         world.credits = crate::house::read_credits(ini);
+        for (house, edge) in crate::reinf::read_edges(ini).into_iter().enumerate() {
+            world.houses[house].edge = edge;
+        }
         crate::trigger::read_ini(ini, &mut world);
         crate::trigger::read_waypoints(ini, &mut world);
         crate::trigger::read_cell_triggers(ini, &mut world);

@@ -72,8 +72,14 @@ pub struct Unit {
     pub radio: Option<ObjectRef>,
     /// Held in place by its radio contact while docking (C++ `IsTethered`).
     pub is_tethered: bool,
-    /// Off the map, inside a refinery (C++ `IsInLimbo`).
+    /// Off the map: inside a refinery, or not yet brought on (C++
+    /// `IsInLimbo`).
     pub is_in_limbo: bool,
+    /// Its passengers, first out first (C++ `CargoClass`); see
+    /// [`crate::cargo`].
+    pub cargo: Vec<ObjectRef>,
+    /// The APC's door (C++ `DoorClass`).
+    pub door: crate::aircraft::Door,
     /// A harvester's load, in steps of 25 credits (C++ `Tiberium`).
     pub tiberium: u8,
     /// Until the harvester takes its next scoop (C++ `HarvestTimer`).
@@ -118,6 +124,8 @@ impl Unit {
             radio: None,
             is_tethered: false,
             is_in_limbo: false,
+            cargo: Vec::new(),
+            door: crate::aircraft::Door::default(),
             tiberium: 0,
             harvest_timer: Countdown::new(frame, 0),
             stage: Stage::default(),
@@ -285,7 +293,8 @@ impl World {
                     }
                 }
             }
-            // (Transports have no passengers yet: nothing to let out.)
+            debug_assert!(class.name != "LST", "the hovercraft's cargo isn't ported");
+            self.unit_lose_passengers(id, source);
             debug_assert!(
                 class.name != "MHQ",
                 "the MHQ's house giving up isn't ported"
@@ -351,6 +360,12 @@ impl World {
     ///
     /// port: UNIT.CPP UnitClass::~UnitClass (see [`World::unit_limbo`])
     pub(crate) fn delete_unit(&mut self, id: usize) {
+        while let Some(passenger) = self.unit_detach_object(id) {
+            let ObjectRef::Infantry(p) = passenger else {
+                unreachable!("only soldiers ride in vehicles");
+            };
+            self.delete_limbo_infantry(p);
+        }
         self.leave_team(ObjectRef::Unit(id));
         self.unit_limbo(id);
         self.units.free(id);

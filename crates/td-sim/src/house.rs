@@ -191,6 +191,8 @@ pub fn read_allies(ini: &td_formats::Profile) -> [u16; House::ALL.len()] {
 /// port: HOUSE.H HouseClass (those fields)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HouseState {
+    /// The map edge its reinforcements come in by (C++ `Edge`).
+    pub edge: crate::reinf::Source,
     /// The house is to win, lose, or blow up once its borrowed time runs
     /// out (C++ `IsToWin`, `IsToLose`, `IsToDie`, `BorrowedTime`).
     pub is_to_win: bool,
@@ -252,6 +254,7 @@ impl Default for HouseState {
     fn default() -> Self {
         use crate::mission::Countdown;
         Self {
+            edge: crate::reinf::Source::North,
             is_to_win: false,
             is_to_lose: false,
             is_to_die: false,

@@ -422,6 +422,14 @@ impl World {
         }
         // A team type without a house has the original reach for house -1.
         let house = ttype.house?;
+        self.new_team(team_type, house)
+    }
+
+    /// `new TeamClass`: a team of the type for the house, not yet with
+    /// members. None if every slot is taken.
+    ///
+    /// port: TEAM.CPP TeamClass::TeamClass
+    pub(crate) fn new_team(&mut self, team_type: usize, house: House) -> Option<usize> {
         let frame = self.frame;
         let team = Team {
             class: team_type,
@@ -520,10 +528,12 @@ impl World {
         members
     }
 
+    /// Off the map: a soldier isn't down on it until placed.
     fn in_limbo(&self, object: ObjectRef) -> bool {
         match object {
             ObjectRef::Unit(i) => self.units[i].is_in_limbo,
             ObjectRef::Aircraft(i) => self.aircraft[i].is_in_limbo,
+            ObjectRef::Infantry(i) => !self.infantry[i].foot.is_down,
             _ => false,
         }
     }
@@ -677,8 +687,9 @@ impl World {
                 td_data::DO_GESTURE2
             };
             for unit in self.team_members(id) {
-                // (Soldiers are never in limbo.)
-                if let ObjectRef::Infantry(i) = unit {
+                if let ObjectRef::Infantry(i) = unit
+                    && !self.in_limbo(unit)
+                {
                     self.infantry_do_action(i, doaction, false);
                 }
                 if initiate {
@@ -995,9 +1006,12 @@ impl World {
                         && unit.utype == c.id
                         && self.team_add(id, ObjectRef::Unit(u), Some(typeindex))
                     {
-                        // (A transport's passengers would join with it;
-                        // vehicles carry none yet.)
                         added += 1;
+                        // Its passengers too (none can join: they are in
+                        // limbo).
+                        for passenger in self.units[u].cargo.clone() {
+                            self.team_add(id, passenger, None);
+                        }
                     }
                     if self.teams[id].quantity[typeindex] >= desired {
                         break;
@@ -1196,7 +1210,14 @@ impl World {
                                 self.assign_mission(unit, Mission::Move);
                             }
                             if self.nav_com_of(unit) != target {
-                                debug_assert!(!aircraft, "aircraft in teams aren't ported");
+                                let mut target = target;
+                                // A helicopter heads for a clear landing zone.
+                                if let ObjectRef::Aircraft(a) = unit
+                                    && !self.aircraft[a].class().is_fixed_wing
+                                    && !self.is_lz_clear(a, target)
+                                {
+                                    target = self.new_lz(a, target, true);
+                                }
                                 self.assign_destination(unit, target);
                             }
                             finished = false;
@@ -1252,17 +1273,45 @@ impl World {
     }
 
     /// Has the transports unload at the target; done when none carries
-    /// anything.
-    ///
-    /// Not ported yet: transports carrying anything.
+    /// anything. A loaned transport leaves the team to unload, and (its
+    /// link to the next member gone) the rest wait for the next turn.
     ///
     /// port: TEAM.CPP TeamClass::Coordinate_Unload
     fn coordinate_unload(&mut self, id: usize) {
-        // (Vehicles carry nothing yet, so none has anything to unload.)
+        let mut finished = true;
+        let target = self.teams[id].target;
         for unit in self.team_members(id) {
             self.coordinate_conscript(id, unit);
+            if !self.foot(unit).is_initiated || self.in_limbo(unit) {
+                continue;
+            }
+            let (carrying, loaner) = match unit {
+                ObjectRef::Unit(u) => (!self.units[u].cargo.is_empty(), self.units[u].is_a_loaner),
+                ObjectRef::Aircraft(a) => (
+                    !self.aircraft[a].cargo.is_empty(),
+                    self.aircraft[a].is_a_loaner,
+                ),
+                _ => (false, false),
+            };
+            if !carrying {
+                continue;
+            }
+            finished = false;
+            if loaner {
+                self.team_remove(id, unit, None);
+                self.commence(unit);
+                self.assign_mission(unit, Mission::Unload);
+                self.assign_destination(unit, target);
+                break;
+            }
+            if self.missions(unit).and_then(|m| m.current) != Some(Mission::Unload) {
+                self.assign_mission(unit, Mission::Unload);
+                self.assign_destination(unit, target);
+            }
         }
-        self.teams[id].is_next_mission = true;
+        if finished {
+            self.teams[id].is_next_mission = true;
+        }
     }
 
     /// A member that hasn't joined up yet heads for the team's centre, and

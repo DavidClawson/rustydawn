@@ -347,6 +347,8 @@ const WAYPT_HOME: usize = 26;
 /// How many waypoints a scenario has (C++ `WAYPT_COUNT`): 26 lettered, home,
 /// and the reinforcement point.
 pub const WAYPT_COUNT: usize = 28;
+/// The waypoint where air reinforcements arrive (C++ `WAYPT_REINF`).
+pub const WAYPT_REINF: usize = 27;
 
 /// What sprang a trigger: an object, a cell, or a house.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -585,9 +587,8 @@ impl World {
                 }
             }
             Action::Reinforcements => {
-                debug_assert!(team.is_none(), "reinforcements aren't ported");
-                if team.is_some() {
-                    success = false;
+                if let Some(team) = team {
+                    success = self.do_reinforcements(team);
                 }
             }
             Action::AllHunt => self.do_all_to_hunt(),

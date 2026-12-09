@@ -46,6 +46,14 @@ impl Door {
         self.state == DoorState::Closed
     }
 
+    pub fn is_open(&self) -> bool {
+        self.state == DoorState::Open
+    }
+
+    pub fn is_opening(&self) -> bool {
+        self.state == DoorState::Opening
+    }
+
     /// One tick: the door moves on a frame, and stops at the last.
     ///
     /// port: DOOR.CPP DoorClass::AI
@@ -130,6 +138,8 @@ pub struct Aircraft {
     /// On loan to a team or a reinforcement, to leave once done (C++
     /// `IsALoaner`).
     pub is_a_loaner: bool,
+    /// The transport's passengers, first out first (C++ `CargoClass`).
+    pub cargo: Vec<ObjectRef>,
     /// The next object in the same cell (C++ `ObjectClass::Next`).
     pub next: Option<ObjectRef>,
     /// Which houses have discovered it, one bit per house.
@@ -176,6 +186,7 @@ impl Aircraft {
             archive_target: None,
             is_a_lemon: false,
             is_a_loaner: false,
+            cargo: Vec::new(),
             next: None,
             discovered: 0,
             radio: None,

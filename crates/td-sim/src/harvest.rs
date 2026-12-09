@@ -72,6 +72,10 @@ pub enum Radio {
     ImIn,
     /// "Begin backup into refinery now."
     BackupNow,
+    /// "You are clear to unload. Please start driving off now."
+    Unload,
+    /// "Hold still."
+    HoldStill,
     /// "Run away! Run away!"
     RunAway,
     /// "Establish tether contact."
@@ -107,6 +111,7 @@ impl World {
             ObjectRef::Unit(i) => self.units[i].radio,
             ObjectRef::Building(i) => self.buildings[i].radio,
             ObjectRef::Aircraft(i) => self.aircraft[i].radio,
+            ObjectRef::Infantry(i) => self.infantry[i].radio,
             _ => None,
         }
     }
@@ -116,6 +121,7 @@ impl World {
             ObjectRef::Unit(i) => self.units[i].radio = contact,
             ObjectRef::Building(i) => self.buildings[i].radio = contact,
             ObjectRef::Aircraft(i) => self.aircraft[i].radio = contact,
+            ObjectRef::Infantry(i) => self.infantry[i].radio = contact,
             _ => {}
         }
     }
@@ -125,6 +131,7 @@ impl World {
             ObjectRef::Unit(i) => self.units[i].is_tethered,
             ObjectRef::Building(i) => self.buildings[i].is_tethered,
             ObjectRef::Aircraft(i) => self.aircraft[i].is_tethered,
+            ObjectRef::Infantry(i) => self.infantry[i].is_tethered,
             _ => false,
         }
     }
@@ -134,7 +141,8 @@ impl World {
             ObjectRef::Unit(i) => self.units[i].is_tethered = tethered,
             ObjectRef::Building(i) => self.buildings[i].is_tethered = tethered,
             ObjectRef::Aircraft(i) => self.aircraft[i].is_tethered = tethered,
-            _ => debug_assert!(false, "soldiers don't tether"),
+            ObjectRef::Infantry(i) => self.infantry[i].is_tethered = tethered,
+            _ => debug_assert!(false, "only technos tether"),
         }
     }
 
@@ -209,10 +217,9 @@ impl World {
             ObjectRef::Building(i) => self.building_receive(i, from, message, param),
             ObjectRef::Unit(i) => self.unit_receive(i, from, message, param),
             ObjectRef::Aircraft(i) => self.aircraft_receive(i, from, message, param),
-            ObjectRef::Infantry(_) => {
-                debug_assert!(false, "soldiers' radio replies aren't ported");
-                self.foot_receive(to, from, message, param)
-            }
+            // (InfantryClass::Receive_Message adds only boxing, which never
+            // happens.)
+            ObjectRef::Infantry(_) => self.foot_receive(to, from, message, param),
             _ => Radio::Static,
         }
     }
@@ -285,7 +292,7 @@ impl World {
                 self.radio_receive(to, from, message);
                 return Radio::Roger;
             }
-            Radio::BackupNow => {
+            Radio::Unload | Radio::BackupNow | Radio::HoldStill => {
                 self.transmit(to, Radio::Tether, Some(from));
                 self.radio_receive(to, from, message);
                 return Radio::Roger;
@@ -1011,7 +1018,7 @@ impl World {
     /// port: UNIT.CPP UnitClass::Unlimbo, TURRET.CPP TurretClass::Unlimbo,
     /// FOOT.CPP FootClass::Unlimbo, TECHNO.CPP TechnoClass::Unlimbo,
     /// OBJECT.CPP ObjectClass::Unlimbo
-    fn unit_unlimbo(
+    pub(crate) fn unit_unlimbo(
         &mut self,
         id: usize,
         coord: Coordinate,
@@ -1023,7 +1030,12 @@ impl World {
         if !self.units[id].is_in_limbo || self.units[id].foot.is_down {
             return false;
         }
-        debug_assert!(scenario_init, "a vehicle entering a cell isn't checked yet");
+        if !scenario_init
+            && self.unit_can_enter_cell(id, i32::from(coord_cell(coord)))
+                != crate::path::MoveType::Ok
+        {
+            return false;
+        }
         let unit = &mut self.units[id];
         unit.is_in_limbo = false;
         unit.coord = coord;
@@ -1043,9 +1055,20 @@ impl World {
         // TurretClass::Unlimbo, UnitClass::Unlimbo.
         let unit = &mut self.units[id];
         unit.turret_facing.set(dir);
+        let (utype, house) = (unit.utype, unit.house);
         debug_assert!(!unit.class().is_cloakable, "cloaking isn't ported");
         unit.stage.set_rate(0);
         unit.stage.stage = 0;
+        if matches!(unit.class().name, "BOAT" | "LST") {
+            unit.is_a_loaner = true;
+        }
+        debug_assert!(
+            unit.class().name != "BOAT",
+            "the gunboat's animation isn't ported"
+        );
+        let h = &mut self.houses[house as usize];
+        h.uscan |= 1 << utype;
+        h.active_uscan |= 1 << utype;
         true
     }
 

@@ -126,6 +126,11 @@ impl World {
         self.revealed(object, house);
         let a = &mut self.aircraft[id];
         a.body_facing.set(dir);
+        let (atype, house) = (a.atype, a.house);
+        let h = &mut self.houses[house as usize];
+        h.ascan |= 1 << atype;
+        h.active_ascan |= 1 << atype;
+        let a = &mut self.aircraft[id];
         a.stage.set_rate(1);
         a.stage.stage = 0;
         let speed = if a.altitude == FLIGHT_LEVEL { 0xFF } else { 0 };
@@ -292,63 +297,112 @@ impl World {
         if self.bounds.contains(i32::from(a.cell())) {
             a.foot.is_locked = true;
         } else if a.missions.current == Some(Mission::Retreat) {
-            // Off the map on its way out, it is gone.
+            // Off the map on its way out, it is gone, with its passengers.
+            debug_assert!(
+                self.aircraft[id].cargo.iter().all(|&p| matches!(p,
+                    ObjectRef::Infantry(i) if !self.infantry[i].class().is_civilian
+                        || self.infantry[i].is_technician)),
+                "evacuating civilians isn't ported"
+            );
             self.stun(object);
             self.delete_aircraft(id);
         }
     }
 
-    /// What a helicopter does with nothing else to do. On the ground it
-    /// guards. In the air, an armed one flies home to a helipad (or, with
-    /// none to take it, lands by its base); an unarmed one lands by its base.
-    ///
-    /// Not ported yet: loaned aircraft (which unload or leave), passengers.
+    /// What an aircraft does with nothing else to do. On the ground, a
+    /// loaned one unloads its passengers, or (empty) leaves its team and
+    /// goes home; any other guards. In the air: with passengers, a loaned
+    /// one unloads at a good landing zone (or, in a team, waits), and any
+    /// other flies there; empty, a loaned one leaves its team, and then an
+    /// armed one flies home to a helipad (or, with none to take it, lands
+    /// by its base; a computer's loaned one out of ammunition goes home),
+    /// and an unarmed one lands by its base (unless in a team, which leads
+    /// it).
     ///
     /// port: AIRCRAFT.CPP AircraftClass::Enter_Idle_Mode
     pub(crate) fn aircraft_enter_idle_mode(&mut self, id: usize) {
         let object = ObjectRef::Aircraft(id);
         let a = &self.aircraft[id];
-        debug_assert!(!a.is_a_loaner, "loaned aircraft aren't ported");
         let class = a.class();
+        let loaner = a.is_a_loaner;
+        let attached = !a.cargo.is_empty();
+        let team = a.foot.team;
         let mission = if a.is_on_ground_layer() {
-            self.assign_destination(object, None);
-            self.assign_target(object, None);
-            Mission::Guard
-        } else if class.primary != WEAPON_NONE {
-            let on_pad = matches!(a.radio, Some(ObjectRef::Building(b))
-                if self.buildings[b].class().name == "HPAD");
-            if on_pad {
-                Mission::Enter
+            if loaner {
+                if attached {
+                    Mission::Unload
+                } else {
+                    self.leave_team(object);
+                    Mission::Retreat
+                }
             } else {
-                let pad = self.find_docking_bay(object, "HPAD");
                 self.assign_destination(object, None);
-                if let Some(pad) = pad
-                    && self.transmit(object, Radio::Hello, Some(ObjectRef::Building(pad)))
-                        == Radio::Roger
-                {
-                    Mission::Enter
+                self.assign_target(object, None);
+                Mission::Guard
+            }
+        } else if attached {
+            if loaner {
+                if team.is_some() {
+                    Mission::Guard
                 } else {
                     let lz = self.good_lz(id);
                     self.assign_destination(object, Some(lz));
-                    Mission::Move
+                    Mission::Unload
                 }
+            } else {
+                let lz = self.good_lz(id);
+                self.assign_destination(object, Some(lz));
+                Mission::Move
             }
         } else {
-            let lz = self.good_lz(id);
-            self.assign_destination(object, Some(lz));
-            Mission::Move
+            if loaner {
+                self.leave_team(object);
+            }
+            let a = &self.aircraft[id];
+            if class.primary != WEAPON_NONE {
+                if a.arms.ammo == 0 && !self.is_human(a.house) && loaner {
+                    Mission::Retreat
+                } else {
+                    let on_pad = matches!(a.radio, Some(ObjectRef::Building(b))
+                        if self.buildings[b].class().name == "HPAD");
+                    if on_pad {
+                        Mission::Enter
+                    } else {
+                        let pad = self.find_docking_bay(object, "HPAD");
+                        self.assign_destination(object, None);
+                        if let Some(pad) = pad
+                            && self.transmit(object, Radio::Hello, Some(ObjectRef::Building(pad)))
+                                == Radio::Roger
+                        {
+                            Mission::Enter
+                        } else {
+                            let lz = self.good_lz(id);
+                            self.assign_destination(object, Some(lz));
+                            Mission::Move
+                        }
+                    }
+                }
+            } else {
+                if self.aircraft[id].foot.team.is_some() {
+                    return;
+                }
+                let lz = self.good_lz(id);
+                self.assign_destination(object, Some(lz));
+                Mission::Move
+            }
         };
         self.assign_mission(object, mission);
         self.commence(object);
     }
 
-    /// Guarding. In the air, it finds somewhere to land (an unarmed one
-    /// right where it is). The player's aircraft do nothing more; the
+    /// Guarding. In the air, one in a team waits for the team to send it
+    /// somewhere; any other finds somewhere to land (an unarmed one right
+    /// where it is). The player's aircraft do nothing more; the
     /// computer's, landed, rearm at a helipad when out of ammunition,
     /// attack their target, and off a helipad take off again; on one they
     /// guard as soldiers do.
     ///
-    /// Not ported yet: going to a repair bay when hurt, and teams.
+    /// Not ported yet: going to a repair bay when hurt.
     ///
     /// port: AIRCRAFT.CPP AircraftClass::Mission_Guard
     pub(crate) fn aircraft_mission_guard(&mut self, id: usize) -> i32 {
@@ -356,6 +410,13 @@ impl World {
         let a = &self.aircraft[id];
         let class = a.class();
         if a.altitude == FLIGHT_LEVEL {
+            // In a team, it waits for the team to send it somewhere.
+            if a.foot.team.is_some() {
+                if self.target_legal(a.nav_com) {
+                    self.assign_mission(object, Mission::Move);
+                }
+                return TICKS_PER_SECOND;
+            }
             if class.primary == WEAPON_NONE {
                 let here = Target::Cell(a.cell());
                 self.assign_destination(object, Some(here));
@@ -437,7 +498,7 @@ impl World {
                 } else if !self.is_lz_clear(id, nav_com)
                     || !self.cell_seems_ok(id, self.target_cell(nav_com))
                 {
-                    let lz = self.new_lz(id, nav_com);
+                    let lz = self.new_lz(id, nav_com, false);
                     self.assign_destination(object, lz);
                 } else {
                     self.aircraft[id].missions.status = TAKE_OFF;
@@ -466,7 +527,7 @@ impl World {
                     }
                     self.face_destination(id);
                 } else {
-                    let lz = self.new_lz(id, nav_com);
+                    let lz = self.new_lz(id, nav_com, false);
                     self.assign_destination(object, lz);
                     if !self.target_legal(self.aircraft[id].nav_com) {
                         self.aircraft[id].missions.status = LAND;
@@ -476,7 +537,7 @@ impl World {
             }
             LAND => {
                 if self.aircraft[id].is_taking_off {
-                    let lz = self.new_lz(id, nav_com);
+                    let lz = self.new_lz(id, nav_com, false);
                     self.assign_destination(object, lz);
                     self.aircraft[id].missions.status = TAKE_OFF;
                 }
@@ -611,7 +672,7 @@ impl World {
     /// Returns the distance left, 0 once there.
     ///
     /// port: AIRCRAFT.CPP AircraftClass::Process_Fly_To
-    fn process_fly_to(&mut self, id: usize, slowdown: bool) -> i32 {
+    pub(crate) fn process_fly_to(&mut self, id: usize, slowdown: bool) -> i32 {
         let a = &self.aircraft[id];
         let coord = match a.nav_com {
             Some(Target::Object(ObjectRef::Building(b))) => self.docking_coord(b),
@@ -654,7 +715,7 @@ impl World {
     /// top. Returns true at flight level.
     ///
     /// port: AIRCRAFT.CPP AircraftClass::Process_Take_Off
-    fn process_take_off(&mut self, id: usize) -> bool {
+    pub(crate) fn process_take_off(&mut self, id: usize) -> bool {
         let object = ObjectRef::Aircraft(id);
         let a = &mut self.aircraft[id];
         a.is_landing = false;
@@ -689,7 +750,7 @@ impl World {
     /// Returns true once on the ground.
     ///
     /// port: AIRCRAFT.CPP AircraftClass::Process_Landing
-    fn process_landing(&mut self, id: usize) -> bool {
+    pub(crate) fn process_landing(&mut self, id: usize) -> bool {
         let a = &mut self.aircraft[id];
         a.is_taking_off = false;
         a.is_landing = true;
@@ -734,7 +795,7 @@ impl World {
     /// nothing in it but itself or its radio contact, and clear ground.
     ///
     /// port: AIRCRAFT.CPP AircraftClass::Is_LZ_Clear
-    fn is_lz_clear(&self, id: usize, target: Option<Target>) -> bool {
+    pub(crate) fn is_lz_clear(&self, id: usize, target: Option<Target>) -> bool {
         if !self.target_legal(target) {
             return false;
         }
@@ -791,11 +852,16 @@ impl World {
     }
 
     /// A clear landing zone near a taken one: rings of eight points a cell
-    /// further out each time, starting from a random compass point. The old
-    /// one if it is fine, or nothing is found.
+    /// further out each time, starting from a random compass point (north,
+    /// if `stable`). The old one if it is fine, or nothing is found.
     ///
-    /// port: AIRCRAFT.CPP AircraftClass::New_LZ (not stable)
-    fn new_lz(&mut self, id: usize, oldlz: Option<Target>) -> Option<Target> {
+    /// port: AIRCRAFT.CPP AircraftClass::New_LZ
+    pub(crate) fn new_lz(
+        &mut self,
+        id: usize,
+        oldlz: Option<Target>,
+        stable: bool,
+    ) -> Option<Target> {
         if !self.target_legal(oldlz)
             || (self.is_lz_clear(id, oldlz) && self.cell_seems_ok(id, self.target_cell(oldlz)))
         {
@@ -803,7 +869,11 @@ impl World {
         }
         let coord = self.as_coord(oldlz);
         for radius in 0..16 {
-            let modifier = self.rand.irandom(0, 7) as u8;
+            let modifier = if stable {
+                0
+            } else {
+                self.rand.irandom(0, 7) as u8
+            };
             let mut lastcell = None;
             for facing in 0..8u8 {
                 let dir = facing_dir(facing.wrapping_add(modifier));
@@ -1131,23 +1201,44 @@ impl World {
     }
 
     /// Leaving: a plane climbs back to flight level and flies on until it
-    /// is off the map (the cargo plane turns west first).
-    ///
-    /// Not ported yet: helicopters leaving.
+    /// is off the map (the cargo plane turns west first). A helicopter
+    /// takes off, turns towards its house's edge, and flies on.
     ///
     /// port: AIRCRAFT.CPP AircraftClass::Mission_Retreat
     pub(crate) fn aircraft_mission_retreat(&mut self, id: usize) -> i32 {
+        const TAKE_OFF: i32 = 0;
+        const FACE_MAP_EDGE: i32 = 1;
         let a = &mut self.aircraft[id];
-        debug_assert!(a.class().is_fixed_wing, "helicopters leaving aren't ported");
-        if a.class().name == "C17" {
-            a.facing.desired = crate::dir::DIR_W;
-            a.body_facing.desired = crate::dir::DIR_W;
+        if a.class().is_fixed_wing {
+            if a.class().name == "C17" {
+                a.facing.desired = crate::dir::DIR_W;
+                a.body_facing.desired = crate::dir::DIR_W;
+            }
+            if a.altitude < FLIGHT_LEVEL {
+                a.altitude += 1;
+                return 1;
+            }
+            return TICKS_PER_SECOND * 10;
         }
-        if a.altitude < FLIGHT_LEVEL {
-            a.altitude += 1;
-            return 1;
+        match a.missions.status {
+            TAKE_OFF => {
+                if self.process_take_off(id) {
+                    self.aircraft[id].missions.status = FACE_MAP_EDGE;
+                }
+                return 1;
+            }
+            FACE_MAP_EDGE => {
+                self.aircraft_set_speed(id, 0xFF);
+                let edge = self.houses[self.aircraft[id].house as usize].edge;
+                let a = &mut self.aircraft[id];
+                a.facing.desired = ((edge as u8) & 3) << 6;
+                a.body_facing.desired = a.facing.desired;
+                a.missions.status = 2;
+            }
+            // KEEP_FLYING.
+            _ => {}
         }
-        TICKS_PER_SECOND * 10
+        TICKS_PER_SECOND
     }
 
     /// A spot to fire on a target from: in rings a cell apart from just
@@ -1254,6 +1345,14 @@ impl World {
         }
         let res = self.foot_take_damage(object, damage, distance, warhead, source);
         if res == DamageResult::Destroyed {
+            // Kill_Cargo: the passengers die with it.
+            while let Some(passenger) = self.aircraft_detach_object(id) {
+                self.record_the_kill(passenger, source);
+                let ObjectRef::Infantry(p) = passenger else {
+                    unreachable!("only soldiers ride in aircraft")
+                };
+                self.delete_limbo_infantry(p);
+            }
             let coord = self.aircraft[id].target_coord();
             if coord & 0xC000_C000 == 0 {
                 self.create_anim(ANIM_FBALL1, coord, 0, 1);
@@ -1294,6 +1393,9 @@ impl World {
     /// port: AIRCRAFT.CPP AircraftClass::~AircraftClass, AircraftClass::operator
     /// delete
     pub(crate) fn delete_aircraft(&mut self, id: usize) {
+        while let Some(ObjectRef::Infantry(p)) = self.aircraft_detach_object(id) {
+            self.delete_limbo_infantry(p);
+        }
         self.leave_team(ObjectRef::Aircraft(id));
         self.aircraft_limbo(id);
         self.aircraft.retire(id);

@@ -293,9 +293,9 @@ impl World {
             return MoveType::No;
         }
         let soldier = &self.infantry[id];
-        // Once inside the map, a soldier can't leave it (scenario start is over
-        // by the time anything moves).
-        if soldier.foot.is_locked && !self.bounds.contains(cell) {
+        // Once inside the map, a soldier can't leave it. (No soldier is a
+        // loaner.)
+        if soldier.foot.is_locked && self.scenario_init == 0 && !self.bounds.contains(cell) {
             return MoveType::No;
         }
         let c = &self.cells[cell as usize];
@@ -978,13 +978,29 @@ impl World {
     /// A soldier has reached the middle of a spot: its mission gets a look in,
     /// and it looks around.
     ///
-    /// Not ported yet: capturing, entering, sabotage, unloading from a
-    /// transport, crates, and Tiberium hurting soldiers.
+    /// One held by the transport it got out of tells it it's clear, and
+    /// gestures (and those in a full cell scatter).
+    ///
+    /// Not ported yet: capturing, entering, sabotage, crates, and Tiberium
+    /// hurting soldiers.
     ///
     /// port: INFANTRY.CPP InfantryClass::Per_Cell_Process, FOOT.CPP
     /// FootClass::Per_Cell_Process, TECHNO.CPP TechnoClass::Per_Cell_Process
     fn infantry_per_cell_process(&mut self, id: usize, center: bool) {
         let object = ObjectRef::Infantry(id);
+        if center && self.infantry[id].is_tethered {
+            self.transmit(object, crate::harvest::Radio::Unloaded, None);
+            let gesture = if self.infantry[id].house == crate::house::House::Good {
+                td_data::DO_GESTURE1
+            } else {
+                td_data::DO_GESTURE2
+            };
+            self.infantry_do_action(id, gesture, false);
+            let cell = coord_cell(self.infantry[id].coord);
+            if self.cells[usize::from(cell)].spots & 0x1F == 0x1F {
+                self.incoming(cell, 0, true, false);
+            }
+        }
         if center {
             let frame = self.frame;
             self.infantry[id].missions.commence(frame);

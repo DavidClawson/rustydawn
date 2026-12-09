@@ -620,6 +620,10 @@ impl World {
                 self.building_mission_harvest(i)
             }
             Some(Mission::Enter) if let ObjectRef::Unit(i) = object => self.unit_mission_enter(i),
+            Some(Mission::Unload) if let ObjectRef::Unit(i) = object => self.unit_mission_unload(i),
+            Some(Mission::Unload) if let ObjectRef::Aircraft(i) = object => {
+                self.aircraft_mission_unload(i)
+            }
             Some(Mission::Enter) if let ObjectRef::Aircraft(i) = object => {
                 self.aircraft_mission_enter(i)
             }
@@ -869,18 +873,19 @@ impl World {
     /// reloading, driving, the turret, aiming and firing, then new orders
     /// again, and the end of its recoil.
     ///
-    /// Not ported yet: teams (whose members on guard outside the map stay),
-    /// the rocket launcher reloading, the hovercraft's animation, transport
-    /// doors, the dinosaurs' walk, and scattering off a building.
+    /// Not ported yet: the rocket launcher reloading, the hovercraft's
+    /// animation, the dinosaurs' walk, and scattering off a building.
     ///
     /// port: UNIT.CPP UnitClass::AI, TARCOM.CPP TarComClass::AI, TURRET.CPP
     /// TurretClass::AI, DRIVE.CPP DriveClass::AI, TECHNO.CPP TechnoClass::AI
     fn unit_ai(&mut self, id: usize) {
         let object = ObjectRef::Unit(id);
-        if !self.units[id].foot.is_driving {
+        if !self.units[id].foot.is_driving && self.units[id].door.is_closed() {
             self.commence(object);
         }
         self.mission_ai(object);
+        // TechnoClass::AI: the door.
+        self.units[id].door.ai();
         let unit = &mut self.units[id];
         if unit.arms.arm != 0 {
             unit.arms.arm -= 1;
@@ -920,7 +925,17 @@ impl World {
         {
             self.units[id].strength += 1;
         }
-        if !self.units[id].foot.is_driving {
+        // A transport's open door shuts unless it is unloading (or something
+        // is boarding, which isn't ported).
+        let unit = &self.units[id];
+        if unit.class().is_transporter
+            && !unit.door.is_closed()
+            && unit.missions.current != Some(Mission::Unload)
+        {
+            debug_assert!(unit.radio.is_none(), "boarding a vehicle isn't ported");
+            self.apc_close_door(id);
+        }
+        if !self.units[id].foot.is_driving && self.units[id].door.is_closed() {
             self.commence(object);
         }
         self.units[id].arms.is_in_recoil_state = false;

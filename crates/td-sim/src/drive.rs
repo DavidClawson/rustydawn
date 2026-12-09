@@ -95,9 +95,11 @@ impl World {
         if class.name == "BOAT" {
             return MoveType::Ok;
         }
-        // Scenario start is over by the time anything moves, and there are
-        // no loaned units yet.
-        if unit.foot.is_locked && !self.bounds.contains(cell) {
+        if unit.foot.is_locked
+            && !unit.is_a_loaner
+            && self.scenario_init == 0
+            && !self.bounds.contains(cell)
+        {
             return MoveType::No;
         }
         let c = &self.cells[cell as usize];

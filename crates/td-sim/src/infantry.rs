@@ -749,6 +749,11 @@ pub struct Infantry {
     /// A civilian crewman from an unarmed vehicle, or a technician from a
     /// building (C++ `IsTechnician`).
     pub is_technician: bool,
+    /// Who it is in radio contact with (C++ `RadioClass::Radio`).
+    pub radio: Option<ObjectRef>,
+    /// Held by its radio contact, as a passenger getting out (C++
+    /// `IsTethered`).
+    pub is_tethered: bool,
     /// When it celebrates (C++ `Comment`).
     pub comment: Countdown,
     /// Its weapon's state.
@@ -796,6 +801,8 @@ impl Infantry {
             is_firing: false,
             is_stoked: false,
             is_technician: false,
+            radio: None,
+            is_tethered: false,
             comment: Countdown::new(frame, 0),
             arms: Arms::new(class.ammo, false),
             trigger: None,

@@ -891,3 +891,29 @@ queues, patrols, pathfinding, AI fixes, ...
   - Not ported yet: aircraft in teams, transports unloading for a team, and
     team missions aimed at objects (none comes up in the campaign yet).
   - Next: reinforcements.
+- **Phase 5, third slice (2026-12-09): reinforcements by land and air:**
+  - The Reinforce. trigger action (`Do_Reinforcements`): the members made
+    for the house, forced into a team when the type has missions, and
+    brought in from the house's edge (`Calculated_Cell`), or by air to the
+    reinforcement waypoint (27). Transports carry the rest in; aircraft
+    carrying others, and the A10, are lent and leave when done.
+  - Transports: the APC's unload (turn, open the door, one out at a time,
+    close it), a destroyed vehicle's passengers getting out and scattering,
+    the transport helicopter landing to let its soldiers out (each held by
+    radio until clear of it), and transports unloading for a team.
+  - Helicopters in teams: waiting in the air for the team, heading for a
+    clear landing zone near the team's target, and flying home off the map
+    once lent and empty.
+  - Found along the way: the original's `IsRotating` is never set for a
+    vehicle, so a turning APC opens its door.
+  - Result: `REINF.INI`, `APC.INI`, `A10.INI`, `TRAN.INI` and
+    `TRANTEAM.INI` match the real game for 3,000 ticks; the other test maps
+    still match. Campaign maps matching for 300 ticks: fifteen, up from
+    twelve (SCB04EA, SCB10EB and SCG12EA); SCB01EA and SCG12EB match for
+    longer.
+  - A debug build now stops on 40 of 71 campaign maps: the computer's
+    production (29), reinforcements by sea (7), its repairs (2) and calling
+    defenders (2).
+  - Not ported yet: the hovercraft and gunboat, the cargo plane, and
+    vehicles boarding transports.
+  - Next: reinforcements by sea.

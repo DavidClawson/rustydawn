@@ -49,6 +49,11 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `TRIGLOSE.INI` | Two computer light tanks hunt the player's communications centre. Hits spring the player's "attacked" house trigger (at most every 70 seconds); the player having no factory springs "no factories"; the centre's destruction springs its "destroyed = lose" trigger, and the player loses. |
 | `TEAMMOVE.INI` | Two computer team types, made every 90 ticks up to their limit of one each (no autocreate). The first recruits two of the three riflemen and the light tank, gathers them, then moves between waypoints, guards for a tenth of a minute, and loops back; the lower-priority second gets the last rifleman, walks to a waypoint and guards. Its "Dstry Teams" trigger deletes it, and the house makes it again. The player's tank, far off, sees nothing. |
 | `TEAMATK.INI` | A computer round-about team of two light tanks and two riflemen attacking the player's units: it recruits, sets out, picks its targets with `Greatest_Threat`, and the members find their way round the regions their house's threat map rates above the team's risk. Three of the four die; reinforcable, the team is then under strength and falls back towards the house's hand of Nod (`Safety_Point`). |
+| `REINF.INI` | Ground reinforcements from the map's edges (`Reinforce.`, `Do_Reinforcements`): the computer's light tank and three riflemen from the east, the player's jeep and two grenadiers from the north, each forced into a team that moves to a waypoint (the computer's then guards). |
+| `APC.INI` | APCs carrying riflemen in as reinforcements. The player's drives to a waypoint and unloads (`Mission_Unload`: turn, open the door, one out at a time, close it); the computer's guards on the way in, and the player's tank destroys it, so its passengers get out and scatter. |
+| `A10.INI` | Two A10s, the computer's reinforcements with no team: lent, they hunt, all going for the first one's target, and leave once out of bombs. |
+| `TRAN.INI` | Transport helicopters with no team, from the computer (east) and the player (north): each flies to the reinforcement waypoint (27), lands, lets its soldiers out one at a time (each held until clear of it), and, lent, flies home off the map. |
+| `TRANTEAM.INI` | Transport helicopters in teams: each side's moves to a waypoint (a clear landing zone near it), unloads for the team and leaves; the soldiers guard. A third, empty and alone, flies to a waypoint by the player's tank and lands. |
 
 A map can have a command log beside it with the same name ending `.CMD`
 (the format is in `td_sim::command`); `compare.py` plays it in both engines.
@@ -80,14 +85,14 @@ part, often far from where the map's subject is. Things to keep out so far:
   player's men die, the real game makes no `rand()` call where ours breaks
   a tie between the bodies. Not understood yet; each weapon on its own
   matches.
-- **Reinforcements and special weapons.** The Reinforce., Airstrike,
-  Nuclear Missile and Ion Cannon trigger actions aren't ported, nor is the
-  computer's production (a factory once "Production" has started it).
-- **Teams that need what isn't ported.** Aircraft in teams (they only come
-  as reinforcements), transports unloading, and missions aimed at objects
-  rather than cells. Also give any map with team types a `[Triggers]`
-  section, even a trigger that never fires: without one the real game
-  crashes as the scenario starts.
+- **Reinforcements by sea, and special weapons.** The hovercraft (beach)
+  and gunboat (shipping) aren't ported, nor the Airstrike, Nuclear Missile
+  and Ion Cannon trigger actions, nor the computer's production (a factory
+  once "Production" has started it). Air reinforcements need waypoint 27.
+- **Teams that need what isn't ported.** Missions aimed at objects rather
+  than cells, and the cargo plane. Also give any map with team types a
+  `[Triggers]` section, even a trigger that never fires: without one the
+  real game crashes as the scenario starts.
 - **Computer civilians.** They wander off at random (`Scatter`), which isn't
   ported. The player's own civilians are fine.
 - **Anything in a vehicle's way.** A vehicle blocked by a friend asks it to

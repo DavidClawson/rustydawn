@@ -281,6 +281,11 @@ pub fn unit_sprites(u: &Unit) -> Vec<Sprite> {
             if facing != 0 {
                 shapenum = BODY_SHAPE[24 + facing];
             }
+        } else if !u.door.is_closed() && matches!(u.facing.current, 32 | 224) {
+            // The APC's door can only be drawn opening facing north-east or
+            // north-west.
+            shapenum = if u.facing.current == 32 { 32 } else { 35 };
+            shapenum += u.door.stage();
         }
     }
     out.push(techno(Art::Unit(class.id), shapenum, (x, y), remap));
