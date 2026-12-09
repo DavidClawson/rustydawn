@@ -80,6 +80,10 @@ pub enum Radio {
     Untether,
     /// "Attack this target please."
     AttackThis,
+    /// "Are you prepared to fight?"
+    Prepared,
+    /// "Take this ammo, please."
+    Reload,
 }
 
 /// Where a harvester is in its round (C++ `Mission_Harvest`'s `Status`).
@@ -116,10 +120,11 @@ impl World {
         }
     }
 
-    fn is_tethered(&self, object: ObjectRef) -> bool {
+    pub(crate) fn is_tethered(&self, object: ObjectRef) -> bool {
         match object {
             ObjectRef::Unit(i) => self.units[i].is_tethered,
             ObjectRef::Building(i) => self.buildings[i].is_tethered,
+            ObjectRef::Aircraft(i) => self.aircraft[i].is_tethered,
             _ => false,
         }
     }
@@ -128,13 +133,14 @@ impl World {
         match object {
             ObjectRef::Unit(i) => self.units[i].is_tethered = tethered,
             ObjectRef::Building(i) => self.buildings[i].is_tethered = tethered,
-            _ => debug_assert!(false, "only vehicles and buildings tether so far"),
+            ObjectRef::Aircraft(i) => self.aircraft[i].is_tethered = tethered,
+            _ => debug_assert!(false, "soldiers don't tether"),
         }
     }
 
     /// A soldier, vehicle, aircraft or building that is still there (C++
     /// `As_Techno`).
-    fn as_techno(&self, target: Option<Target>) -> Option<ObjectRef> {
+    pub(crate) fn as_techno(&self, target: Option<Target>) -> Option<ObjectRef> {
         match target {
             Some(Target::Object(object)) if World::is_techno(object) && self.exists(object) => {
                 Some(object)
@@ -202,21 +208,7 @@ impl World {
         match to {
             ObjectRef::Building(i) => self.building_receive(i, from, message, param),
             ObjectRef::Unit(i) => self.unit_receive(i, from, message, param),
-            ObjectRef::Aircraft(_) => {
-                debug_assert!(
-                    !matches!(
-                        message,
-                        Radio::RunAway
-                            | Radio::MoveHere
-                            | Radio::NeedToMove
-                            | Radio::ImIn
-                            | Radio::Docking
-                            | Radio::CanLoad
-                    ),
-                    "aircraft's radio replies aren't ported"
-                );
-                self.foot_receive(to, from, message, param)
-            }
+            ObjectRef::Aircraft(i) => self.aircraft_receive(i, from, message, param),
             ObjectRef::Infantry(_) => {
                 debug_assert!(false, "soldiers' radio replies aren't ported");
                 self.foot_receive(to, from, message, param)
@@ -298,13 +290,34 @@ impl World {
                 self.radio_receive(to, from, message);
                 return Radio::Roger;
             }
+            Radio::Reload => {
+                let (ammo, full) = match to {
+                    ObjectRef::Aircraft(i) => {
+                        let full = i32::from(self.aircraft[i].class().ammo);
+                        (&mut self.aircraft[i].arms.ammo, full)
+                    }
+                    ObjectRef::Unit(i) => {
+                        let full = i32::from(self.units[i].class().ammo);
+                        (&mut self.units[i].arms.ammo, full)
+                    }
+                    _ => {
+                        debug_assert!(false, "only aircraft and vehicles reload");
+                        return Radio::Negative;
+                    }
+                };
+                if *ammo == full {
+                    return Radio::Negative;
+                }
+                *ammo += 1;
+                return Radio::Roger;
+            }
             _ => {}
         }
         self.radio_receive(to, from, message)
     }
 
     /// port: FOOT.CPP FootClass::Receive_Message
-    fn foot_receive(
+    pub(crate) fn foot_receive(
         &mut self,
         to: ObjectRef,
         from: ObjectRef,
@@ -449,9 +462,17 @@ impl World {
                     return Radio::Negative;
                 }
                 debug_assert!(
-                    !matches!(class.name, "AFLD" | "HPAD" | "FIX"),
-                    "landing and repairing aren't ported"
+                    !matches!(class.name, "AFLD" | "FIX"),
+                    "the airstrip and repair bay aren't ported"
                 );
+                if class.name == "HPAD" {
+                    return match from {
+                        ObjectRef::Aircraft(a) if !self.aircraft[a].class().is_fixed_wing => {
+                            Radio::Roger
+                        }
+                        _ => Radio::Negative,
+                    };
+                }
                 if refinery
                     && let ObjectRef::Unit(u) = from
                     && self.units[u].class().name == "HARV"
@@ -469,10 +490,12 @@ impl World {
                 if self.buildings[id].missions.current == Some(Mission::Deconstruction) {
                     return Radio::Negative;
                 }
-                debug_assert!(
-                    !matches!(class.name, "HPAD" | "FIX"),
-                    "landing and repairing aren't ported"
-                );
+                debug_assert!(class.name != "FIX", "the repair bay isn't ported");
+                if class.name == "HPAD" {
+                    self.assign_mission(object, Mission::Repair);
+                    self.assign_mission(from, Mission::Sleep);
+                    return Radio::Roger;
+                }
                 if refinery {
                     self.begin_mode(id, BSTATE_ACTIVE, true);
                     self.assign_mission(object, Mission::Harvest);
@@ -488,17 +511,19 @@ impl World {
                 {
                     self.begin_mode(id, BSTATE_FULL, false);
                 }
-                debug_assert!(
-                    !matches!(class.name, "HPAD" | "FIX"),
-                    "landing and repairing aren't ported"
-                );
+                debug_assert!(class.name != "FIX", "the repair bay isn't ported");
                 if self.buildings[id].radio.is_none() {
                     self.transmit(object, Radio::Hello, Some(from));
                 }
                 if self.transmit(object, Radio::NeedToMove, None) == Radio::Roger {
-                    let center = coord_cell(self.buildings[id].center_coord());
-                    let cell = adjacent_cell(center, Facing::SW).expect("buildings are on the map");
-                    *param = Some(Target::Cell(cell));
+                    if class.name == "HPAD" {
+                        *param = Some(Target::Object(object));
+                    } else {
+                        let center = coord_cell(self.buildings[id].center_coord());
+                        let cell =
+                            adjacent_cell(center, Facing::SW).expect("buildings are on the map");
+                        *param = Some(Target::Cell(cell));
+                    }
                     if self.transmit_message(object, Radio::MoveHere, param, None)
                         == Radio::YeaNowWhat
                     {
@@ -759,7 +784,7 @@ impl World {
             }
             self.units[id].tiberium_unload_refinery = None;
         }
-        self.find_docking_bay(id, "PROC")
+        self.find_docking_bay(ObjectRef::Unit(id), "PROC")
     }
 
     /// The nearest of the house's buildings of a kind that will take the
@@ -767,9 +792,8 @@ impl World {
     /// made the leader.)
     ///
     /// port: TECHNO.CPP TechnoClass::Find_Docking_Bay (not friendly)
-    fn find_docking_bay(&mut self, id: usize, name: &str) -> Option<usize> {
-        let object = ObjectRef::Unit(id);
-        let house = self.units[id].house;
+    pub(crate) fn find_docking_bay(&mut self, object: ObjectRef, name: &str) -> Option<usize> {
+        let house = self.owner_of(object).expect("technos have owners");
         let btype = td_data::BuildingType::from_name(name)
             .expect("a building type")
             .id;
@@ -1187,7 +1211,8 @@ impl World {
         match object {
             ObjectRef::Unit(i) => self.unit_scatter(i, threat, forced, nokidding),
             ObjectRef::Infantry(i) => self.infantry_scatter(i, threat, forced, nokidding),
-            _ => debug_assert!(false, "aircraft scattering isn't ported"),
+            ObjectRef::Aircraft(i) => self.aircraft_scatter(i),
+            _ => {}
         }
     }
 }

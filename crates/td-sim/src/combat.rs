@@ -175,6 +175,7 @@ impl World {
             ObjectRef::Infantry(i) => Some(&self.infantry[i].arms),
             ObjectRef::Unit(i) => Some(&self.units[i].arms),
             ObjectRef::Building(i) => Some(&self.buildings[i].arms),
+            ObjectRef::Aircraft(i) => Some(&self.aircraft[i].arms),
             _ => None,
         }
     }
@@ -184,6 +185,7 @@ impl World {
             ObjectRef::Infantry(i) => Some(&mut self.infantry[i].arms),
             ObjectRef::Unit(i) => Some(&mut self.units[i].arms),
             ObjectRef::Building(i) => Some(&mut self.buildings[i].arms),
+            ObjectRef::Aircraft(i) => Some(&mut self.aircraft[i].arms),
             _ => None,
         }
     }
@@ -245,9 +247,18 @@ impl World {
 
     /// How far a threat scan reaches: weapon range (0, meaning "work it out"),
     /// twice the longer weapon range up to 10 cells (1), or anywhere (-1).
+    /// An aircraft looks 20 cells out, or 40 (1).
     ///
-    /// port: TECHNO.CPP TechnoClass::Threat_Range
+    /// port: TECHNO.CPP TechnoClass::Threat_Range, AIRCRAFT.CPP
+    /// AircraftClass::Threat_Range
     pub(crate) fn threat_range(&self, object: ObjectRef, control: i32) -> i32 {
+        if matches!(object, ObjectRef::Aircraft(_)) {
+            return match control {
+                -1 => -1,
+                1 => 40 * 256,
+                _ => 20 * 256,
+            };
+        }
         match control {
             -1 => -1,
             0 => 0,
@@ -377,13 +388,12 @@ impl World {
     /// Where shots leave from: a soldier's gun, a little above its feet (a
     /// flamethrower's from its feet), or a vehicle's barrel.
     ///
-    /// Not ported yet: aircraft (their centres are used for now; nothing of
-    /// theirs fires yet).
-    ///
     /// port: INFANTRY.CPP InfantryClass::Fire_Coord, TURRET.CPP
-    /// TurretClass::Fire_Coord, OBJECT.CPP ObjectClass::Fire_Coord
+    /// TurretClass::Fire_Coord, AIRCRAFT.CPP AircraftClass::Fire_Coord,
+    /// OBJECT.CPP ObjectClass::Fire_Coord
     pub(crate) fn fire_coord(&self, object: ObjectRef, which: i32) -> Coordinate {
         match object {
+            ObjectRef::Aircraft(i) => self.aircraft_fire_coord(i),
             ObjectRef::Unit(i) => self.turret_fire_coord(i, which),
             ObjectRef::Building(i) => self.building_fire_coord(i),
             ObjectRef::Infantry(i) => {
@@ -428,10 +438,13 @@ impl World {
     /// middle of the cells it covers.
     ///
     /// port: OBJECT.CPP ObjectClass::Target_Coord, BUILDING.CPP
-    /// BuildingClass::Target_Coord, UNIT.CPP UnitClass::Target_Coord
+    /// BuildingClass::Target_Coord, UNIT.CPP UnitClass::Target_Coord,
+    /// AIRCRAFT.CPP AircraftClass::Target_Coord
     pub(crate) fn object_target_coord(&self, object: ObjectRef) -> Coordinate {
-        let ObjectRef::Building(id) = object else {
-            return self.center_coord_of(object);
+        let id = match object {
+            ObjectRef::Building(id) => id,
+            ObjectRef::Aircraft(id) => return self.aircraft[id].target_coord(),
+            _ => return self.center_coord_of(object),
         };
         let b = &self.buildings[id];
         let class = b.class();
@@ -469,6 +482,7 @@ impl World {
         match object {
             ObjectRef::Infantry(i) => self.infantry[i].foot.is_locked,
             ObjectRef::Unit(i) => self.units[i].foot.is_locked,
+            ObjectRef::Aircraft(i) => self.aircraft[i].foot.is_locked,
             ObjectRef::Building(i) => self
                 .bounds
                 .contains(i32::from(coord_cell(self.buildings[i].coord))),
@@ -571,28 +585,28 @@ impl World {
     /// Not ported yet: a loaded transport's cargo, which adds to its value
     /// from build level 9 up.
     ///
-    /// port: TECHNO.CPP TechnoClass::Value, TechnoClass::Risk
+    /// port: TECHNO.CPP TechnoClass::Value
     fn value_of(&self, object: ObjectRef) -> i32 {
-        let (risk, reward) = match object {
-            ObjectRef::Infantry(i) => {
-                let c = self.infantry[i].class();
-                (c.risk, c.reward)
-            }
-            ObjectRef::Unit(i) => {
-                let c = self.units[i].class();
-                (c.risk, c.reward)
-            }
-            ObjectRef::Building(i) => {
-                let c = self.buildings[i].class();
-                (c.risk, c.reward)
-            }
-            ObjectRef::Aircraft(i) => {
-                let c = self.aircraft[i].class();
-                (c.risk, c.reward)
-            }
-            _ => (0, 0),
+        let reward = match object {
+            ObjectRef::Infantry(i) => self.infantry[i].class().reward,
+            ObjectRef::Unit(i) => self.units[i].class().reward,
+            ObjectRef::Building(i) => self.buildings[i].class().reward,
+            ObjectRef::Aircraft(i) => self.aircraft[i].class().reward,
+            _ => return 0,
         };
-        i32::from(risk) + i32::from(reward)
+        self.risk_of(object) + i32::from(reward)
+    }
+
+    /// How dangerous the object is: its main weapon's damage times its reach
+    /// (in sixteenths of a cell) over its rate of fire, or 0 if unarmed. The
+    /// type tables' risk figures are passed to `TechnoTypeClass`'s constructor
+    /// but never used; it works this out instead.
+    ///
+    /// port: TECHNO.CPP TechnoClass::Risk, TechnoTypeClass::TechnoTypeClass
+    pub(crate) fn risk_of(&self, object: ObjectRef) -> i32 {
+        self.weapon(object, 0).map_or(0, |w| {
+            i32::from(w.attack) * (w.range >> 4) / i32::from(w.rof)
+        })
     }
 
     /// Whether the object's type may be picked as a target at all.
@@ -631,6 +645,11 @@ impl World {
         range: i32,
         object: ObjectRef,
     ) -> Option<i32> {
+        if matches!(object, ObjectRef::Unit(i) if self.units[i].is_in_limbo)
+            || matches!(object, ObjectRef::Aircraft(i) if self.aircraft[i].is_in_limbo)
+        {
+            return None;
+        }
         let house = self.owner_of(me).expect("technos have owners");
         if self.is_ally(house, self.owner_of(object)) {
             return None;
@@ -714,6 +733,7 @@ impl World {
         // (A multiplayer computer house triples the value of its chosen enemy;
         // campaign houses never choose one.)
         if range == -1 && value != 0 {
+            // A scan of the whole map divides by the distance in cells.
             value = (value * 32000) / ((dist / 0x100) + 1);
         } else {
             let mut modifier = dist;
@@ -946,12 +966,12 @@ impl World {
     }
 
     /// The best target for the object.
-    ///
-    /// Not ported yet: aircraft, which find nothing.
     pub(crate) fn greatest_threat(&mut self, object: ObjectRef, threat: u16) -> Option<Target> {
         match object {
             ObjectRef::Infantry(i) => self.infantry_greatest_threat(i, threat),
-            ObjectRef::Unit(_) => self.foot_greatest_threat(object, threat),
+            ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => {
+                self.foot_greatest_threat(object, threat)
+            }
             ObjectRef::Building(i) => self.building_greatest_threat(i, threat),
             _ => None,
         }
@@ -1122,11 +1142,17 @@ impl World {
     ///
     /// port: TECHNO.CPP TechnoClass::Rearm_Delay
     fn rearm_delay(&self, object: ObjectRef, second: bool) -> i32 {
-        if second {
+        let delay = if second {
             // Every house's rate-of-fire bias is 1 in a campaign.
             self.weapon(object, 0).map_or(0, |w| i32::from(w.rof)) + 3
         } else {
             9
+        };
+        // AircraftClass::Rearm_Delay: aircraft reload twice as fast.
+        if matches!(object, ObjectRef::Aircraft(_)) {
+            delay / 2
+        } else {
+            delay
         }
     }
 
@@ -1165,7 +1191,7 @@ impl World {
         let bullet = self.create_bullet(weapon.fires, target, object, firepower as i16)?;
         // Defender advantage (on in a campaign) spoils the aim of a shooter on
         // the move.
-        // (Aircraft aren't ported as shooters yet.)
+        // (Aircraft never drive.)
         if matches!(object, ObjectRef::Infantry(_) | ObjectRef::Unit(_))
             && self.foot(object).is_driving
         {
@@ -1241,6 +1267,7 @@ impl World {
     /// TurretClass::Fire_Direction, BUILDING.CPP BuildingClass::Fire_Direction
     fn fire_direction(&self, object: ObjectRef) -> crate::dir::Dir {
         match object {
+            ObjectRef::Aircraft(i) => self.aircraft[i].body_facing.current,
             ObjectRef::Infantry(i) => self.infantry[i].facing,
             ObjectRef::Unit(i) => {
                 let unit = &self.units[i];
@@ -1267,7 +1294,6 @@ impl World {
                 }
                 turret.current
             }
-            ObjectRef::Aircraft(i) => self.aircraft[i].facing,
             ObjectRef::Building(i) => {
                 let b = &self.buildings[i];
                 match b.tar_com {
@@ -1293,6 +1319,9 @@ impl World {
     ) -> Option<usize> {
         if let ObjectRef::Building(id) = object {
             return self.building_fire_at(id, target, which);
+        }
+        if let ObjectRef::Aircraft(id) = object {
+            return self.aircraft_fire_at(id, target, which);
         }
         let ObjectRef::Infantry(id) = object else {
             return self.techno_fire_at(object, target, which);
@@ -1435,9 +1464,6 @@ impl World {
     }
 
     /// Damages the object.
-    ///
-    /// Not ported yet: aircraft being destroyed (they lose strength, and stop
-    /// at 0).
     pub(crate) fn take_damage(
         &mut self,
         object: ObjectRef,
@@ -1451,8 +1477,8 @@ impl World {
                 self.infantry_take_damage(i, damage, distance, warhead, source)
             }
             ObjectRef::Unit(i) => self.unit_take_damage(i, damage, distance, warhead, source),
-            ObjectRef::Aircraft(_) => {
-                self.foot_take_damage(object, damage, distance, warhead, source)
+            ObjectRef::Aircraft(i) => {
+                self.aircraft_take_damage(i, damage, distance, warhead, source)
             }
             ObjectRef::Building(i) => {
                 self.building_take_damage(i, damage, distance, warhead, source)
@@ -1676,16 +1702,20 @@ impl World {
     pub(crate) fn stun(&mut self, object: ObjectRef) {
         match object {
             ObjectRef::Infantry(_) | ObjectRef::Unit(_) => self.foot_stun(object),
+            ObjectRef::Aircraft(_) => {
+                self.assign_destination(object, None);
+                self.foot_mut(object).path[0] = crate::path::END;
+                self.techno_stun(object);
+            }
             _ => self.techno_stun(object),
         }
     }
 
-    /// Not ported yet: radio contact.
-    ///
     /// port: TECHNO.CPP TechnoClass::Stun
     pub(crate) fn techno_stun(&mut self, object: ObjectRef) {
         self.assign_target(object, None);
         self.assign_destination(object, None);
+        self.transmit(object, crate::harvest::Radio::OverOut, None);
         self.detach_all(object);
     }
 

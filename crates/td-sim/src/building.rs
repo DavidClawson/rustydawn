@@ -308,6 +308,8 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             if !human {
                 world.revealed(object, house);
             }
+            // BuildingClass::Unlimbo: the house knows it has one at once.
+            world.bscan[house as usize] |= 1 << class.id;
         }
     }
 }

@@ -95,9 +95,14 @@ pub fn building_frame(b: &Building, frame_count: u16) -> u16 {
     if class.is_turret_equipped {
         shapenum = i32::from(BODY_SHAPE[facing_to_32(b.facing.current)]);
         if class.name == "SAM" {
-            // The launcher starts underground, where the frame comes from the
-            // animation stage rather than the facing.
-            shapenum = i32::from(b.stage.stage);
+            // Up, the launcher points the way it faces; otherwise (rising,
+            // lowering or underground) the frame is the animation stage.
+            // SAM_READY to SAM_LOCKING.
+            if (2..=6).contains(&b.missions.status) {
+                shapenum += 16;
+            } else {
+                shapenum = i32::from(b.stage.stage);
+            }
         }
         if damaged {
             shapenum += 64;

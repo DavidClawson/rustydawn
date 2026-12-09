@@ -215,20 +215,29 @@ impl World {
 
     /// What a click on `cell` would have the object do.
     ///
-    /// Not ported yet: aircraft (which answer nothing for now), attacking
-    /// walls, and the keyboard modifiers (force move, force fire, guard area).
+    /// Not ported yet: attacking walls, and the keyboard modifiers (force
+    /// move, force fire, guard area).
     ///
     /// port: TECHNO.CPP TechnoClass::What_Action (CELL), INFANTRY.CPP
     /// InfantryClass::What_Action (CELL), UNIT.CPP UnitClass::What_Action
-    /// (CELL)
+    /// (CELL), AIRCRAFT.CPP AircraftClass::What_Action (CELL)
     fn what_action(&self, object: ObjectRef, cell: CellNumber) -> Action {
-        if !matches!(object, ObjectRef::Infantry(_) | ObjectRef::Unit(_)) {
+        if !matches!(
+            object,
+            ObjectRef::Infantry(_) | ObjectRef::Unit(_) | ObjectRef::Aircraft(_)
+        ) {
             return Action::None;
         }
         if self.owner_of(object) != Some(self.scenario.player) || !self.can_player_move(object) {
             return Action::None;
         }
         if self.can_enter_cell(object, i32::from(cell)) > MoveType::Cloak {
+            return Action::NoMove;
+        }
+        // An aircraft can't be sent where the player can't see.
+        if matches!(object, ObjectRef::Aircraft(_))
+            && !self.cells[usize::from(cell)].is_visible(self.scenario.player)
+        {
             return Action::NoMove;
         }
         if let ObjectRef::Unit(i) = object
@@ -450,9 +459,8 @@ impl World {
         }
     }
 
-    /// Not ported yet: breaking radio contact and leaving a team (neither of
-    /// which a player's unit has yet), the flash of a clicked target, and
-    /// entering a refinery.
+    /// Not ported yet: leaving a team (which a player's unit doesn't have
+    /// yet), the flash of a clicked target, and entering a refinery.
     ///
     /// port: EVENT.CPP EventClass::Execute
     fn execute(&mut self, event: Event) {
@@ -465,6 +473,10 @@ impl World {
             } => {
                 if !self.exists(whom) || matches!(whom, ObjectRef::Terrain(_)) {
                     return;
+                }
+                // New orders end radio contact, unless held by it.
+                if !self.is_tethered(whom) {
+                    self.transmit(whom, crate::harvest::Radio::OverOut, None);
                 }
                 self.assign_mission(whom, mission);
                 let foot = matches!(
@@ -599,16 +611,16 @@ impl World {
 
     /// Picks the mission an object falls back to with nothing to do.
     ///
-    /// Not ported yet: aircraft (which land, or fly home) and buildings (which
-    /// only go idle while a scenario loads, so far).
+    /// Not ported yet: buildings (which only go idle while a scenario loads,
+    /// so far).
     ///
     /// port: each class's Enter_Idle_Mode
     pub(crate) fn enter_idle_mode(&mut self, object: ObjectRef) {
         match object {
             ObjectRef::Unit(i) => self.unit_enter_idle_mode(i, false),
             ObjectRef::Infantry(i) => self.infantry_enter_idle_mode(i),
-            ObjectRef::Aircraft(_)
-            | ObjectRef::Building(_)
+            ObjectRef::Aircraft(i) => self.aircraft_enter_idle_mode(i),
+            ObjectRef::Building(_)
             | ObjectRef::Terrain(_)
             | ObjectRef::Anim(_)
             | ObjectRef::Bullet(_) => {}

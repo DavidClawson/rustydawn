@@ -193,7 +193,7 @@ impl World {
         match object {
             ObjectRef::Infantry(i) => self.infantry[i].facing,
             ObjectRef::Unit(i) => self.units[i].facing.current,
-            ObjectRef::Aircraft(i) => self.aircraft[i].facing,
+            ObjectRef::Aircraft(i) => self.aircraft[i].facing.current,
             _ => 0,
         }
     }

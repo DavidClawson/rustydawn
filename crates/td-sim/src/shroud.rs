@@ -15,7 +15,8 @@
 use td_data::AircraftType;
 
 use crate::aircraft::Aircraft;
-use crate::coord::{Coordinate, coord_add, coord_cell, distance};
+use crate::coord::{Coordinate, coord_cell, distance};
+use crate::harvest::Radio;
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::{CellNumber, MAP_CELL_TOTAL, MAP_CELL_W};
@@ -598,37 +599,20 @@ impl World {
             "HELI"
         };
         let class = AircraftType::from_name(name).expect("ORCA and HELI exist");
-        // Docking_Coord: the pad's landing spot.
-        let dock = coord_add(b.coord, 0x00C0_0100);
+        self.scenario_init += 1;
         // `new AircraftClass`: a heap slot, then the constructor's lemon roll.
-        let Ok(id) = self.aircraft.alloc(Aircraft::new(class, house, self.frame)) else {
-            return;
-        };
-        self.aircraft[id].is_a_lemon = self.roll_lemon(house);
-        self.aircraft[id].altitude = 0;
-
-        // AircraftClass::Unlimbo.
-        let dir = self.aircraft[id].pose_dir();
-        self.aircraft[id].coord = dock;
-        let object = ObjectRef::Aircraft(id);
-        self.place_down(object);
-        if self.aircraft[id].is_on_ground_layer() {
-            let sort_y = self.aircraft[id].sort_y();
-            self.layer.sorted_add(sort_y, object);
+        if let Ok(id) = self.aircraft.alloc(Aircraft::new(class, house, self.frame)) {
+            self.aircraft[id].is_a_lemon = self.roll_lemon(house);
+            self.aircraft[id].altitude = 0;
+            let dock = self.docking_coord(building);
+            let dir = self.aircraft[id].pose_dir();
+            self.aircraft_unlimbo(id, dock, dir);
+            let object = ObjectRef::Aircraft(id);
+            self.assign_mission(object, Mission::Guard);
+            self.transmit(object, Radio::Hello, Some(ObjectRef::Building(building)));
+            self.transmit(ObjectRef::Building(building), Radio::Tether, None);
         }
-        self.logic.push(object);
-        self.aircraft[id].facing = dir;
-        // Enter_Idle_Mode: parked, so guard.
-        let frame = self.frame;
-        self.aircraft[id].missions.assign(Mission::Guard);
-        self.aircraft[id].missions.commence(frame);
-        self.revealed(object, house);
-        self.aircraft[id].body_facing = dir;
-
-        self.aircraft[id].missions.assign(Mission::Guard);
-        // RADIO_HELLO, answered: the pad and its aircraft keep in touch.
-        self.aircraft[id].radio = Some(ObjectRef::Building(building));
-        self.buildings[building].radio = Some(object);
+        self.scenario_init -= 1;
     }
 }
 
@@ -636,6 +620,7 @@ impl World {
 mod tests {
     use super::*;
 
+    use crate::coord::coord_add;
     use td_data::Theater;
     use td_formats::Profile;
 

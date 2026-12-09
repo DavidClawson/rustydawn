@@ -783,3 +783,45 @@ queues, patrols, pathfinding, AI fixes, ...
     ordering a harvester (to harvest, or to dock), the computer's free
     harvester, silos filling up on screen, and spending credits.
   - Next: aircraft flying (Phase 4's last part), or the computer's bases.
+- **Phase 4, sixth slice (2026-12-09): aircraft:**
+  - Data: aircraft types gain their top speed and turn rate.
+  - Helicopters fly (`FlyClass`, `AircraftClass::AI`): take off, climb to
+    flight level, turn and fly to a cell, land (`New_LZ` looks for a clear
+    spot near the one asked for), and come home to a helipad, talking to it
+    by radio for a free pad. The player's orders move them (only to cells
+    the player can see), and new orders end radio contact.
+  - Helicopters attack (`Mission_Attack`): pick a spot within range that
+    the player can see (`Good_Fire_Location`), fly there, turn and fire in
+    pairs, and when out of ammunition fly home to the pad to rearm (half a
+    ground unit's delay), then come back.
+  - SAM sites (`Mission_Attack`'s states): rise out of the ground, turn,
+    fire two missiles, lock, and sink again; underground they take half
+    damage plus one. A hit on an aircraft in the air damages only it, and
+    only within half a cell; aircraft in the air take half damage, and one
+    shot down leaves a fireball.
+  - Fixed-wing planes (A10): hunt (`Mission_Hunt`), turn onto the target,
+    drop napalm in three runs (reloading between them), then retreat off the
+    map edge and are deleted.
+  - Found along the way: an aircraft placed in the air stays listed in its
+    first cell while it flies, and when it dies the original leaves a dangling
+    pointer there (the object freed, flagged in limbo). `Heap::retire` copies
+    this: the slot is free to reuse but still readable, and the target scan
+    skips objects in limbo, as the original does first thing.
+  - Found along the way: a target's worth is its reward plus its risk, and
+    `TechnoTypeClass`'s constructor works the risk out from the main weapon
+    (damage times reach over rate of fire), ignoring the type table's risk
+    figure. The data kept the ignored figure, so tanks and soldiers on hunt,
+    and the A10s, picked targets differently from the real game. Found by
+    hooking the DLL's `Evaluate_Object` in the oracle and logging its values.
+  - Result: `FLY.INI`, `AIRMOVE.INI`, `AIRATTACK.INI`, `SAMSITE.INI`,
+    `PLANE.INI`, `HUNT.INI` and `HUNT2.INI` match the real game for 3,000
+    ticks, as do the other test maps (`ROCKET.INI` for 500). Eight campaign
+    maps now match for 300 ticks (seven before), and none parts earlier. A
+    debug build now stops on three campaign maps (it was six; the SAM sites
+    are ported), on the computer repairing its buildings and calling
+    defenders home.
+  - Not ported yet: the C17 and airstrip deliveries, helicopters running
+    home when hurt, loaned aircraft, carrying passengers, and the player
+    ordering aircraft to attack.
+  - Next: the computer's bases (production, the sidebar), or Phase 5's
+    triggers and teams.

@@ -486,8 +486,9 @@ pub struct BuildingType {
     /// Fires two shots in quick succession, then reloads (C++ `is_twoshooter`,
     /// TechnoTypeClass `IsTwoShooter`).
     pub is_two_shooter: bool,
-    /// How dangerous it is, for target picking (C++ `risk`, TechnoTypeClass
-    /// `Risk`).
+    /// The risk figure from the type's table (C++ `risk`). `TechnoTypeClass`'s
+    /// constructor ignores it and works `Risk` out from the main weapon
+    /// instead, so the game never uses it.
     pub risk: u16,
     /// How worthwhile a target it is (C++ `reward`, TechnoTypeClass `Reward`).
     pub reward: u16,
@@ -571,8 +572,9 @@ pub struct UnitType {
     /// Fires two shots in quick succession, then reloads (C++ `is_twoshooter`,
     /// TechnoTypeClass `IsTwoShooter`).
     pub is_two_shooter: bool,
-    /// How dangerous it is, for target picking (C++ `risk`, TechnoTypeClass
-    /// `Risk`).
+    /// The risk figure from the type's table (C++ `risk`). `TechnoTypeClass`'s
+    /// constructor ignores it and works `Risk` out from the main weapon
+    /// instead, so the game never uses it.
     pub risk: u16,
     /// How worthwhile a target it is (C++ `reward`, TechnoTypeClass `Reward`).
     pub reward: u16,
@@ -683,8 +685,9 @@ pub struct AircraftType {
     /// Fires two shots in quick succession, then reloads (C++ `is_twoshooter`,
     /// TechnoTypeClass `IsTwoShooter`).
     pub is_two_shooter: bool,
-    /// How dangerous it is, for target picking (C++ `risk`, TechnoTypeClass
-    /// `Risk`).
+    /// The risk figure from the type's table (C++ `risk`). `TechnoTypeClass`'s
+    /// constructor ignores it and works `Risk` out from the main weapon
+    /// instead, so the game never uses it.
     pub risk: u16,
     /// How worthwhile a target it is (C++ `reward`, TechnoTypeClass `Reward`).
     pub reward: u16,
@@ -700,6 +703,10 @@ pub struct AircraftType {
     pub is_rotor_equipped: bool,
     /// Can land on clear ground, not only on a helipad (C++ `IsLandable`).
     pub is_landable: bool,
+    /// Top speed, in leptons a tick (C++ `MaxSpeed`, an MPHType).
+    pub max_speed: u8,
+    /// How fast it turns, in 256ths of a circle a tick (C++ `ROT`).
+    pub rot: u8,
 }
 
 /// C++ `WEAPON_NONE`: no weapon.
@@ -929,8 +936,9 @@ pub struct InfantryType {
     pub fire_launch: u8,
     /// The same, lying down (C++ `pronelaunch`, member `ProneLaunch`).
     pub prone_launch: u8,
-    /// How dangerous it is, for target picking (C++ `risk`, TechnoTypeClass
-    /// `Risk`).
+    /// The risk figure from the type's table (C++ `risk`). `TechnoTypeClass`'s
+    /// constructor ignores it and works `Risk` out from the main weapon
+    /// instead, so the game never uses it.
     pub risk: u16,
     /// How worthwhile a target it is (C++ `reward`, TechnoTypeClass `Reward`).
     pub reward: u16,

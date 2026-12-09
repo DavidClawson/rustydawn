@@ -14,6 +14,9 @@ use std::ops::{Index, IndexMut};
 pub struct Heap<T> {
     /// Every slot, used or not (C++ `Buffer` with `FreeFlag`).
     slots: Vec<Option<T>>,
+    /// Slots freed with [`retire`](Self::retire): free, but their last object
+    /// can still be read by indexing.
+    retired: Vec<bool>,
     /// The used slots in allocation order (C++ `ActivePointers`).
     active: Vec<usize>,
 }
@@ -23,6 +26,7 @@ impl<T> Heap<T> {
     pub fn new(capacity: usize) -> Self {
         Self {
             slots: std::iter::repeat_with(|| None).take(capacity).collect(),
+            retired: vec![false; capacity],
             active: Vec::new(),
         }
     }
@@ -33,9 +37,10 @@ impl<T> Heap<T> {
     /// port: HEAP.CPP FixedHeapClass::Allocate (`FreeFlag.First_False()`),
     /// FixedIHeapClass::Allocate (`ActivePointers.Add`)
     pub fn alloc(&mut self, value: T) -> Result<usize, T> {
-        match self.slots.iter().position(Option::is_none) {
+        match (0..self.slots.len()).find(|&id| self.slots[id].is_none() || self.retired[id]) {
             Some(id) => {
                 self.slots[id] = Some(value);
+                self.retired[id] = false;
                 self.active.push(id);
                 Ok(id)
             }
@@ -48,6 +53,9 @@ impl<T> Heap<T> {
     ///
     /// port: HEAP.CPP FixedIHeapClass::Free (`ActivePointers.Delete`)
     pub fn free(&mut self, id: usize) -> Option<T> {
+        if *self.retired.get(id)? {
+            return None;
+        }
         let value = self.slots.get_mut(id)?.take()?;
         if let Some(at) = self.active.iter().position(|&a| a == id) {
             self.active.remove(at);
@@ -55,11 +63,33 @@ impl<T> Heap<T> {
         Some(value)
     }
 
+    /// Frees slot `id` but leaves its object readable by indexing until the
+    /// slot is reused, as a freed C++ object stays in memory. Something that
+    /// still points at it (an aircraft left in a cell's list) reads what it
+    /// last was.
+    ///
+    /// port: HEAP.CPP FixedIHeapClass::Free (the memory is left as it was)
+    pub fn retire(&mut self, id: usize) {
+        if self.get(id).is_none() {
+            return;
+        }
+        self.retired[id] = true;
+        if let Some(at) = self.active.iter().position(|&a| a == id) {
+            self.active.remove(at);
+        }
+    }
+
     pub fn get(&self, id: usize) -> Option<&T> {
+        if *self.retired.get(id)? {
+            return None;
+        }
         self.slots.get(id)?.as_ref()
     }
 
     pub fn get_mut(&mut self, id: usize) -> Option<&mut T> {
+        if *self.retired.get(id)? {
+            return None;
+        }
         self.slots.get_mut(id)?.as_mut()
     }
 
@@ -91,16 +121,19 @@ impl<T> Heap<T> {
 impl<T> Index<usize> for Heap<T> {
     type Output = T;
 
-    /// The object in slot `id`; panics if the slot is empty.
+    /// The object in slot `id` (or a retired slot's last object); panics if
+    /// the slot is empty.
     fn index(&self, id: usize) -> &T {
-        self.get(id)
+        self.slots[id]
+            .as_ref()
             .unwrap_or_else(|| panic!("heap slot {id} is empty"))
     }
 }
 
 impl<T> IndexMut<usize> for Heap<T> {
     fn index_mut(&mut self, id: usize) -> &mut T {
-        self.get_mut(id)
+        self.slots[id]
+            .as_mut()
             .unwrap_or_else(|| panic!("heap slot {id} is empty"))
     }
 }
@@ -122,6 +155,21 @@ mod tests {
         assert_eq!(heap.ids(), &[1, 2, 0]);
         assert_eq!(heap.values().collect::<String>(), "bcd");
         assert_eq!(heap.len(), 3);
+    }
+
+    #[test]
+    fn a_retired_slot_is_free_but_still_readable() {
+        let mut heap = Heap::new(2);
+        assert_eq!(heap.alloc('a'), Ok(0));
+        assert_eq!(heap.alloc('b'), Ok(1));
+        heap.retire(0);
+        assert_eq!(heap.get(0), None);
+        assert_eq!(heap[0], 'a');
+        assert_eq!(heap.ids(), &[1]);
+        assert_eq!(heap.free(0), None);
+        assert_eq!(heap.alloc('c'), Ok(0));
+        assert_eq!(heap.get(0), Some(&'c'));
+        assert_eq!(heap.ids(), &[1, 0]);
     }
 
     #[test]

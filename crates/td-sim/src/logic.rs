@@ -26,7 +26,6 @@ use td_data::{BSTATE_CONSTRUCTION, BSTATE_IDLE, LandType, WEAPON_NONE};
 
 use crate::combat::{THREAT_AREA, THREAT_RANGE};
 use crate::coord::{coord_cell, distance};
-use crate::fixed::cardinal_to_fixed;
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::{cell_x, cell_y};
@@ -129,13 +128,7 @@ impl World {
             ObjectRef::Anim(id) => self.anim_ai(id),
             ObjectRef::Bullet(id) => self.bullet_ai(id),
             ObjectRef::Unit(id) => self.unit_ai(id),
-            ObjectRef::Aircraft(_) => {
-                // An aircraft takes up new orders when it isn't landing or
-                // taking off. Flight isn't ported yet, so always.
-                self.commence(object);
-                self.mission_ai(object);
-                self.commence(object);
-            }
+            ObjectRef::Aircraft(id) => self.aircraft_ai(id),
         }
     }
 
@@ -402,9 +395,18 @@ impl World {
             Some(Mission::Move) => match object {
                 ObjectRef::Unit(i) => self.unit_mission_move(i),
                 ObjectRef::Infantry(_) => self.foot_mission_move(object),
+                ObjectRef::Aircraft(i) => self.aircraft_mission_move(i),
                 _ => TICKS_PER_SECOND * 30,
             },
-            // Not ported yet: aircraft's.
+            Some(Mission::Attack) if let ObjectRef::Aircraft(i) = object => {
+                self.aircraft_mission_attack(i)
+            }
+            Some(Mission::Hunt) if let ObjectRef::Aircraft(i) = object => {
+                self.aircraft_mission_hunt(i)
+            }
+            Some(Mission::Retreat) if let ObjectRef::Aircraft(i) = object => {
+                self.aircraft_mission_retreat(i)
+            }
             Some(Mission::Attack) if matches!(object, ObjectRef::Infantry(_)) => {
                 self.foot_mission_attack(object)
             }
@@ -423,6 +425,12 @@ impl World {
                 self.building_mission_harvest(i)
             }
             Some(Mission::Enter) if let ObjectRef::Unit(i) = object => self.unit_mission_enter(i),
+            Some(Mission::Enter) if let ObjectRef::Aircraft(i) = object => {
+                self.aircraft_mission_enter(i)
+            }
+            Some(Mission::Repair) if let ObjectRef::Building(i) = object => {
+                self.building_mission_repair(i)
+            }
             // Not ported yet: MissionClass's own handlers sleep for 30 seconds.
             _ => TICKS_PER_SECOND * 30,
         };
@@ -450,7 +458,7 @@ impl World {
     /// soldiers fidget, vehicles and aircraft do nothing.
     ///
     /// port: FOOT.CPP FootClass::Mission_Guard
-    fn foot_mission_guard(&mut self, object: ObjectRef) -> i32 {
+    pub(crate) fn foot_mission_guard(&mut self, object: ObjectRef) -> i32 {
         if !self.target_something_nearby(object, THREAT_RANGE)
             && let ObjectRef::Infantry(id) = object
         {
@@ -564,42 +572,6 @@ impl World {
             return TICKS_PER_SECOND;
         }
         self.foot_mission_guard(ObjectRef::Unit(id))
-    }
-
-    /// Only the landed case is ported: a parked aircraft keeps still for the
-    /// player, and a computer's waits on its pad for something to shoot at.
-    ///
-    /// Not ported yet: flying aircraft, and a badly damaged one looking for a
-    /// repair bay (which needs the house's money).
-    ///
-    /// port: AIRCRAFT.CPP AircraftClass::Mission_Guard
-    fn aircraft_mission_guard(&mut self, id: usize) -> i32 {
-        let a = &self.aircraft[id];
-        let class = a.class();
-        if a.altitude != 0 || self.is_human(a.house) {
-            return TICKS_PER_SECOND;
-        }
-        // Nod mission 7's GDI helicopter is meant to be captured, so it stays put.
-        if self.scenario.number == 7 && a.house == House::Good {
-            return TICKS_PER_SECOND * 20;
-        }
-        let health = cardinal_to_fixed(u32::from(class.strength), i32::from(a.strength) as u32);
-        if health <= 0x0080 {
-            // Not ported yet: with $100 or more, look for a repair bay. Without
-            // one, carry on as below.
-        }
-        if a.ammo == 0 && class.primary != WEAPON_NONE && a.radio.is_none() {
-            // Not ported yet: looking for a helipad to rearm.
-            return TICKS_PER_SECOND;
-        }
-        if class.primary == WEAPON_NONE {
-            return TICKS_PER_SECOND * 3;
-        }
-        if a.radio.is_none() {
-            // Not ported yet: scattering off a pad it doesn't own.
-            return TICKS_PER_SECOND * 3;
-        }
-        self.foot_mission_guard(ObjectRef::Aircraft(id))
     }
 
     /// The attack mission for a vehicle; the gunboat hunts instead.

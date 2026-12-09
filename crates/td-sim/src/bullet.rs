@@ -362,14 +362,25 @@ impl World {
                         bullet.payback,
                         bullet.tar_com,
                     );
-                    // Every aircraft is on the ground (flight isn't ported), so
-                    // the explosion hits whatever is there.
-                    debug_assert!(
-                        !matches!(tar_com, Some(Target::Object(ObjectRef::Aircraft(a)))
-                            if self.aircraft[a].altitude != 0),
-                        "hitting aircraft in flight isn't ported"
-                    );
-                    self.explosion_damage(at, i32::from(strength), payback, class.warhead);
+                    // Aimed at an aircraft up in the air, it hits only that,
+                    // and only if close enough.
+                    match tar_com {
+                        Some(t @ Target::Object(ObjectRef::Aircraft(a)))
+                            if !self.aircraft[a].is_on_ground_layer() =>
+                        {
+                            if distance(at, self.target_coord(t)) < 0x0080 {
+                                let mut damage = i32::from(strength);
+                                self.take_damage(
+                                    ObjectRef::Aircraft(a),
+                                    &mut damage,
+                                    0,
+                                    class.warhead,
+                                    payback,
+                                );
+                            }
+                        }
+                        _ => self.explosion_damage(at, i32::from(strength), payback, class.warhead),
+                    }
                     let mut at = at;
                     if class.is_invisible {
                         at = self.coord_scatter(at, 0x0020);

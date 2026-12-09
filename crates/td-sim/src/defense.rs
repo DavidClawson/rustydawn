@@ -1,9 +1,7 @@
 //! Buildings fighting: guard towers, turrets, the advanced guard tower and
 //! the obelisk find something in range, turn to face it if they have a
-//! turret, and fire; they fire back at whoever hurts them.
-//!
-//! Not ported yet: the SAM site, which rises out of the ground to fire at
-//! aircraft.
+//! turret, and fire; they fire back at whoever hurts them. The SAM site
+//! rises out of the ground to fire two missiles at an aircraft.
 //!
 //! port: BUILDING.CPP BuildingClass (Greatest_Threat, Can_Fire, Fire_At,
 //! Mission_Guard, Mission_Attack)
@@ -30,6 +28,20 @@ const BULLET_SPREADFIRE: u8 = 16;
 /// C++ `ANIM_MUZZLE_FLASH` and `ANIM_GUN_N`.
 const ANIM_MUZZLE_FLASH: i8 = 34;
 const ANIM_GUN_N: i8 = 50;
+/// C++ `ANIM_SAM_N`, the first of the SAM site's eight launch flashes.
+const ANIM_SAM_N: i8 = 42;
+
+/// Where a SAM site is in an attack (C++ `SAMState`, kept in the attack
+/// mission's status).
+const SAM_UNDERGROUND: i32 = 0;
+const SAM_RISING: i32 = 1;
+const SAM_READY: i32 = 2;
+const SAM_FIRING: i32 = 3;
+const SAM_READY2: i32 = 4;
+const SAM_FIRING2: i32 = 5;
+const SAM_LOCKING: i32 = 6;
+const SAM_LOWERING: i32 = 7;
+
 /// C++ `ANIM_ON_FIRE_SMALL` and `ANIM_ON_FIRE_BIG`.
 const ANIM_ON_FIRE_SMALL: i8 = 39;
 const ANIM_ON_FIRE_BIG: i8 = 41;
@@ -117,7 +129,14 @@ impl World {
         let object = ObjectRef::Building(id);
         let bullet = self.techno_fire_at(object, target, which)?;
         let class = self.buildings[id].class();
-        debug_assert!(class.name != "SAM", "the SAM site isn't ported");
+        if class.name == "SAM" {
+            let facing = crate::dir::dir_facing(self.buildings[id].facing.current);
+            let at = self.buildings[id].center_coord();
+            if let Some(a) = self.create_anim(ANIM_SAM_N + facing as i8, at, 0, 1) {
+                self.anim_attach_to(a, object);
+            }
+            return Some(bullet);
+        }
         let fires = self.weapon(object, which).expect("it fired it").fires;
         let anim = if fires == BULLET_BULLET {
             let facing = crate::dir::dir_facing(self.buildings[id].facing.current);
@@ -174,6 +193,125 @@ impl World {
         TICKS_PER_SECOND * 5
     }
 
+    /// The SAM site's attack: rise out of the ground (opening its doors),
+    /// turn on an aircraft in the air, fire a missile, turn again and fire
+    /// a second, then turn back north and sink, to wait three seconds before
+    /// rising again. It gives up on a target that has gone, landed, or left
+    /// its reach.
+    ///
+    /// port: BUILDING.CPP BuildingClass::Mission_Attack (STRUCT_SAM)
+    fn sam_mission_attack(&mut self, id: usize) -> i32 {
+        let object = ObjectRef::Building(id);
+        let tar_com = self.buildings[id].tar_com;
+        // Whether the target is an aircraft in the air.
+        let airborne = self.target_legal(tar_com)
+            && matches!(tar_com, Some(Target::Object(ObjectRef::Aircraft(a))) if self.aircraft[a].altitude != 0);
+        let status = self.buildings[id].missions.status;
+        match status {
+            SAM_UNDERGROUND => {
+                self.buildings[id].ready_to_commence = true;
+                if self.target_legal(tar_com) {
+                    let b = &mut self.buildings[id];
+                    b.stage.set_rate(2);
+                    b.stage.stage = 0;
+                    b.missions.status = SAM_RISING;
+                    return 1;
+                }
+                self.assign_mission(object, Mission::Guard);
+            }
+            SAM_RISING => {
+                let legal = self.target_legal(tar_com);
+                let b = &mut self.buildings[id];
+                if b.stage.stage == 15 {
+                    b.stage.set_rate(0);
+                    b.facing = crate::dir::Facing::new(crate::dir::DIR_N);
+                    b.missions.status = if legal { SAM_READY } else { SAM_LOWERING };
+                }
+                return 1;
+            }
+            SAM_READY | SAM_READY2 => {
+                if !airborne {
+                    self.assign_target(object, None);
+                    self.buildings[id].missions.status = SAM_LOCKING;
+                    return TICKS_PER_SECOND;
+                }
+                if !self.buildings[id].facing.is_rotating() {
+                    let dir = self.direction_to(object, tar_com.expect("it is legal"));
+                    let b = &mut self.buildings[id];
+                    if b.facing.difference_to(dir) != 0 {
+                        b.facing.desired = dir;
+                    } else {
+                        b.missions.status = if status == SAM_READY {
+                            SAM_FIRING
+                        } else {
+                            SAM_FIRING2
+                        };
+                    }
+                }
+                return 1;
+            }
+            SAM_FIRING | SAM_FIRING2 => {
+                if !airborne {
+                    self.assign_target(object, None);
+                    self.buildings[id].missions.status = SAM_LOCKING;
+                    return 1;
+                }
+                match self.can_fire(object, tar_com, 0) {
+                    FireError::Illegal | FireError::Cant | FireError::Range => {
+                        self.assign_target(object, None);
+                        self.buildings[id].missions.status = SAM_LOCKING;
+                    }
+                    FireError::Facing => {
+                        self.buildings[id].missions.status = if status == SAM_FIRING {
+                            SAM_READY
+                        } else {
+                            SAM_READY2
+                        };
+                    }
+                    FireError::Ok => {
+                        self.fire_at(object, tar_com, 0);
+                        if status == SAM_FIRING {
+                            self.buildings[id].missions.status = SAM_READY2;
+                            return 1;
+                        }
+                        self.buildings[id].missions.status = SAM_LOCKING;
+                        return TICKS_PER_SECOND * 3;
+                    }
+                    _ => {}
+                }
+                return 1;
+            }
+            SAM_LOCKING => {
+                let b = &mut self.buildings[id];
+                if !b.facing.is_rotating() {
+                    if b.facing.current == crate::dir::DIR_N {
+                        b.stage.set_rate(2);
+                        b.stage.stage = 48;
+                        b.missions.status = SAM_LOWERING;
+                    } else {
+                        b.facing.desired = crate::dir::DIR_N;
+                    }
+                }
+                return 1;
+            }
+            SAM_LOWERING => {
+                let b = &mut self.buildings[id];
+                if b.stage.stage >= 63 {
+                    b.stage.set_rate(0);
+                    b.stage.stage = 0;
+                    b.missions.status = SAM_UNDERGROUND;
+                    return TICKS_PER_SECOND;
+                }
+                if b.stage.rate() == 0 {
+                    b.stage.set_rate(2);
+                }
+                return 1;
+            }
+            _ => {}
+        }
+        TICKS_PER_SECOND
+    }
+
     /// The attack mission for a building: fire when it can, turn a turret
     /// towards the target, and go back to guarding once the target is gone
     /// or out of range.
@@ -181,10 +319,9 @@ impl World {
     /// port: BUILDING.CPP BuildingClass::Mission_Attack
     pub(crate) fn building_mission_attack(&mut self, id: usize) -> i32 {
         let object = ObjectRef::Building(id);
-        debug_assert!(
-            self.buildings[id].class().name != "SAM",
-            "the SAM site isn't ported"
-        );
+        if self.buildings[id].class().name == "SAM" {
+            return self.sam_mission_attack(id);
+        }
         self.buildings[id].ready_to_commence = true;
         let tar_com = self.buildings[id].tar_com;
         match self.can_fire(object, tar_com, 0) {
@@ -254,7 +391,10 @@ impl World {
                     && self.units.iter().all(|(_, u)| u.house != house)),
             "the computer calling defenders to its base isn't ported"
         );
-        debug_assert!(class.name != "SAM", "the SAM site isn't ported");
+        // Underground, the SAM site takes half (and a point).
+        if class.name == "SAM" && self.buildings[id].missions.status == SAM_UNDERGROUND {
+            *damage = *damage / 2 + 1;
+        }
         debug_assert!(
             class.name != "TMPL" || warhead != crate::combat::WARHEAD_PB,
             "the ion cannon against the temple isn't ported"

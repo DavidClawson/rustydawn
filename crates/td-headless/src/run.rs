@@ -109,8 +109,6 @@ fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
             }
             ObjectRef::Aircraft(i) => {
                 let a = &world.aircraft[i];
-                // AircraftClass::Draw_It; a parked Orca isn't fast enough for
-                // its tilted frames.
                 Record {
                     kind: AIRCRAFT,
                     name: a.class().name,
@@ -118,7 +116,7 @@ fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
                     owner: a.house as i32,
                     center: a.coord,
                     strength: i32::from(a.strength),
-                    shape: i32::from(BODY_SHAPE[facing_to_32(a.body_facing)]),
+                    shape: i32::from(a.shape()),
                 }
             }
             ObjectRef::Infantry(i) => {

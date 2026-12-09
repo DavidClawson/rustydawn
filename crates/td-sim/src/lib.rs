@@ -19,6 +19,7 @@ pub mod defense;
 pub mod dir;
 pub mod drive;
 pub mod fixed;
+pub mod fly;
 pub mod foot;
 pub mod harvest;
 pub mod heap;

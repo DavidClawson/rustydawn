@@ -168,7 +168,8 @@ impl World {
         match object {
             ObjectRef::Infantry(i) => &self.infantry[i].foot,
             ObjectRef::Unit(i) => &self.units[i].foot,
-            _ => unreachable!("only soldiers and vehicles move on the ground"),
+            ObjectRef::Aircraft(i) => &self.aircraft[i].foot,
+            _ => unreachable!("only soldiers, vehicles and aircraft move"),
         }
     }
 
@@ -176,7 +177,8 @@ impl World {
         match object {
             ObjectRef::Infantry(i) => &mut self.infantry[i].foot,
             ObjectRef::Unit(i) => &mut self.units[i].foot,
-            _ => unreachable!("only soldiers and vehicles move on the ground"),
+            ObjectRef::Aircraft(i) => &mut self.aircraft[i].foot,
+            _ => unreachable!("only soldiers, vehicles and aircraft move"),
         }
     }
 
@@ -209,8 +211,28 @@ impl World {
         match object {
             ObjectRef::Infantry(i) => self.infantry_can_enter_cell(i, cell),
             ObjectRef::Unit(i) => self.unit_can_enter_cell(i, cell),
+            ObjectRef::Aircraft(i) => self.aircraft_can_enter_cell(i, cell),
             _ => MoveType::No,
         }
+    }
+
+    /// Whether an aircraft may land in `cell`: clear ground on the map, and
+    /// for the player's, a cell they can see.
+    ///
+    /// port: AIRCRAFT.CPP AircraftClass::Can_Enter_Cell
+    fn aircraft_can_enter_cell(&self, id: usize, cell: i32) -> MoveType {
+        if !self.bounds.contains(cell) {
+            return MoveType::No;
+        }
+        let c = &self.cells[cell as usize];
+        if !c.is_generally_clear(self.scenario_init > 0) {
+            return MoveType::No;
+        }
+        let house = self.aircraft[id].house;
+        if house == self.scenario.player && !c.is_visible(house) {
+            return MoveType::No;
+        }
+        MoveType::Ok
     }
 
     /// Stops moving. Returns whether it was moving.
@@ -374,10 +396,15 @@ impl World {
     pub(crate) fn foot_mark(&mut self, object: ObjectRef, down: bool) {
         if self.foot(object).is_down == down
             || matches!(object, ObjectRef::Unit(i) if self.units[i].is_in_limbo)
+            || matches!(object, ObjectRef::Aircraft(i) if self.aircraft[i].is_in_limbo)
         {
             return;
         }
         self.foot_mut(object).is_down = down;
+        // Planes are never in a cell's list.
+        if matches!(object, ObjectRef::Aircraft(i) if self.aircraft[i].class().is_fixed_wing) {
+            return;
+        }
         if down {
             self.place_down(object);
         } else {

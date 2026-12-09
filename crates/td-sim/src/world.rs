@@ -233,6 +233,7 @@ impl World {
         world.credits = crate::house::read_credits(ini);
         terrain::read_ini(ini, &mut world);
         unit::read_ini(ini, &mut world);
+        crate::fly::read_ini(ini, &mut world);
         infantry::read_ini(ini, &mut world);
         building::read_ini(ini, &mut world);
         overlay::read_ini(ini, &mut world.cells, false)?;
@@ -378,6 +379,7 @@ mod tests {
         );
         let mut world = World::for_tests(Theater::Temperate);
         unit::read_ini(&ini, &mut world);
+        crate::fly::read_ini(&ini, &mut world);
         infantry::read_ini(&ini, &mut world);
         building::read_ini(&ini, &mut world);
         assert_eq!(world.rand.calls(), 3);
