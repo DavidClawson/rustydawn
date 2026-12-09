@@ -30,8 +30,9 @@ struct Cli {
     /// The game's classic data folder: `.../CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN`.
     #[arg(long, env = "RUSTYDAWN_TD_DATA")]
     data: PathBuf,
-    /// Seed for the random choice of Tiberium art.
-    #[arg(long, default_value_t = 0)]
+    /// The C runtime rand()'s starting state, which picks Tiberium art. The real
+    /// single-player game starts it at 1.
+    #[arg(long, default_value_t = 1)]
     seed: u32,
     /// Save a screenshot here once the map is on screen, then quit.
     #[arg(long)]

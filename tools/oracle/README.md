@@ -1,6 +1,6 @@
 # The oracle: the real game, run headless
 
-rustydawn's 1:1 baseline is checked against the real game. The Remastered
+rustydawn's baseline is checked against the real game. The Remastered
 Collection ships its Tiberian Dawn logic as `TiberianDawn.dll`. That DLL is built
 from the same GPLv3 source that rustydawn ports, and it exports a headless API
 (`DLLInterface.cpp`). `driver.c` is a small 32-bit Windows program that loads
@@ -29,11 +29,34 @@ and working folder go in `~/.cache/rustydawn/oracle`.
 ```sh
 tools/oracle/run.sh SCG01EA 1500 --every 100     # a digest every 100 ticks
 tools/oracle/run.sh SCG01EA 0 --objects          # every object at tick 0
-tools/oracle/compare_tick0.sh                     # rustydawn vs the game, all campaign maps
+tools/oracle/run.sh SCG01EA 0 --shroud           # the player's shroud, drawn
+tools/oracle/compare.py                          # rustydawn vs the game: tick 0, all campaign maps
+tools/oracle/compare.py --ticks 30 SCG01EA       # the first tick where they part
 ```
 
-Each object line has the same format as `td-headless map objects`, so the two
-diff directly:
+`td-headless run SCENARIO TICKS [--objects] [--every N]` prints the same lines
+for rustydawn, so the two diff directly. Each tick ends with a line such as
+
+```
+tick 0 objects=60 rand=12dbce4a/19 sim_random=0 shroud=97/138/98a64197 digest=798df84b11fcc6ef
+```
+
+- `rand=STATE/CALLS`: the C runtime `rand()` behind `Random_Pick`, its state and
+  how many times it has been called.
+- `sim_random`: the `Sim_Random` table index.
+- `shroud=MAPPED/VISIBLE/HASH`: the player's shroud from
+  `CNC_Get_Game_State(SHROUD)`, over the playable area plus a one-cell border.
+  It gives how many cells are mapped and how many visible, plus an FNV-1a hash
+  over each cell's mapped flag, visible flag and shroud-edge piece. `--shroud`
+  draws it: `#` mapped, `a`-`l` edge pieces 0-11, `.` neither.
+- `digest`: FNV-1a over the object lines.
+
+The driver finds `rand()`, `srand()` and the `Sim_Random` index by their code
+bytes and replaces `rand()`/`srand()` with its own identical copy, so it can
+report them. Set `ORACLE_TRACE_RAND=1` to print the DLL return addresses of
+every `rand()` call, which shows where an extra or missing call comes from.
+
+Object lines look like this:
 
 ```
   UNIT BOAT id=1 owner=0 center=13696,15232 strength=700 shape=8
@@ -49,8 +72,7 @@ diff directly:
 
 Objects are listed in display-layer order: the ground layer as sorted by
 `Sort_Y`, then the air layers. Only objects on the map (down, not in limbo) are
-listed. `tick N ... digest=` is FNV-1a over those fields, for cheap whole-run
-comparisons.
+listed.
 
 ## What the spike established (2026-12-08)
 
@@ -63,22 +85,25 @@ comparisons.
   touched by the simulation: in single-player the DLL never seeds the C `rand()`,
   and the Sim_Random table index starts at 0.
 - **Fast.** About 1.5 s per scenario run, most of it Wine startup.
-- **Tick 0 already matches.** `compare_tick0.sh`: 56 of the 71 campaign scenarios
-  are identical object for object. The other 15 differ only by the free aircraft
-  that `BuildingClass::Grand_Opening` puts on helipads (26 Orcas, 7 Nod
-  helicopters). In the Remaster, every computer-player building is `Revealed` as
-  it is placed (`BuildingClass::Unlimbo`). That triggers `Grand_Opening`, which
-  makes the aircraft. The player's own helipads get one only if their cell is
-  already visible, so matching this needs aircraft and map visibility (Phase 2).
+- **Tick 0 already matched, except for helipads.** 56 of the 71 campaign
+  scenarios were identical object for object at the first try. The other 15
+  differed only by the free aircraft that `BuildingClass::Grand_Opening` puts
+  on helipads (26 Orcas, 7 Nod helicopters). In the Remaster, every
+  computer-player building is `Revealed` as it is placed
+  (`BuildingClass::Unlimbo`). That triggers `Grand_Opening`, which makes the
+  aircraft. The player's own helipads get one only once they are revealed to the
+  player, so they depend on the shroud. Since Phase 2's first steps all 71
+  match, shroud included.
 - **One wrinkle.** `CNC_Init` registers `CCLOCAL.MIX` and loads fonts before any
   content directory is set. The driver therefore registers the content folder as
   a mod path first, the only search path the DLL honours at that point.
 
 ## Limits, and where it goes next
 
-- **What the digest sees.** It covers only what `CNC_Get_Game_State(LAYERS)`
-  exposes: no missions, RNG index or credits. Other `GAME_STATE_*` requests and
-  the player info can add more.
+- **What the tick line sees.** The objects as `CNC_Get_Game_State(LAYERS)`
+  exposes them, both random generators and the player's shroud. Missions and
+  credits aren't covered yet; other `GAME_STATE_*` requests and the player info
+  can add them.
 - **No player commands yet.** The DLL takes them through `CNC_Handle_Input` and
   the other `CNC_Handle_*` exports. A command log replayed through those is how a
   played mission will be compared.

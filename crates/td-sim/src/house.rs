@@ -22,6 +22,19 @@ pub enum House {
 }
 
 impl House {
+    /// The house's bit in per-house masks: `1 << HousesType`.
+    pub fn bit(self) -> u16 {
+        1 << self as u16
+    }
+
+    /// The chance out of 256 that a new object of this house is a "lemon". It is 0
+    /// for every house.
+    ///
+    /// port: HDATA.CPP HouseTypeClass (the `LEMON` field)
+    pub fn lemon(self) -> i32 {
+        0
+    }
+
     pub const ALL: [House; 10] = [
         House::Good,
         House::Bad,

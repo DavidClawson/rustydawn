@@ -1,0 +1,590 @@
+//! Placing objects into cells, and what the player has seen: the cells they have
+//! mapped, the shroud's soft edge, and objects being "revealed" as cells are
+//! mapped around them.
+//!
+//! Only the human player maps cells in a single-player game: vehicles and
+//! soldiers only look around for a human house, and buildings only look when
+//! revealed to their own human owner. Revealing still matters to the computer's
+//! houses, though: a computer house's helipad gets its free aircraft that way.
+//!
+//! port: MAP.CPP MapClass::Place_Down and Sight_From, CELL.CPP
+//! CellClass::Occupy_Down and Cell_Techno, DISPLAY.CPP DisplayClass::Map_Cell and
+//! Cell_Shadow, TECHNO.CPP TechnoClass::Revealed, BUILDING.CPP
+//! BuildingClass::Revealed and Grand_Opening, and each class's Look
+
+use td_data::AircraftType;
+
+use crate::aircraft::Aircraft;
+use crate::coord::{Coordinate, coord_add, coord_cell, distance};
+use crate::house::House;
+use crate::layer::ObjectRef;
+use crate::map::{CellNumber, MAP_CELL_TOTAL, MAP_CELL_W};
+use crate::world::World;
+
+const W: i16 = MAP_CELL_W as i16;
+
+/// Cell offsets in rings of growing distance, for sighting.
+///
+/// port: MAP.CPP MapClass::RadiusOffset
+/// Transcribed as written, with `MCW` (MAP_CELL_W) as `W`.
+#[rustfmt::skip]
+#[allow(clippy::identity_op)]
+const RADIUS_OFFSET: [i16; 309] = [
+    // 0
+    0,
+    // 1
+    (-W*1)-1, (-W*1)+0, (-W*1)+1, -1, 1, (W*1)-1,
+    (W*1)+0, (W*1)+1,
+    // 2
+    (-W*2)-1, (-W*2)+0, (-W*2)+1, (-W*1)-2, (-W*1)+2, -2,
+    2, (W*1)-2, (W*1)+2, (W*2)-1, (W*2)+0, (W*2)+1,
+    // 3
+    (-W*3)-1, (-W*3)+0, (-W*3)+1, (-W*2)-2, (-W*2)+2, (-W*1)-3,
+    (-W*1)+3, -3, 3, (W*1)-3, (W*1)+3, (W*2)-2,
+    (W*2)+2, (W*3)-1, (W*3)+0, (W*3)+1,
+    // 4
+    (-W*4)-1, (-W*4)+0, (-W*4)+1, (-W*3)-3, (-W*3)-2, (-W*3)+2,
+    (-W*3)+3, (-W*2)-3, (-W*2)+3, (-W*1)-4, (-W*1)+4, -4,
+    4, (W*1)-4, (W*1)+4, (W*2)-3, (W*2)+3, (W*3)-3,
+    (W*3)-2, (W*3)+2, (W*3)+3, (W*4)-1, (W*4)+0, (W*4)+1,
+    // 5
+    (-W*5)-1, (-W*5)+0, (-W*5)+1, (-W*4)-3, (-W*4)-2, (-W*4)+2,
+    (-W*4)+3, (-W*3)-4, (-W*3)+4, (-W*2)-4, (-W*2)+4, (-W*1)-5,
+    (-W*1)+5, -5, 5, (W*1)-5, (W*1)+5, (W*2)-4,
+    (W*2)+4, (W*3)-4, (W*3)+4, (W*4)-3, (W*4)-2, (W*4)+2,
+    (W*4)+3, (W*5)-1, (W*5)+0, (W*5)+1,
+    // 6
+    (-W*6)-1, (-W*6)+0, (-W*6)+1, (-W*5)-3, (-W*5)-2, (-W*5)+2,
+    (-W*5)+3, (-W*4)-4, (-W*4)+4, (-W*3)-5, (-W*3)+5, (-W*2)-5,
+    (-W*2)+5, (-W*1)-6, (-W*1)+6, -6, 6, (W*1)-6,
+    (W*1)+6, (W*2)-5, (W*2)+5, (W*3)-5, (W*3)+5, (W*4)-4,
+    (W*4)+4, (W*5)-3, (W*5)-2, (W*5)+2, (W*5)+3, (W*6)-1,
+    (W*6)+0, (W*6)+1,
+    // 7
+    (-W*7)-1, (-W*7)+0, (-W*7)+1, (-W*6)-3, (-W*6)-2, (-W*6)+2,
+    (-W*6)+3, (-W*5)-5, (-W*5)-4, (-W*5)+4, (-W*5)+5, (-W*4)-5,
+    (-W*4)+5, (-W*3)-6, (-W*3)+6, (-W*2)-6, (-W*2)+6, (-W*1)-7,
+    (-W*1)+7, -7, 7, (W*1)-7, (W*1)+7, (W*2)-6,
+    (W*2)+6, (W*3)-6, (W*3)+6, (W*4)-5, (W*4)+5, (W*5)-5,
+    (W*5)-4, (W*5)+4, (W*5)+5, (W*6)-3, (W*6)-2, (W*6)+2,
+    (W*6)+3, (W*7)-1, (W*7)+0, (W*7)+1,
+    // 8
+    (-W*8)-1, (-W*8)+0, (-W*8)+1, (-W*7)-3, (-W*7)-2, (-W*7)+2,
+    (-W*7)+3, (-W*6)-5, (-W*6)-4, (-W*6)+4, (-W*6)+5, (-W*5)-6,
+    (-W*5)+6, (-W*4)-6, (-W*4)+6, (-W*3)-7, (-W*3)+7, (-W*2)-7,
+    (-W*2)+7, (-W*1)-8, (-W*1)+8, -8, 8, (W*1)-8,
+    (W*1)+8, (W*2)-7, (W*2)+7, (W*3)-7, (W*3)+7, (W*4)-6,
+    (W*4)+6, (W*5)-6, (W*5)+6, (W*6)-5, (W*6)-4, (W*6)+4,
+    (W*6)+5, (W*7)-3, (W*7)-2, (W*7)+2, (W*7)+3, (W*8)-1,
+    (W*8)+0, (W*8)+1,
+    // 9
+    (-W*9)-1, (-W*9)+0, (-W*9)+1, (-W*8)-3, (-W*8)-2, (-W*8)+2,
+    (-W*8)+3, (-W*7)-5, (-W*7)-4, (-W*7)+4, (-W*7)+5, (-W*6)-6,
+    (-W*6)+6, (-W*5)-7, (-W*5)+7, (-W*4)-7, (-W*4)+7, (-W*3)-8,
+    (-W*3)+8, (-W*2)-8, (-W*2)+8, (-W*1)-9, (-W*1)+9, -9,
+    9, (W*1)-9, (W*1)+9, (W*2)-8, (W*2)+8, (W*3)-8,
+    (W*3)+8, (W*4)-7, (W*4)+7, (W*5)-7, (W*5)+7, (W*6)-6,
+    (W*6)+6, (W*7)-5, (W*7)-4, (W*7)+4, (W*7)+5, (W*8)-3,
+    (W*8)-2, (W*8)+2, (W*8)+3, (W*9)-1, (W*9)+0, (W*9)+1,
+    // 10
+    (-W*10)-1, (-W*10)+0, (-W*10)+1, (-W*9)-3, (-W*9)-2, (-W*9)+2,
+    (-W*9)+3, (-W*8)-5, (-W*8)-4, (-W*8)+4, (-W*8)+5, (-W*7)-7,
+    (-W*7)-6, (-W*7)+6, (-W*7)+7, (-W*6)-7, (-W*6)+7, (-W*5)-8,
+    (-W*5)+8, (-W*4)-8, (-W*4)+8, (-W*3)-9, (-W*3)+9, (-W*2)-9,
+    (-W*2)+9, (-W*1)-10, (-W*1)+10, -10, 10, (W*1)-10,
+    (W*1)+10, (W*2)-9, (W*2)+9, (W*3)-9, (W*3)+9, (W*4)-8,
+    (W*4)+8, (W*5)-8, (W*5)+8, (W*6)-7, (W*6)+7, (W*7)-7,
+    (W*7)-6, (W*7)+6, (W*7)+7, (W*8)-5, (W*8)-4, (W*8)+4,
+    (W*8)+5, (W*9)-3, (W*9)-2, (W*9)+2, (W*9)+3, (W*10)-1,
+    (W*10)+0, (W*10)+1,];
+
+/// How many of [`RADIUS_OFFSET`] lie within each sight range, 0 to 10.
+///
+/// port: MAP.CPP MapClass::RadiusCount
+const RADIUS_COUNT: [usize; 11] = [1, 9, 21, 37, 61, 89, 121, 161, 205, 253, 309];
+
+/// The cell offsets of the eight neighbours, clockwise from north.
+///
+/// port: CONST.CPP AdjacentCell
+const ADJACENT_CELL: [i16; 8] = [-W, -(W - 1), 1, W + 1, W, W - 1, -1, -(W + 1)];
+
+/// The distance between two cells, in cells: the larger axis difference plus
+/// half the smaller.
+///
+/// port: FUNCTION.H Distance(CELL, CELL)
+pub fn cell_distance(a: CellNumber, b: CellNumber) -> i32 {
+    let dy = (i32::from(a >> 6) - i32::from(b >> 6)).abs();
+    let dx = (i32::from(a & 0x3F) - i32::from(b & 0x3F)).abs();
+    if dy > dx {
+        dy + (dx >> 1)
+    } else {
+        dx + (dy >> 1)
+    }
+}
+
+impl World {
+    /// Whether a house is played by a person: in a single-player game, only the
+    /// player's.
+    pub fn is_human(&self, house: House) -> bool {
+        house == self.scenario.player
+    }
+
+    /// The house whose units a house builds and whose rules it follows.
+    ///
+    /// Not ported: in the dinosaur missions the player acts like the side they
+    /// chose.
+    ///
+    /// port: HOUSE.CPP HouseClass::ActLike
+    pub fn act_like(&self, house: House) -> House {
+        house
+    }
+
+    /// The object's position (C++ `Coord`).
+    pub fn coord_of(&self, object: ObjectRef) -> Coordinate {
+        match object {
+            ObjectRef::Terrain(i) => self.terrains[i].coord,
+            ObjectRef::Unit(i) => self.units[i].coord,
+            ObjectRef::Infantry(i) => self.infantry[i].coord,
+            ObjectRef::Building(i) => self.buildings[i].coord,
+            ObjectRef::Aircraft(i) => self.aircraft[i].coord,
+        }
+    }
+
+    /// The object's centre (C++ `Center_Coord`): its position, except for
+    /// buildings, whose position is their top-left corner.
+    pub fn center_coord_of(&self, object: ObjectRef) -> Coordinate {
+        match object {
+            ObjectRef::Building(i) => self.buildings[i].center_coord(),
+            _ => self.coord_of(object),
+        }
+    }
+
+    /// Who owns the object; trees and rocks belong to no one.
+    pub fn owner_of(&self, object: ObjectRef) -> Option<House> {
+        match object {
+            ObjectRef::Terrain(_) => None,
+            ObjectRef::Unit(i) => Some(self.units[i].house),
+            ObjectRef::Infantry(i) => Some(self.infantry[i].house),
+            ObjectRef::Building(i) => Some(self.buildings[i].house),
+            ObjectRef::Aircraft(i) => Some(self.aircraft[i].house),
+        }
+    }
+
+    fn next_of(&self, object: ObjectRef) -> Option<ObjectRef> {
+        match object {
+            ObjectRef::Terrain(i) => self.terrains[i].next,
+            ObjectRef::Unit(i) => self.units[i].next,
+            ObjectRef::Infantry(i) => self.infantry[i].next,
+            ObjectRef::Building(i) => self.buildings[i].next,
+            ObjectRef::Aircraft(i) => self.aircraft[i].next,
+        }
+    }
+
+    fn set_next(&mut self, object: ObjectRef, next: Option<ObjectRef>) {
+        match object {
+            ObjectRef::Terrain(i) => self.terrains[i].next = next,
+            ObjectRef::Unit(i) => self.units[i].next = next,
+            ObjectRef::Infantry(i) => self.infantry[i].next = next,
+            ObjectRef::Building(i) => self.buildings[i].next = next,
+            ObjectRef::Aircraft(i) => self.aircraft[i].next = next,
+        }
+    }
+
+    /// Which houses have discovered the object (none for trees and rocks).
+    pub fn discovered_by(&self, object: ObjectRef) -> u16 {
+        match object {
+            ObjectRef::Terrain(_) => 0,
+            ObjectRef::Unit(i) => self.units[i].discovered,
+            ObjectRef::Infantry(i) => self.infantry[i].discovered,
+            ObjectRef::Building(i) => self.buildings[i].discovered,
+            ObjectRef::Aircraft(i) => self.aircraft[i].discovered,
+        }
+    }
+
+    fn set_discovered(&mut self, object: ObjectRef, house: House) {
+        let bit = house.bit();
+        match object {
+            ObjectRef::Terrain(_) => {}
+            ObjectRef::Unit(i) => self.units[i].discovered |= bit,
+            ObjectRef::Infantry(i) => self.infantry[i].discovered |= bit,
+            ObjectRef::Building(i) => self.buildings[i].discovered |= bit,
+            ObjectRef::Aircraft(i) => self.aircraft[i].discovered |= bit,
+        }
+    }
+
+    /// The objects in a cell, first to last.
+    pub fn occupiers(&self, cell: CellNumber) -> impl Iterator<Item = ObjectRef> + '_ {
+        std::iter::successors(self.cells[usize::from(cell)].occupier, |&o| self.next_of(o))
+    }
+
+    /// The cells an object covers, as offsets from its own cell.
+    ///
+    /// port: each type's Occupy_List (BuildingTypeClass's without placement)
+    fn occupy_list(&self, object: ObjectRef) -> &'static [i16] {
+        match object {
+            ObjectRef::Terrain(i) => self.terrains[i].class().occupy,
+            ObjectRef::Building(i) => self.buildings[i].class().occupy,
+            // The gunboat is three cells long.
+            ObjectRef::Unit(i) if self.units[i].class().name == "BOAT" => &[0, -1, 1],
+            _ => &[0],
+        }
+    }
+
+    /// Puts an object into the cells it covers.
+    ///
+    /// Not ported: the overlap list, which only marks cells for redrawing.
+    ///
+    /// port: MAP.CPP MapClass::Place_Down
+    pub(crate) fn place_down(&mut self, object: ObjectRef) {
+        let origin = i32::from(coord_cell(self.coord_of(object)));
+        for &offset in self.occupy_list(object) {
+            let n = origin + i32::from(offset);
+            if (0..MAP_CELL_TOTAL as i32).contains(&n) {
+                self.occupy_down(n as CellNumber, object);
+                self.cells[n as usize].recalc_attributes();
+            }
+        }
+    }
+
+    /// Adds an object to the front of a cell's list. An object put into a cell the
+    /// player can see is revealed to them.
+    ///
+    /// port: CELL.CPP CellClass::Occupy_Down
+    fn occupy_down(&mut self, cell: CellNumber, object: ObjectRef) {
+        if self.occupiers(cell).any(|o| o == object) {
+            return;
+        }
+        let c = usize::from(cell);
+        self.set_next(object, self.cells[c].occupier);
+        self.cells[c].occupier = Some(object);
+        let player = self.scenario.player;
+        if self.cells[c].is_visible(player) {
+            self.revealed(object, player);
+        }
+        if let ObjectRef::Terrain(_) = object {
+            self.cells[c].has_terrain = true;
+        }
+    }
+
+    /// The vehicle, soldier, building or aircraft in a cell whose centre is
+    /// nearest the cell's top-left corner.
+    ///
+    /// port: CELL.CPP CellClass::Cell_Techno (with no click position)
+    pub fn cell_techno(&self, cell: CellNumber) -> Option<ObjectRef> {
+        let mut closest = None;
+        let mut closest_distance = 0;
+        for object in self.occupiers(cell) {
+            if let ObjectRef::Terrain(_) = object {
+                continue;
+            }
+            let d = distance(self.center_coord_of(object) & 0x00FF_00FF, 0);
+            if closest.is_none() || d < closest_distance {
+                closest = Some(object);
+                closest_distance = d;
+            }
+        }
+        closest
+    }
+
+    /// Tells an object that a house has found it. The first time the player finds
+    /// one of their own, it looks around; a building revealed to its own house
+    /// opens for business, which gives a helipad its aircraft. Returns whether
+    /// this was news.
+    ///
+    /// Not ported: the "discovered" trigger event, the owner's "has been seen"
+    /// flag, a computer house's ambushers turning to hunt, and the house's
+    /// "just built" note.
+    ///
+    /// port: TECHNO.CPP TechnoClass::Revealed (single player), BUILDING.CPP
+    /// BuildingClass::Revealed
+    pub(crate) fn revealed(&mut self, object: ObjectRef, house: House) -> bool {
+        let Some(owner) = self.owner_of(object) else {
+            // ObjectClass::Revealed: nothing more to a tree.
+            return true;
+        };
+        if self.discovered_by(object) & house.bit() != 0 {
+            return false;
+        }
+        // Only the player is recorded as having discovered something (a
+        // computer house's `IsDiscoveredByComputer` is never set in single
+        // player), so a computer house is told again every time.
+        if house == self.scenario.player {
+            self.set_discovered(object, house);
+            if owner == house {
+                self.look(object);
+            }
+        }
+        if let ObjectRef::Building(id) = object {
+            // A scenario's buildings are never under construction.
+            if self.buildings[id].radio.is_none() && house == owner {
+                self.grand_opening(id);
+            }
+        }
+        true
+    }
+
+    /// Maps the cells around an object that belongs to a person.
+    ///
+    /// port: UNIT.CPP UnitClass::Look, INFANTRY.CPP InfantryClass::Look,
+    /// BUILDING.CPP BuildingClass::Look (aircraft and trees don't look)
+    fn look(&mut self, object: ObjectRef) {
+        let (house, cell, range) = match object {
+            ObjectRef::Unit(i) => {
+                let u = &self.units[i];
+                (u.house, u.cell(), u.class().sight_range)
+            }
+            ObjectRef::Infantry(i) => {
+                let s = &self.infantry[i];
+                (s.house, s.cell(), s.class().sight_range)
+            }
+            ObjectRef::Building(i) => {
+                let b = &self.buildings[i];
+                let range = b.class().sight_range;
+                if range == 0 {
+                    return;
+                }
+                // Buildings look whoever owns them; only the player's ever do.
+                self.sight_from(b.house, coord_cell(b.center_coord()), range, false);
+                return;
+            }
+            ObjectRef::Terrain(_) | ObjectRef::Aircraft(_) => return,
+        };
+        if self.is_human(house) && range > 0 {
+            self.sight_from(house, cell, range, false);
+        }
+    }
+
+    /// Maps every cell within `range` of `cell` for `house`. An incremental look
+    /// only maps the outer two rings, for an object that moved one cell.
+    ///
+    /// port: MAP.CPP MapClass::Sight_From (with the DLL's ShareAllyVisibility on)
+    pub(crate) fn sight_from(
+        &mut self,
+        house: House,
+        cell: CellNumber,
+        range: u8,
+        incremental: bool,
+    ) {
+        if !self.bounds.contains(i32::from(cell)) {
+            return;
+        }
+        let range = usize::from(range);
+        if range == 0 || range > 10 {
+            return;
+        }
+        let x = i32::from(cell & 0x3F);
+        let mut start = 0;
+        let mut count = RADIUS_COUNT[range];
+        if incremental && range > 1 {
+            start = RADIUS_COUNT[range - 2];
+            count -= start;
+        }
+        for &offset in &RADIUS_OFFSET[start..start + count] {
+            let n = i32::from(cell) + i32::from(offset);
+            if !(0..MAP_CELL_TOTAL as i32).contains(&n) {
+                continue;
+            }
+            let n = n as CellNumber;
+            if (i32::from(n & 0x3F) - x).abs() > range as i32 {
+                continue;
+            }
+            if cell_distance(n, cell) > range as i32 {
+                continue;
+            }
+            self.map_cell(n, house, true);
+        }
+    }
+
+    /// Maps one cell for a house: it becomes mapped and visible, the unmapped
+    /// cells around it either get mapped too (when every side is mapped) or show
+    /// a shroud edge, and the object in it is revealed. Returns whether the cell
+    /// was new.
+    ///
+    /// With ShareAllyVisibility on, `and_for_allies` also maps the cell for every
+    /// allied house, but only human houses map cells, and there is one of those.
+    ///
+    /// port: DISPLAY.CPP DisplayClass::Map_Cell, RADAR.CPP RadarClass::Map_Cell
+    pub(crate) fn map_cell(
+        &mut self,
+        cell: CellNumber,
+        house: House,
+        and_for_allies: bool,
+    ) -> bool {
+        if usize::from(cell) >= MAP_CELL_TOTAL {
+            return false;
+        }
+        if !self.is_human(house) && !and_for_allies {
+            return false;
+        }
+        let c = usize::from(cell);
+        if self.cells[c].is_mapped(house) {
+            return false;
+        }
+        self.cells[c].mapped |= house.bit();
+        self.cells[c].visible |= house.bit();
+
+        let x = i32::from(cell & 0x3F);
+        for offset in ADJACENT_CELL {
+            let n = i32::from(cell) + i32::from(offset);
+            if !(0..MAP_CELL_TOTAL as i32).contains(&n) {
+                continue;
+            }
+            let n = n as CellNumber;
+            if (i32::from(n & 0x3F) - x).abs() > 1 {
+                continue;
+            }
+            if !self.cells[usize::from(n)].is_mapped(house) {
+                match self.cell_shadow(n, house) {
+                    -1 => {
+                        self.map_cell(n, house, false);
+                    }
+                    -2 => {}
+                    _ => self.cells[usize::from(n)].visible |= house.bit(),
+                }
+            }
+        }
+        if let Some(techno) = self.cell_techno(cell) {
+            self.revealed(techno, house);
+        }
+        true
+    }
+
+    /// Which shroud-edge piece an unmapped cell shows, from which of its
+    /// neighbours are mapped: 0-7 for edges, 8-11 for corners, -1 when it should be
+    /// mapped itself (surrounded) and -2 for none (or off the map's inner area).
+    ///
+    /// port: DISPLAY.CPP DisplayClass::Cell_Shadow
+    pub fn cell_shadow(&self, cell: CellNumber, house: House) -> i8 {
+        const CARD_SHADOW: [i8; 16] = [-2, 0, 1, 2, 3, -1, 4, -1, 5, 6, -1, -1, 7, -1, -1, -1];
+        const DIAG_SHADOW: [i8; 16] =
+            [-2, 8, 9, -1, 10, -1, -1, -1, 11, -1, -1, -1, -1, -1, -1, -1];
+        let (x, y) = (cell & 0x3F, cell >> 6);
+        if x.wrapping_sub(1) >= MAP_CELL_W - 2 || y.wrapping_sub(1) >= MAP_CELL_W - 2 {
+            return -2;
+        }
+        let mapped = |offset: i16| {
+            self.cells[(i32::from(cell) + i32::from(offset)) as usize].is_mapped(house)
+        };
+        if mapped(0) {
+            return -1;
+        }
+        let bits = |n: i16, e: i16, s: i16, w: i16| {
+            usize::from(mapped(w)) << 3
+                | usize::from(mapped(s)) << 2
+                | usize::from(mapped(e)) << 1
+                | usize::from(mapped(n))
+        };
+        let value = CARD_SHADOW[bits(-W, 1, W, -1)];
+        if value != -2 {
+            return value;
+        }
+        DIAG_SHADOW[bits(-(W - 1), W + 1, W - 1, -(W + 1))]
+    }
+
+    /// A building's opening: a helipad comes with an aircraft parked on it, an
+    /// Orca for GDI and an attack helicopter for anyone else.
+    ///
+    /// Not ported: power output and drain. A refinery's free harvester doesn't
+    /// come while a scenario loads.
+    ///
+    /// port: BUILDING.CPP BuildingClass::Grand_Opening
+    fn grand_opening(&mut self, building: usize) {
+        let b = &self.buildings[building];
+        if b.class().name != "HPAD" {
+            return;
+        }
+        let house = b.house;
+        let name = if self.act_like(house) == House::Good {
+            "ORCA"
+        } else {
+            "HELI"
+        };
+        let class = AircraftType::from_name(name).expect("ORCA and HELI exist");
+        // Docking_Coord: the pad's landing spot.
+        let dock = coord_add(b.coord, 0x00C0_0100);
+        // `new AircraftClass`: a heap slot, then the constructor's lemon roll.
+        let Ok(id) = self.aircraft.alloc(Aircraft::new(class, house)) else {
+            return;
+        };
+        self.aircraft[id].is_a_lemon = self.roll_lemon(house);
+        self.aircraft[id].altitude = 0;
+
+        // AircraftClass::Unlimbo.
+        let dir = self.aircraft[id].pose_dir();
+        self.aircraft[id].coord = dock;
+        let object = ObjectRef::Aircraft(id);
+        self.place_down(object);
+        if self.aircraft[id].is_on_ground_layer() {
+            let sort_y = self.aircraft[id].sort_y();
+            self.layer.sorted_add(sort_y, object);
+        }
+        self.aircraft[id].facing = dir;
+        self.revealed(object, house);
+        self.aircraft[id].body_facing = dir;
+
+        self.aircraft[id].mission = "Guard".to_string();
+        // RADIO_HELLO, answered: the pad and its aircraft keep in touch.
+        self.aircraft[id].radio = Some(ObjectRef::Building(building));
+        self.buildings[building].radio = Some(object);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use td_data::Theater;
+    use td_formats::Profile;
+
+    #[test]
+    fn each_radius_ring_lies_at_its_distance() {
+        let centre: CellNumber = 32 * 64 + 32;
+        for range in 0..RADIUS_COUNT.len() {
+            let start = if range == 0 {
+                0
+            } else {
+                RADIUS_COUNT[range - 1]
+            };
+            for &offset in &RADIUS_OFFSET[start..RADIUS_COUNT[range]] {
+                let cell = (i32::from(centre) + i32::from(offset)) as CellNumber;
+                assert_eq!(cell_distance(cell, centre), range as i32, "offset {offset}");
+            }
+        }
+    }
+
+    #[test]
+    fn sight_maps_a_disc_with_a_shroud_edge() {
+        let ini = Profile::new(b"[Basic]\r\nPlayer=GoodGuy\r\n");
+        let mut world = World::for_scenario("SCG01EA", &ini, Theater::Temperate);
+        let centre = 32 * 64 + 32;
+        world.sight_from(House::Good, centre, 2, false);
+        let mapped: Vec<_> = (0..MAP_CELL_TOTAL as CellNumber)
+            .filter(|&c| world.cells[usize::from(c)].is_mapped(House::Good))
+            .collect();
+        assert_eq!(mapped.len(), RADIUS_COUNT[2]);
+        assert!(mapped.iter().all(|&c| cell_distance(c, centre) <= 2));
+        // Straight above the disc: the edge piece for "mapped to the south",
+        // visible but not mapped.
+        let above = centre - 3 * 64;
+        assert_eq!(world.cell_shadow(above, House::Good), 3);
+        assert!(world.cells[usize::from(above)].is_visible(House::Good));
+        assert!(!world.cells[usize::from(centre)].is_mapped(House::Bad));
+    }
+
+    #[test]
+    fn computer_helipads_get_their_aircraft_and_the_players_stay_hidden() {
+        let ini = Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[STRUCTURES]\r\n\
+              0=BadGuy,HPAD,256,1000,0,None\r\n1=GoodGuy,HPAD,256,1500,0,None\r\n",
+        );
+        let mut world = World::for_scenario("SCG01EA", &ini, Theater::Temperate);
+        crate::building::read_ini(&ini, &mut world);
+        assert_eq!(world.aircraft.len(), 1);
+        let heli = &world.aircraft[0];
+        assert_eq!((heli.class().name, heli.house), ("HELI", House::Bad));
+        assert_eq!(heli.coord, coord_add(world.buildings[0].coord, 0x00C0_0100));
+        assert_eq!(world.buildings[0].radio, Some(ObjectRef::Aircraft(0)));
+        // Two buildings, one lemon roll each, and the helicopter's.
+        assert_eq!(world.rand.calls(), 3);
+    }
+}

@@ -1,0 +1,277 @@
+//! `td-headless run`: plays a scenario headless and prints its state every tick,
+//! in the same format as the oracle driver (tools/oracle), so the two diff line
+//! for line.
+
+use anyhow::{Result, bail};
+use td_assets::GameData;
+use td_assets::scenario_map::{TheaterArt, load_map};
+use td_sim::coord::{Coordinate, coord_add, coord_x, coord_y};
+use td_sim::dir::{BODY_SHAPE, facing_to_32};
+use td_sim::layer::ObjectRef;
+use td_sim::sprites::{Art, building_sprites, infantry_sprite, unit_sprites};
+use td_sim::world::World;
+
+/// One object as the oracle reports it.
+struct Record {
+    /// The GlyphX `DllObjectTypeEnum` (DLLInterface.h) and our short name for it.
+    kind: (i32, &'static str),
+    name: &'static str,
+    id: usize,
+    /// The HousesType number; -1 for none.
+    owner: i32,
+    center: Coordinate,
+    strength: i32,
+    /// The body's frame.
+    shape: i32,
+}
+
+const INFANTRY: (i32, &str) = (1, "INF");
+const UNIT: (i32, &str) = (2, "UNIT");
+const AIRCRAFT: (i32, &str) = (3, "AIR");
+const BUILDING: (i32, &str) = (4, "BLDG");
+const TERRAIN: (i32, &str) = (5, "TERR");
+
+/// The objects on the map in ground-layer order, as `CNC_Get_Game_State(LAYERS)`
+/// reports them. The frame each object draws with needs the art: a damaged
+/// building's frame depends on how many frames its shape has.
+fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
+    world
+        .objects()
+        .map(|object| match object {
+            ObjectRef::Terrain(i) => {
+                let t = &world.terrains[i];
+                let class = t.class();
+                Record {
+                    kind: TERRAIN,
+                    name: class.name,
+                    id: i,
+                    owner: -1,
+                    center: coord_add(t.coord, class.center_base),
+                    strength: i32::from(class.strength),
+                    shape: 0,
+                }
+            }
+            ObjectRef::Building(i) => {
+                let b = &world.buildings[i];
+                let frames = art
+                    .object(Art::Building(b.btype))
+                    .map_or(0, |s| s.frame_count());
+                let shape = building_sprites(b, frames)
+                    .iter()
+                    .find(|s| s.art == Art::Building(b.btype))
+                    .map_or(0, |s| s.frame);
+                Record {
+                    kind: BUILDING,
+                    name: b.class().name,
+                    id: i,
+                    owner: b.house as i32,
+                    center: b.center_coord(),
+                    strength: i32::from(b.strength),
+                    shape: i32::from(shape),
+                }
+            }
+            ObjectRef::Unit(i) => {
+                let u = &world.units[i];
+                let shape = unit_sprites(u)
+                    .iter()
+                    .find(|s| s.art == Art::Unit(u.utype))
+                    .map_or(0, |s| s.frame);
+                Record {
+                    kind: UNIT,
+                    name: u.class().name,
+                    id: i,
+                    owner: u.house as i32,
+                    center: u.coord,
+                    strength: i32::from(u.strength),
+                    shape: i32::from(shape),
+                }
+            }
+            ObjectRef::Aircraft(i) => {
+                let a = &world.aircraft[i];
+                // AircraftClass::Draw_It; a parked Orca isn't fast enough for
+                // its tilted frames.
+                Record {
+                    kind: AIRCRAFT,
+                    name: a.class().name,
+                    id: i,
+                    owner: a.house as i32,
+                    center: a.coord,
+                    strength: i32::from(a.strength),
+                    shape: i32::from(BODY_SHAPE[facing_to_32(a.body_facing)]),
+                }
+            }
+            ObjectRef::Infantry(i) => {
+                let f = &world.infantry[i];
+                Record {
+                    kind: INFANTRY,
+                    name: f.class().name,
+                    id: i,
+                    owner: f.house as i32,
+                    center: f.coord,
+                    strength: i32::from(f.strength),
+                    shape: i32::from(infantry_sprite(f).frame),
+                }
+            }
+        })
+        .collect()
+}
+
+/// FNV-1a over each object's name and fields, exactly as the oracle driver hashes
+/// them (the fields as little-endian 32-bit integers).
+fn digest(records: &[Record]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut add = |bytes: &[u8]| {
+        for &b in bytes {
+            hash = (hash ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for r in records {
+        add(r.name.as_bytes());
+        for field in [
+            r.kind.0,
+            r.id as i32,
+            r.owner,
+            i32::from(coord_x(r.center)),
+            i32::from(coord_y(r.center)),
+            r.strength,
+            r.shape,
+        ] {
+            add(&field.to_le_bytes());
+        }
+    }
+    hash
+}
+
+/// The player's shroud as the oracle summarises it: how many cells are mapped and
+/// how many visible, and a hash over every cell's (mapped, visible, shadow
+/// piece), over the playable area plus a one-cell border.
+///
+/// port: DLLInterface.cpp DLLExportClass::Get_Shroud_State
+fn shroud(world: &World) -> (u32, u32, u32) {
+    let b = world.bounds;
+    let (mut x0, mut width, mut y0, mut height) = (b.x, b.width, b.y, b.height);
+    if x0 > 0 {
+        x0 -= 1;
+        width += 1;
+    }
+    if width < 64 {
+        width += 1;
+    }
+    if y0 > 0 {
+        y0 -= 1;
+        height += 1;
+    }
+    if height < 64 {
+        height += 1;
+    }
+    let player = world.scenario.player;
+    let (mut mapped, mut visible) = (0, 0);
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for y in y0..y0 + height {
+        for x in x0..x0 + width {
+            // XY_Cell, then the round trip through a coordinate.
+            let cell = (((y << 6) | x) & 0xFFF) as u16;
+            let c = &world.cells[usize::from(cell)];
+            let (m, v) = (c.is_mapped(player), c.is_visible(player));
+            let shadow = if !m && v {
+                world.cell_shadow(cell, player)
+            } else {
+                -1
+            };
+            mapped += u32::from(m);
+            visible += u32::from(v);
+            for byte in [u8::from(m), u8::from(v), shadow as u8] {
+                hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+    }
+    (mapped, visible, (hash ^ (hash >> 32)) as u32)
+}
+
+/// The lines for the state after `tick` ticks.
+fn tick_lines(world: &World, art: &TheaterArt, tick: u32, objects: bool) -> Vec<String> {
+    let records = records(world, art);
+    let (mapped, visible, shroud_hash) = shroud(world);
+    let mut lines = Vec::new();
+    if objects {
+        for r in &records {
+            lines.push(format!(
+                "  {} {} id={} owner={} center={},{} strength={} shape={}",
+                r.kind.1,
+                r.name,
+                r.id,
+                r.owner,
+                coord_x(r.center),
+                coord_y(r.center),
+                r.strength,
+                r.shape
+            ));
+        }
+    }
+    lines.push(format!(
+        "tick {tick} objects={} rand={:08x}/{} sim_random={} shroud={}/{}/{:08x} digest={:016x}",
+        records.len(),
+        world.rand.state(),
+        world.rand.calls(),
+        world.sim_random.index(),
+        mapped,
+        visible,
+        shroud_hash,
+        digest(&records)
+    ));
+    lines
+}
+
+/// Every line a run prints, after the header.
+fn run_lines(
+    data: &mut GameData,
+    scenario: &str,
+    ticks: u32,
+    objects: bool,
+    every: u32,
+) -> Result<Vec<String>> {
+    // The real single-player game never seeds rand(): it starts at 1.
+    let (mut world, art) = load_map(data, scenario, 1)?;
+    let every = every.max(1);
+    let mut lines = Vec::new();
+    for tick in 0..=ticks {
+        if tick > 0 {
+            world.tick();
+        }
+        if tick % every == 0 || tick == ticks {
+            lines.extend(tick_lines(&world, &art, tick, objects));
+        }
+    }
+    Ok(lines)
+}
+
+pub fn run(
+    data: &mut GameData,
+    scenario: &str,
+    ticks: u32,
+    objects: bool,
+    every: u32,
+    determinism: bool,
+) -> Result<()> {
+    println!("# rustydawn {scenario}, {ticks} ticks");
+    let lines = run_lines(data, scenario, ticks, objects, every)?;
+    for line in &lines {
+        println!("{line}");
+    }
+    if determinism {
+        let again = run_lines(data, scenario, ticks, objects, every)?;
+        if let Some(i) = (0..lines.len()).find(|&i| lines.get(i) != again.get(i)) {
+            bail!(
+                "a second run differs at line {}: {:?} vs {:?}",
+                i + 1,
+                lines.get(i),
+                again.get(i)
+            );
+        }
+        println!(
+            "# determinism: a second run printed the same {} lines",
+            lines.len()
+        );
+    }
+    Ok(())
+}

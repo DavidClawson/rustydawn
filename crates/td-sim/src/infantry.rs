@@ -10,9 +10,9 @@ use crate::coord::{Coordinate, cell_coord, coord_add, coord_cell, spot_index};
 use crate::dir::Dir;
 use crate::fixed::fixed_to_cardinal;
 use crate::house::House;
-use crate::layer::{Layer, ObjectRef};
+use crate::layer::ObjectRef;
 use crate::map::CellNumber;
-use crate::scenario::ScenarioInfo;
+use crate::world::{INFANTRY_MAX, World};
 
 /// Offsets from a cell's top-left corner to its five spots: centre, top-left,
 /// top-right, bottom-left, bottom-right.
@@ -36,6 +36,13 @@ pub struct Infantry {
     pub strength: i16,
     /// The mission name from the scenario, kept for when missions are ported.
     pub mission: String,
+    /// Rolled when the soldier is made (see [`World::roll_lemon`]); never true.
+    pub is_a_lemon: bool,
+    /// The next object in the same cell (C++ `ObjectClass::Next`).
+    pub next: Option<ObjectRef>,
+    /// Which houses have discovered it, one bit per house (C++
+    /// `IsDiscoveredByPlayerMask`).
+    pub discovered: u16,
 }
 
 impl Infantry {
@@ -68,12 +75,8 @@ impl Infantry {
 ///
 /// port: INFANTRY.CPP InfantryClass::Read_INI, InfantryClass::Unlimbo,
 /// CELL.CPP CellClass::Closest_Free_Spot
-pub fn read_ini(
-    ini: &Profile,
-    scenario: &ScenarioInfo,
-    infantry: &mut Vec<Infantry>,
-    layer: &mut Layer,
-) {
+pub fn read_ini(ini: &Profile, world: &mut World) {
+    let scenario = world.scenario;
     for key in ini.entries("INFANTRY") {
         let value = ini.string("INFANTRY", &key, 127).unwrap_or_default();
         let mut tokens = strtok(&value, ",");
@@ -86,6 +89,12 @@ pub fn read_ini(
         if scenario.is_gdi(8, 1) && class.name == "C7" {
             class = InfantryType::from_name("C5").expect("C5 exists");
         }
+        // `new InfantryClass` happens here, before the rest of the line is read: a
+        // soldier the checks below reject has already rolled, and is deleted again.
+        if world.infantry.len() >= INFANTRY_MAX {
+            continue;
+        }
+        let is_a_lemon = world.roll_lemon(house);
         let strength = atoi(tokens.next().unwrap_or_default());
         let cell = atoi(tokens.next().unwrap_or_default()) as CellNumber;
         let Some(&spot) = usize::try_from(atoi(tokens.next().unwrap_or_default()))
@@ -105,15 +114,24 @@ pub fn read_ini(
         // Closest_Free_Spot(coord, any): the requested spot, re-derived.
         let coord = coord_add(corner, STOPPING_COORD_ABS[usize::from(spot_index(coord))]);
         let soldier = Infantry {
+            next: None,
+            discovered: 0,
             itype: class.id,
             house,
             coord,
             facing: dir,
             strength: fixed_to_cardinal(u32::from(class.strength), strength as u32) as i16,
             mission,
+            is_a_lemon,
         };
-        layer.sorted_add(soldier.sort_y(), ObjectRef::Infantry(infantry.len()));
-        infantry.push(soldier);
+        let sort_y = soldier.sort_y();
+        if let Ok(id) = world.infantry.alloc(soldier) {
+            // Unlimbo, as for vehicles.
+            let object = ObjectRef::Infantry(id);
+            world.place_down(object);
+            world.layer.sorted_add(sort_y, object);
+            world.revealed(object, house);
+        }
     }
 }
 
@@ -121,12 +139,13 @@ pub fn read_ini(
 mod tests {
     use super::*;
 
+    use td_data::Theater;
+
     fn load(ini: &[u8], name: &str) -> Vec<Infantry> {
         let ini = Profile::new(ini);
-        let scenario = ScenarioInfo::new(name, &ini);
-        let mut infantry = Vec::new();
-        read_ini(&ini, &scenario, &mut infantry, &mut Layer::new());
-        infantry
+        let mut world = World::for_scenario(name, &ini, Theater::Temperate);
+        read_ini(&ini, &mut world);
+        world.infantry.values().cloned().collect()
     }
 
     #[test]
@@ -147,12 +166,12 @@ mod tests {
     }
 
     #[test]
-    fn bad_spots_are_skipped() {
-        let men = load(
-            b"[INFANTRY]\r\n0=GoodGuy,E1,256,2000,5,Guard,0\r\n",
-            "SCG01EA",
-        );
-        assert!(men.is_empty());
+    fn bad_spots_are_skipped_after_rolling() {
+        let ini = Profile::new(b"[INFANTRY]\r\n0=GoodGuy,E1,256,2000,5,Guard,0\r\n");
+        let mut world = World::for_scenario("SCG01EA", &ini, Theater::Temperate);
+        read_ini(&ini, &mut world);
+        assert!(world.infantry.is_empty());
+        assert_eq!(world.rand.calls(), 1);
     }
 
     #[test]

@@ -1,8 +1,9 @@
 //! `td-headless`: command-line tools for rustydawn.
 //!
-//! For now: inspecting the file formats in your own copy of the game. Headless
-//! simulation runs, replays and determinism checks join it in Phase 2.
+//! Inspecting the file formats in your own copy of the game, and running
+//! scenarios headless in the oracle's output format (tools/oracle).
 
+mod run;
 mod shapes;
 mod terrain;
 
@@ -36,6 +37,22 @@ enum Command {
     /// Load and render scenario maps (terrain templates so far).
     #[command(subcommand)]
     Map(MapCommand),
+    /// Play a scenario headless, printing its state each tick in the oracle
+    /// driver's format (tools/oracle), e.g. `run SCG01EA 100 --objects`.
+    Run {
+        scenario: String,
+        /// How many game ticks to run.
+        ticks: u32,
+        /// List every object, not just each tick's digest line.
+        #[arg(long)]
+        objects: bool,
+        /// Only print every Nth tick (and the last).
+        #[arg(long, default_value_t = 1)]
+        every: u32,
+        /// Run a second time and fail unless it prints exactly the same.
+        #[arg(long)]
+        determinism: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -47,9 +64,9 @@ enum MapCommand {
         /// Show the whole 64×64 map, with the area outside the playable rectangle darkened.
         #[arg(long)]
         full: bool,
-        /// Seed for the C runtime rand() that picks Tiberium art (the original uses
-        /// the clock, so this varies from game to game).
-        #[arg(long, default_value_t = 0)]
+        /// The C runtime rand()'s starting state, which picks Tiberium art. The
+        /// real single-player game starts it at 1.
+        #[arg(long, default_value_t = 1)]
         seed: u32,
         #[arg(long, default_value_t = 1)]
         scale: u32,
@@ -58,9 +75,6 @@ enum MapCommand {
     },
     /// Load every template icon set and every scenario map in the game data.
     Check,
-    /// List a scenario's objects in layer order, in the oracle driver's `--objects`
-    /// format (tools/oracle), e.g. `map objects SCG01EA`.
-    Objects { scenario: String },
     /// List the scenario names in the game data.
     List {
         /// Only the single-player campaign scenarios (SCG, SCB, SCJ).
@@ -155,12 +169,28 @@ fn main() -> Result<()> {
                     &out,
                 ),
                 MapCommand::Check => terrain::check(&mut data),
-                MapCommand::Objects { scenario } => terrain::objects(&mut data, &scenario),
                 MapCommand::List { campaign } => {
                     terrain::list(&data, campaign);
                     Ok(())
                 }
             }
+        }
+        Command::Run {
+            scenario,
+            ticks,
+            objects,
+            every,
+            determinism,
+        } => {
+            let mut data = open_data(cli.data)?;
+            run::run(
+                &mut data,
+                &scenario.to_ascii_uppercase(),
+                ticks,
+                objects,
+                every,
+                determinism,
+            )
         }
         Command::Shp(cmd) => {
             let mut data = open_data(cli.data)?;

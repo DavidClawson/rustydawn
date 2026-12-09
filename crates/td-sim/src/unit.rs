@@ -11,8 +11,9 @@ use crate::coord::{Coordinate, cell_coord, coord_add, coord_cell};
 use crate::dir::{DIR_W, Dir, dir_facing, facing_dir};
 use crate::fixed::fixed_to_cardinal;
 use crate::house::House;
-use crate::layer::{Layer, ObjectRef};
-use crate::map::{CellNumber, MapBounds};
+use crate::layer::ObjectRef;
+use crate::map::CellNumber;
+use crate::world::World;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unit {
@@ -30,6 +31,13 @@ pub struct Unit {
     pub cloaked: bool,
     /// The mission name from the scenario, kept for when missions are ported.
     pub mission: String,
+    /// Rolled when the unit is made (see [`World::roll_lemon`]); never true.
+    pub is_a_lemon: bool,
+    /// The next object in the same cell (C++ `ObjectClass::Next`).
+    pub next: Option<ObjectRef>,
+    /// Which houses have discovered it, one bit per house (C++
+    /// `IsDiscoveredByPlayerMask`).
+    pub discovered: u16,
 }
 
 impl Unit {
@@ -60,7 +68,7 @@ impl Unit {
 ///
 /// port: UNIT.CPP UnitClass::Read_INI, UnitClass::UnitClass, UnitClass::Unlimbo,
 /// TURRET.CPP TurretClass::Unlimbo, TECHNO.CPP TechnoClass::Unlimbo
-pub fn read_ini(ini: &Profile, bounds: &MapBounds, units: &mut Vec<Unit>, layer: &mut Layer) {
+pub fn read_ini(ini: &Profile, world: &mut World) {
     for key in ini.entries("UNITS") {
         let value = ini.string("UNITS", &key, 127).unwrap_or_default();
         let mut tokens = strtok(&value, ",");
@@ -78,6 +86,8 @@ pub fn read_ini(ini: &Profile, bounds: &MapBounds, units: &mut Vec<Unit>, layer:
         // Units start facing one of the eight compass points, turret included.
         let dir = facing_dir(dir_facing(dir));
         let mut unit = Unit {
+            next: None,
+            discovered: 0,
             utype: class.id,
             house,
             coord: cell_coord(cell),
@@ -85,15 +95,27 @@ pub fn read_ini(ini: &Profile, bounds: &MapBounds, units: &mut Vec<Unit>, layer:
             turret_facing: dir,
             strength: fixed_to_cardinal(u32::from(class.strength), strength as u32) as i16,
             ammo: class.ammo,
-            cloaked: class.is_cloakable && !bounds.contains(i32::from(cell)),
+            cloaked: class.is_cloakable && !world.bounds.contains(i32::from(cell)),
             mission,
+            is_a_lemon: false,
         };
         // The gunboat always starts heading west, to sail off the map.
         if class.name == "BOAT" {
             unit.facing = DIR_W;
         }
-        layer.sorted_add(unit.sort_y(), ObjectRef::Unit(units.len()));
-        units.push(unit);
+        // `new UnitClass`: a heap slot, then the constructor's lemon roll.
+        let house = unit.house;
+        let Ok(id) = world.units.alloc(unit) else {
+            continue;
+        };
+        world.units[id].is_a_lemon = world.roll_lemon(house);
+        // Unlimbo: into its cells, onto the ground layer, and then (FootClass)
+        // revealed to its own house, which has the player's units look around.
+        let object = ObjectRef::Unit(id);
+        world.place_down(object);
+        let sort_y = world.units[id].sort_y();
+        world.layer.sorted_add(sort_y, object);
+        world.revealed(object, house);
     }
 }
 
@@ -101,18 +123,14 @@ pub fn read_ini(ini: &Profile, bounds: &MapBounds, units: &mut Vec<Unit>, layer:
 mod tests {
     use super::*;
 
-    const BOUNDS: MapBounds = MapBounds {
-        x: 1,
-        y: 1,
-        width: 62,
-        height: 62,
-    };
+    use td_data::Theater;
+
+    use crate::layer::Layer;
 
     fn load(ini: &[u8]) -> (Vec<Unit>, Layer) {
-        let mut units = Vec::new();
-        let mut layer = Layer::new();
-        read_ini(&Profile::new(ini), &BOUNDS, &mut units, &mut layer);
-        (units, layer)
+        let mut world = World::for_tests(Theater::Temperate);
+        read_ini(&Profile::new(ini), &mut world);
+        (world.units.values().cloned().collect(), world.layer)
     }
 
     #[test]

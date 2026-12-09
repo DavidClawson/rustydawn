@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Runs scenarios in both rustydawn (`td-headless run`) and the real game
+(tools/oracle/run.sh) and reports, per scenario, the first tick where they differ.
+
+    tools/oracle/compare.py                    # tick 0 of every campaign scenario
+    tools/oracle/compare.py --ticks 30 SCG01EA # the first 30 ticks of one
+
+A tick matches when its line (object count, both random generators and the
+object digest) and its object listing are identical. Exits non-zero if any
+scenario differs. Needs RUSTYDAWN_TD_DATA (see README.md).
+"""
+import argparse
+import difflib
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+HEADLESS = REPO / "target" / "release" / "td-headless"
+OUT = REPO / "target" / "oracle" / "compare"
+
+
+def ticks_of(text):
+    """{tick: (tick line, [object lines])} from a run's output."""
+    ticks, objects = {}, []
+    for line in text.splitlines():
+        if line.startswith("  "):
+            objects.append(line)
+        elif line.startswith("tick "):
+            ticks[int(line.split()[1])] = (line, objects)
+            objects = []
+    return ticks
+
+
+def compare(name, ticks, every):
+    args = [name, str(ticks), "--objects", "--every", str(every)]
+    ours = subprocess.run([str(HEADLESS), "run", *args], capture_output=True, text=True)
+    real = subprocess.run([str(HERE / "run.sh"), *args], capture_output=True, text=True)
+    (OUT / f"{name}.ours").write_text(ours.stdout + ours.stderr)
+    (OUT / f"{name}.oracle").write_text(real.stdout + real.stderr)
+    if ours.returncode != 0 or real.returncode != 0:
+        return f"run failed (rustydawn {ours.returncode}, oracle {real.returncode}); see {OUT}"
+    a, b = ticks_of(real.stdout), ticks_of(ours.stdout)
+    for tick in sorted(set(a) | set(b)):
+        if a.get(tick) == b.get(tick):
+            continue
+        if tick not in a or tick not in b:
+            return f"tick {tick} only in {'rustydawn' if tick in b else 'the oracle'}"
+        (line_a, objs_a), (line_b, objs_b) = a[tick], b[tick]
+        report = [f"first difference at tick {tick}", f"  oracle:    {line_a}", f"  rustydawn: {line_b}"]
+        diff = [d for d in difflib.unified_diff(objs_a, objs_b, "oracle", "rustydawn", n=0, lineterm="")
+                if d.startswith(("-  ", "+  "))]
+        report += ["  " + d for d in diff[:12]]
+        if len(diff) > 12:
+            report.append(f"  ... {len(diff) - 12} more object lines differ")
+        return "\n".join(report)
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("scenarios", nargs="*", help="default: every campaign scenario")
+    parser.add_argument("--ticks", type=int, default=0)
+    parser.add_argument("--every", type=int, default=1)
+    args = parser.parse_args()
+    if "RUSTYDAWN_TD_DATA" not in os.environ:
+        sys.exit("set RUSTYDAWN_TD_DATA to .../CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN")
+
+    subprocess.run(["cargo", "build", "-q", "--release", "-p", "td-headless",
+                    "--manifest-path", str(REPO / "Cargo.toml")], check=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    scenarios = args.scenarios or subprocess.run(
+        [str(HEADLESS), "map", "list", "--campaign"], capture_output=True, text=True, check=True
+    ).stdout.split()
+
+    differing = 0
+    for name in scenarios:
+        problem = compare(name.upper(), args.ticks, args.every)
+        if problem:
+            differing += 1
+            print(f"== {name}: {problem}")
+    print(f"{len(scenarios) - differing} of {len(scenarios)} scenarios match the oracle "
+          f"through tick {args.ticks} (outputs in {OUT})")
+    sys.exit(1 if differing else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -8,6 +8,8 @@ use td_data::{LandType, OVERLAY_NONE, OverlayType, SMUDGE_NONE, TEMPLATE_CLEAR1,
 use td_data::{TemplateType, Theater};
 use td_formats::Profile;
 
+use crate::house::House;
+use crate::layer::ObjectRef;
 use crate::random::CrtRand;
 
 pub const MAP_CELL_W: u16 = 64;
@@ -42,9 +44,18 @@ pub struct Cell {
     pub smudge: i8,
     /// Smudge frame.
     pub smudge_data: u8,
-    /// Whether a terrain object (tree, rock) occupies the cell. This stands in for
-    /// walking the cell's occupier chain (`Cell_Terrain`) until objects exist.
+    /// Whether a terrain object (tree, rock) occupies the cell (C++
+    /// `Flag.Occupy.Monolith`).
     pub has_terrain: bool,
+    /// The first object occupying the cell; the rest follow through each object's
+    /// `next` (C++ `OccupierPtr` and `ObjectClass::Next`).
+    pub occupier: Option<ObjectRef>,
+    /// Which houses have mapped the cell (seen it at least once), one bit per
+    /// house number (C++ `IsMappedByPlayerMask`).
+    pub mapped: u16,
+    /// Which houses can see the cell, mapped or under a shroud edge (C++
+    /// `IsVisibleByPlayerMask`).
+    pub visible: u16,
 }
 
 impl Default for Cell {
@@ -59,11 +70,24 @@ impl Default for Cell {
             smudge: SMUDGE_NONE,
             smudge_data: 0,
             has_terrain: false,
+            occupier: None,
+            mapped: 0,
+            visible: 0,
         }
     }
 }
 
 impl Cell {
+    /// port: CELL.CPP CellClass::Is_Mapped
+    pub fn is_mapped(&self, house: House) -> bool {
+        self.mapped & house.bit() != 0
+    }
+
+    /// port: CELL.CPP CellClass::Is_Visible
+    pub fn is_visible(&self, house: House) -> bool {
+        self.visible & house.bit() != 0
+    }
+
     /// The template and icon to draw for this cell. Clear ground uses CLEAR1 with an
     /// icon picked from the cell number, so it doesn't repeat every cell.
     ///

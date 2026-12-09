@@ -10,8 +10,9 @@ use crate::coord::{Coordinate, cell_coord, coord_add, coord_cell, xy_coord};
 use crate::dir::Dir;
 use crate::fixed::{cardinal_to_fixed, fixed_to_cardinal};
 use crate::house::House;
-use crate::layer::{Layer, ObjectRef};
-use crate::map::{Cell, CellNumber, MAP_CELL_TOTAL, MAP_CELL_W, MapBounds};
+use crate::layer::ObjectRef;
+use crate::map::{CellNumber, MAP_CELL_W, MapBounds};
+use crate::world::{BUILDING_MAX, World};
 use crate::{overlay, smudge};
 
 /// Offset from a building's top-left corner to its centre, by size.
@@ -38,6 +39,14 @@ pub struct Building {
     /// Only turrets and SAM sites draw it.
     pub facing: Dir,
     pub strength: i16,
+    /// The next object in the same cell (C++ `ObjectClass::Next`).
+    pub next: Option<ObjectRef>,
+    /// Which houses have discovered it, one bit per house (C++
+    /// `IsDiscoveredByPlayerMask`).
+    pub discovered: u16,
+    /// The object it is in radio contact with (C++ `RadioClass::Radio`): a helipad's
+    /// aircraft.
+    pub radio: Option<ObjectRef>,
 }
 
 impl Building {
@@ -144,16 +153,11 @@ pub fn legal_placement(class: &BuildingType, cell: i32, bounds: &MapBounds) -> b
 /// Not ported yet: the trigger, cell occupancy, the owning house's bookkeeping
 /// (factories, power, the sidebar) and the bib's owner.
 ///
-/// port: BUILDING.CPP BuildingClass::Read_INI, BuildingClass::Unlimbo,
+/// port: BUILDING.CPP BuildingClass::Read_INI, BuildingClass::Unlimbo (and its reveal),
 /// BuildingClass::Mark (MARK_DOWN), BuildingClass::Can_Enter_Cell,
 /// BuildingClass::Enter_Idle_Mode (placed buildings start idle, not building up)
-pub fn read_ini(
-    ini: &Profile,
-    bounds: &MapBounds,
-    cells: &mut [Cell; MAP_CELL_TOTAL],
-    buildings: &mut Vec<Building>,
-    layer: &mut Layer,
-) {
+pub fn read_ini(ini: &Profile, world: &mut World) {
+    let bounds = world.bounds;
     for key in ini.entries("STRUCTURES") {
         let value = ini.string("STRUCTURES", &key, 127).unwrap_or_default();
         let mut tokens = strtok(&value, ",");
@@ -172,37 +176,65 @@ pub fn read_ini(
         let cell = coord_cell(coord);
         let origin = i32::from(cell);
 
+        // `new BuildingClass`, then Unlimbo: walls and buildings that can't be
+        // placed have rolled already when they are deleted again.
+        if world.buildings.len() >= BUILDING_MAX {
+            continue;
+        }
+        // A placed building is never a lemon, whatever the roll says.
+        let _ = world.roll_lemon(house);
         if class.is_wall {
-            if legal_placement(class, origin, bounds)
+            if legal_placement(class, origin, &bounds)
                 && let Some(wall) = OverlayType::from_name(class.name)
             {
                 // Walls never fail to mark down; only concrete can.
-                let _ = overlay::mark_down(cells, wall, cell);
+                let _ = overlay::mark_down(&mut world.cells, wall, cell);
             }
             continue;
         }
-        if class.name != "FACT" && !legal_placement(class, origin, bounds) {
+        if class.name != "FACT" && !legal_placement(class, origin, &bounds) {
             continue;
         }
         if let Some((bib, at)) = bib_and_offset(class, origin) {
             let at = cell_coord(at as CellNumber);
-            smudge::mark_down(cells, bounds, bib, at);
+            smudge::mark_down(&mut world.cells, &bounds, bib, at);
         }
         let building = Building {
+            next: None,
+            discovered: 0,
+            radio: None,
             btype: class.id,
             house,
             coord,
             facing,
             strength: fixed_to_cardinal(u32::from(class.max_strength), strength as u32) as i16,
         };
-        layer.sorted_add(building.sort_y(), ObjectRef::Building(buildings.len()));
-        buildings.push(building);
+        let sort_y = building.sort_y();
+        if let Ok(id) = world.buildings.alloc(building) {
+            let object = ObjectRef::Building(id);
+            world.place_down(object);
+            world.layer.sorted_add(sort_y, object);
+            // A computer house's building is revealed to it at once; the player's
+            // only if it went up where they can see.
+            let human = world.is_human(house);
+            let seen = world.cells[usize::from(cell)].is_visible(house);
+            if human && seen && world.discovered_by(object) & house.bit() == 0 {
+                world.revealed(object, house);
+            }
+            if !human {
+                world.revealed(object, house);
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use td_data::Theater;
+
+    use crate::map::{Cell, MAP_CELL_TOTAL};
 
     const BOUNDS: MapBounds = MapBounds {
         x: 1,
@@ -212,16 +244,10 @@ mod tests {
     };
 
     fn load(ini: &[u8]) -> (Box<[Cell; MAP_CELL_TOTAL]>, Vec<Building>) {
-        let mut cells = Box::new([Cell::default(); MAP_CELL_TOTAL]);
-        let mut buildings = Vec::new();
-        read_ini(
-            &Profile::new(ini),
-            &BOUNDS,
-            &mut cells,
-            &mut buildings,
-            &mut Layer::new(),
-        );
-        (cells, buildings)
+        let mut world = World::for_tests(Theater::Temperate);
+        assert_eq!(world.bounds, BOUNDS);
+        read_ini(&Profile::new(ini), &mut world);
+        (world.cells, world.buildings.values().cloned().collect())
     }
 
     #[test]

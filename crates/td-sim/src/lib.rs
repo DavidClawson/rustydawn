@@ -3,16 +3,17 @@
 //! Ground rules, enforced by lints where possible:
 //! - no floating point (`clippy::float_arithmetic` is denied below);
 //! - no hash-ordered containers, no wall-clock time (see this crate's `clippy.toml`);
-//! - all synchronised randomness through the ported `Sim_Random` table (RAND.CPP);
-//!   the few cosmetic C runtime `rand()` choices go through [`random::CrtRand`]
-//!   with an explicit seed;
+//! - all randomness through the two ported generators in [`random`], which live in
+//!   the [`world::World`];
 //! - no dependency on Bevy or any rendering, audio or input code.
 #![deny(clippy::float_arithmetic)]
 
+pub mod aircraft;
 pub mod building;
 pub mod coord;
 pub mod dir;
 pub mod fixed;
+pub mod heap;
 pub mod house;
 pub mod infantry;
 pub mod layer;
@@ -20,7 +21,9 @@ pub mod map;
 pub mod overlay;
 pub mod random;
 pub mod scenario;
+pub mod shroud;
 pub mod smudge;
 pub mod sprites;
 pub mod terrain;
 pub mod unit;
+pub mod world;

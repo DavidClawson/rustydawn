@@ -3,23 +3,14 @@
 //! and the art, plus a reference renderer that draws them the way the original
 //! does.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use td_data::{BUILDINGS, INFANTRY, OVERLAYS, SMUDGES, TEMPLATES, TERRAINS, Theater, UNITS};
 use td_formats::{IconSet, Palette, Profile, Shp, TranslucentTable, unit_shadow};
-use td_sim::building::Building;
 use td_sim::house::Remap;
-use td_sim::infantry::Infantry;
-use td_sim::layer::{Layer, ObjectRef};
-use td_sim::map::{
-    Cell, MAP_CELL_H, MAP_CELL_TOTAL, MAP_CELL_W, MapBounds, TemplateArt, overpass, read_binary,
-    theater_from_ini,
-};
-use td_sim::random::CrtRand;
-use td_sim::scenario::ScenarioInfo;
+use td_sim::layer::ObjectRef;
+use td_sim::map::{MAP_CELL_H, MAP_CELL_W, MapBounds, TemplateArt, theater_from_ini};
 use td_sim::sprites::{Art, Sprite, building_sprites, coord_pixel, infantry_sprite, unit_sprites};
-use td_sim::terrain::TerrainObject;
-use td_sim::unit::Unit;
-use td_sim::{building, infantry, overlay, smudge, terrain, unit};
+use td_sim::world::World;
 
 use crate::game_data::GameData;
 
@@ -209,79 +200,18 @@ impl TemplateArt for TheaterArt {
     }
 }
 
-pub struct LoadedMap {
-    pub cells: Box<[Cell; MAP_CELL_TOTAL]>,
-    pub bounds: MapBounds,
-    pub theater: Theater,
-    pub crc: u32,
-    pub scenario: ScenarioInfo,
-    /// Trees and rocks, in the order placed. [`LoadedMap::layer`] has the draw order.
-    pub terrains: Vec<TerrainObject>,
-    pub units: Vec<Unit>,
-    pub infantry: Vec<Infantry>,
-    pub buildings: Vec<Building>,
-    /// Every object on the ground, in draw order.
-    pub layer: Layer,
-}
-
-impl LoadedMap {
-    /// The trees and rocks in draw order.
-    pub fn terrains_in_layer_order(&self) -> impl Iterator<Item = &TerrainObject> {
-        self.layer.iter().filter_map(|e| match e.object {
-            ObjectRef::Terrain(i) => Some(&self.terrains[i]),
-            _ => None,
-        })
-    }
-}
-
-/// Loads a scenario's map and objects, in the original's order: cells, terrain
-/// objects, units, infantry, buildings (with their bibs), overlay, smudges, then
-/// the final Tiberium pass. No scenario places aircraft, so they aren't ported
-/// yet.
+/// Loads a scenario into a [`World`], with the theater's art (see [`World::load`]).
 ///
-/// `seed` stands in for the clock the original seeds its C runtime `rand()` with,
-/// which picks each Tiberium cell's art (see [`td_sim::random`]).
-///
-/// port: INI.CPP Read_Scenario_Ini (the map and object steps)
-pub fn load_map(data: &mut GameData, scenario: &str, seed: u32) -> Result<(LoadedMap, TheaterArt)> {
+/// `seed` is the C runtime `rand()`'s starting state. The real single-player
+/// game starts it at 1 (see [`td_sim::random`]); other seeds give other Tiberium
+/// art and, later, other games.
+pub fn load_map(data: &mut GameData, scenario: &str, seed: u32) -> Result<(World, TheaterArt)> {
     let ini = Profile::new(&data.read(&format!("{scenario}.INI"))?);
-    let bounds = MapBounds::from_ini(&ini);
-    let theater = theater_from_ini(&ini);
-    let art = TheaterArt::load(data, theater)?;
+    let art = TheaterArt::load(data, theater_from_ini(&ini))?;
     let bin = data.read(&format!("{scenario}.BIN"))?;
-    let mut cells = Box::new([Cell::default(); MAP_CELL_TOTAL]);
-    let mut crc = 0;
-    if !read_binary(&bin, &mut cells, &mut crc, &art)? {
-        bail!("{scenario}.BIN is short ({} bytes)", bin.len());
-    }
-    let info = ScenarioInfo::new(scenario, &ini);
-    let mut layer = Layer::new();
-    let mut terrains = Vec::new();
-    terrain::read_ini(&ini, theater, &mut cells, &mut terrains, &mut layer);
-    let mut units = Vec::new();
-    unit::read_ini(&ini, &bounds, &mut units, &mut layer);
-    let mut soldiers = Vec::new();
-    infantry::read_ini(&ini, &info, &mut soldiers, &mut layer);
-    let mut buildings = Vec::new();
-    building::read_ini(&ini, &bounds, &mut cells, &mut buildings, &mut layer);
-    overlay::read_ini(&ini, &mut cells, false).with_context(|| scenario.to_string())?;
-    smudge::read_ini(&ini, &bounds, &mut cells);
-    overpass(&mut cells, &bounds, &mut CrtRand::new(seed));
-    Ok((
-        LoadedMap {
-            cells,
-            bounds,
-            theater,
-            crc,
-            scenario: info,
-            terrains,
-            units,
-            infantry: soldiers,
-            buildings,
-            layer,
-        },
-        art,
-    ))
+    let world =
+        World::load(scenario, &ini, &bin, &art, seed).with_context(|| scenario.to_string())?;
+    Ok((world, art))
 }
 
 /// A 64×64-cell page of palette indices.
@@ -367,7 +297,7 @@ impl Page {
 /// TERRAIN.CPP TerrainClass::Draw_It, DrawMisc.cpp Buffer_Draw_Stamp,
 /// DISPLAY.CPP DisplayClass::Redraw (the layer loop), OBJECT.CPP
 /// ObjectClass::Render
-pub fn render_map(map: &LoadedMap, art: &TheaterArt) -> Page {
+pub fn render_map(map: &World, art: &TheaterArt) -> Page {
     let mut page = Page::new();
     for (i, cell) in map.cells.iter().enumerate() {
         let (x0, y0) = ((i % 64) * CELL_PIXELS, (i / 64) * CELL_PIXELS);
@@ -428,6 +358,8 @@ pub fn render_map(map: &LoadedMap, art: &TheaterArt) -> Page {
             ObjectRef::Infantry(i) => {
                 page.draw_sprite(art, &infantry_sprite(&map.infantry[i]));
             }
+            // Not drawn yet: aircraft art isn't loaded.
+            ObjectRef::Aircraft(_) => {}
         }
     }
     page

@@ -74,6 +74,7 @@ techno_params = constructor_params(techno, "TechnoTypeClass")
 passed = dict(zip(techno_params, base_args))
 for param, arg in [("bool is_theater", "is_theater"), ("bool is_turret_equipped", "is_turret_equipped"),
                    ("bool is_buildable", "is_buildable"), ("unsigned short strength", "strength*2"),
+                   ("int sightrange", "sightrange"),
                    ("ArmorType armor", "armor")]:
     if passed.get(param) != arg:
         fail(f"BuildingTypeClass passes {passed.get(param)} as TechnoTypeClass's {param}, expected {arg}")
@@ -207,6 +208,7 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"is_regulated: {boolean(var, a['is_regulated'])}, is_factory: {boolean(var, a['is_factory'])}, "
         f"is_buildable: {boolean(var, a['is_buildable'])}, "
         f"strength: {strength}, max_strength: {strength * 2}, armor: {armor(var, a['armor'])}, "
+        f"sight_range: {integer(var, a['sightrange'], 0, 255)}, "
         f"occupy: &{occ}, overlap: &{ovl}, anims: [{', '.join(anims)}] }}, "
         f"// {enum_name} ({var}: {a['size']}, {occ_name}, {ovl_name})"
     )

@@ -3,12 +3,13 @@
 //! port: TERRAIN.CPP TerrainClass (placement only; burning, crumbling and the
 //! blossom tree's spores arrive with the object system)
 
-use td_data::{TerrainType, Theater};
+use td_data::TerrainType;
 use td_formats::{Profile, atoi, strtok};
 
 use crate::coord::{Coordinate, cell_coord, coord_add, coord_cell};
-use crate::layer::{Layer, ObjectRef};
-use crate::map::{Cell, CellNumber, MAP_CELL_TOTAL};
+use crate::layer::ObjectRef;
+use crate::map::CellNumber;
+use crate::world::World;
 
 /// A placed tree or rock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +17,8 @@ pub struct TerrainObject {
     pub ttype: i8,
     /// The top-left corner of its first cell: terrain snaps to cell corners.
     pub coord: Coordinate,
+    /// The next object in the same cell (C++ `ObjectClass::Next`).
+    pub next: Option<ObjectRef>,
 }
 
 impl TerrainObject {
@@ -44,65 +47,44 @@ impl TerrainObject {
 ///
 /// port: TERRAIN.CPP TerrainClass::Read_INI, TerrainClass::TerrainClass,
 /// TerrainClass::Unlimbo, TerrainClass::Mark, MAP.CPP MapClass::Place_Down
-pub fn read_ini(
-    ini: &Profile,
-    theater: Theater,
-    cells: &mut [Cell; MAP_CELL_TOTAL],
-    terrains: &mut Vec<TerrainObject>,
-    layer: &mut Layer,
-) {
+pub fn read_ini(ini: &Profile, world: &mut World) {
     for key in ini.entries("TERRAIN") {
         let cell = atoi(&key) as CellNumber;
         let value = ini.string("TERRAIN", &key, 127).unwrap_or_default();
         let Some(class) = strtok(&value, ",").next().and_then(TerrainType::from_name) else {
             continue;
         };
-        if !class.theaters.contains(theater) {
+        if !class.theaters.contains(world.theater) {
             continue;
         }
         // TerrainTypeClass::Coord_Fixup: snap to the cell's top-left corner.
         let object = TerrainObject {
+            next: None,
             ttype: class.id,
             coord: cell_coord(cell) & 0xFF00_FF00,
         };
-        let origin = i32::from(object.cell());
-        for &offset in class.occupy {
-            let n = origin + i32::from(offset);
-            if (0..MAP_CELL_TOTAL as i32).contains(&n) {
-                let c = &mut cells[n as usize];
-                c.has_terrain = true;
-                c.recalc_attributes();
-            }
+        // `new TerrainClass` takes a heap slot, then its constructor unlimbos it.
+        let sort_y = object.sort_y();
+        if let Ok(id) = world.terrains.alloc(object) {
+            world.place_down(ObjectRef::Terrain(id));
+            world.layer.sorted_add(sort_y, ObjectRef::Terrain(id));
         }
-        layer.sorted_add(object.sort_y(), ObjectRef::Terrain(terrains.len()));
-        terrains.push(object);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use td_data::Theater;
+
+    use crate::map::{Cell, MAP_CELL_TOTAL};
 
     /// The cells and the trees in layer order.
     fn load(ini: &[u8], theater: Theater) -> (Box<[Cell; MAP_CELL_TOTAL]>, Vec<TerrainObject>) {
-        let mut cells = Box::new([Cell::default(); MAP_CELL_TOTAL]);
-        let mut terrains = Vec::new();
-        let mut layer = Layer::new();
-        read_ini(
-            &Profile::new(ini),
-            theater,
-            &mut cells,
-            &mut terrains,
-            &mut layer,
-        );
-        let sorted = layer
-            .iter()
-            .map(|e| match e.object {
-                ObjectRef::Terrain(i) => terrains[i],
-                other => panic!("unexpected {other:?}"),
-            })
-            .collect();
-        (cells, sorted)
+        let mut world = World::for_tests(theater);
+        read_ini(&Profile::new(ini), &mut world);
+        let sorted = world.terrains_in_layer_order().copied().collect();
+        (world.cells, sorted)
     }
 
     #[test]

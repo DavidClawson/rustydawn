@@ -39,4 +39,8 @@ export WINEPREFIX="$cache/wineprefix" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,m
 
 cd "$cache/work"
 # Wine's own startup chatter goes to stderr; keep only the driver's lines there.
-"$WINE" "$exe" "Z:$dll" "Z:$data/CD1/" "$@" 2> >(grep -v -e FreeType -e freetype.org -e '2\.0\.5' -e 'wineserver: using' >&2)
+set +e
+{ "$WINE" "$exe" "Z:$dll" "Z:$data/CD1/" "$@" 2>&1 1>&3 3>&- |
+    grep -v -e FreeType -e freetype.org -e '2\.0\.5' -e 'wineserver: using' >&2; } 3>&1
+status=${PIPESTATUS[0]}
+exit "$status"

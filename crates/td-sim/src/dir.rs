@@ -5,6 +5,7 @@
 pub type Dir = u8;
 
 pub const DIR_N: Dir = 0;
+pub const DIR_NE: Dir = 32;
 pub const DIR_E: Dir = 64;
 pub const DIR_S: Dir = 128;
 pub const DIR_W: Dir = 192;

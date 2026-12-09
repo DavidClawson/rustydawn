@@ -4,19 +4,19 @@
 
 use crate::coord::Coordinate;
 
-/// Which object a layer entry refers to: an index into the matching list.
+/// Which object a layer entry refers to: its slot in the matching heap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectRef {
     Terrain(usize),
     Unit(usize),
     Infantry(usize),
     Building(usize),
+    Aircraft(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LayerEntry {
-    /// The object's sort coordinate when it was added. Objects don't move while a
-    /// scenario loads, so it doesn't go stale yet.
+    /// The object's sort coordinate when it was added or last sorted.
     pub sort_y: Coordinate,
     pub object: ObjectRef,
 }
@@ -45,6 +45,24 @@ impl Layer {
         self.entries.insert(at, LayerEntry { sort_y, object });
     }
 
+    /// One bubble-sort pass with each object's current sort coordinate: an object
+    /// that moved moves at most one place per call towards where it belongs,
+    /// except that a single item can be carried along to the end. The game calls
+    /// this once per tick, so the draw order lags behind movement, as in the
+    /// original.
+    ///
+    /// port: LAYER.CPP LayerClass::Sort
+    pub fn sort_pass(&mut self, sort_y: impl Fn(ObjectRef) -> Coordinate) {
+        for entry in &mut self.entries {
+            entry.sort_y = sort_y(entry.object);
+        }
+        for i in 0..self.entries.len().saturating_sub(1) {
+            if self.entries[i + 1].sort_y < self.entries[i].sort_y {
+                self.entries.swap(i, i + 1);
+            }
+        }
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &LayerEntry> {
         self.entries.iter()
     }
@@ -61,6 +79,30 @@ impl Layer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sort_pass_is_a_single_bubble_pass() {
+        let mut layer = Layer::new();
+        for (i, y) in [3u32, 1, 2, 0].into_iter().enumerate() {
+            layer.entries.push(LayerEntry {
+                sort_y: y,
+                object: ObjectRef::Unit(i),
+            });
+        }
+        let key = |o: ObjectRef| match o {
+            ObjectRef::Unit(i) => [3, 1, 2, 0][i],
+            _ => unreachable!(),
+        };
+        layer.sort_pass(key);
+        let order: Vec<_> = layer.iter().map(|e| e.sort_y).collect();
+        // The 3 is carried to the end; the 0 moves only one place.
+        assert_eq!(order, [1, 2, 0, 3]);
+        layer.sort_pass(key);
+        assert_eq!(
+            layer.iter().map(|e| e.sort_y).collect::<Vec<_>>(),
+            [1, 0, 2, 3]
+        );
+    }
 
     #[test]
     fn sorts_by_y_then_x_and_keeps_ties_in_order() {

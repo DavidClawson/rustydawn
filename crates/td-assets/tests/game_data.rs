@@ -63,7 +63,8 @@ fn every_scenario_map_loads() {
 #[test]
 fn gdi_mission_one_map_is_pinned() {
     let Some(mut data) = data() else { return };
-    let (map, art) = load_map(&mut data, "SCG01EA", 0).unwrap();
+    // Seed 1: the real single-player game's starting rand() state.
+    let (map, art) = load_map(&mut data, "SCG01EA", 1).unwrap();
     assert_eq!(map.theater, Theater::Temperate);
     assert_eq!(
         map.bounds,
@@ -112,20 +113,20 @@ fn gdi_mission_one_map_is_pinned() {
     // MCV, ten Nod riflemen, and three damaged Nod gun turrets.
     let units: Vec<_> = map
         .units
-        .iter()
+        .values()
         .map(|u| (u.cell(), u.class().name))
         .collect();
     assert_eq!(units, [(3448, "MCV"), (3829, "BOAT")]);
     assert_eq!(map.infantry.len(), 14);
     let gdi = map
         .infantry
-        .iter()
+        .values()
         .filter(|i| i.house == House::Good)
         .count();
     assert_eq!(gdi, 4);
     let turrets: Vec<_> = map
         .buildings
-        .iter()
+        .values()
         .map(|b| (b.cell(), b.class().name, b.health_ratio()))
         .collect();
     assert_eq!(
@@ -137,6 +138,17 @@ fn gdi_mission_one_map_is_pinned() {
         ]
     );
     assert_eq!(map.layer.len(), 41 + 2 + 14 + 3);
+    // One lemon roll per vehicle, soldier and building: the real game's rand()
+    // stands at exactly this after loading (tools/oracle).
+    assert_eq!((map.rand.state(), map.rand.calls()), (0x12db_ce4a, 19));
+    // The player's units have looked around. Within the playable area and a
+    // one-cell border (what the oracle sees), the real game maps 97 cells.
+    let b = map.bounds;
+    let mapped = (b.y - 1..=b.y + b.height)
+        .flat_map(|y| (b.x - 1..=b.x + b.width).map(move |x| (y * 64 + x) as usize))
+        .filter(|&c| map.cells[c].is_mapped(House::Good))
+        .count();
+    assert_eq!(mapped, 97);
     // This Tiberium lies north of the playable area, so the final pass leaves its
     // type and placement-time density alone.
     assert_eq!(map.cells[2026].overlay_type().unwrap().name, "TI6");

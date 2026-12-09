@@ -43,8 +43,8 @@ much of the game is still the original. OpenConquer mixed fixes into the
 engine as it went, which made that hard to answer. rustydawn keeps three
 layers apart:
 
-**Layer 1: the gameplay baseline ("Original 1995").** A 1:1 port of the
-rules code. It's proven by three kinds of test, from smallest to largest:
+**Layer 1: the gameplay baseline ("Original 1995").** A direct port of the
+rules code, exact wherever that can be checked cheaply. It's proven by three kinds of test, from smallest to largest:
 - *Function parity tests.* Pure C++ helpers (coordinate math, facing,
   distance, the RNG, damage modifiers, LCW decode, ...) are compiled from the
   reference source into a test-only library (`cc` crate). Property tests
@@ -52,8 +52,11 @@ rules code. It's proven by three kinds of test, from smallest to largest:
 - *Behaviour tests.* Small scenarios built in code (a tank crushes infantry,
   a harvester docks, a trigger fires) with the expected results written down.
   They need no game assets, so they run in CI.
-- *Oracle diffing.* Whole missions are run in lockstep with the original
-  engine (next section), and the state is compared every tick.
+- *Oracle diffing.* The real game (next section) checks rustydawn exactly
+  where that is cheap: every scenario's opening state, and small purpose-made
+  scenarios that exercise one subsystem each (one tank driving a path, one
+  turret firing). Whole missions are not required to match tick for tick (see
+  "How exact, and where" below).
 Every ported function carries a `// port: TECHNO.CPP TechnoClass::Fire_At`
 tag. A tool reads the tags and generates `docs/PARITY.md`, a ledger listing
 each C++ function as *not started / ported / unit-tested / oracle-verified*.
@@ -76,8 +79,9 @@ fixes, veterancy, ...). The rules for features:
   saves and replays, and in multiplayer every player must agree on it.
 - Code branches only through `rules.has(Feature::RallyPoints)`, so a single
   grep finds every place a feature touches.
-- **CI rule: with every feature off, the oracle digests must not change.**
-  So no enhancement can quietly alter the original game.
+- **CI rule: with every feature off, the baseline's digests must not change**
+  (rustydawn's own replays, and the oracle results where they apply). So no
+  enhancement can quietly alter the original game.
 - Each feature has its own tests that pin down what it changes when it's on.
 - Settings screen: presets (**Original 1995**, **Enhanced**, **Custom**) and a
   per-feature toggle list, with a one-line description of each and a badge
@@ -92,6 +96,29 @@ starts a scenario, steps it tick by tick and dumps a per-tick **state digest**
 through both engines and are diffed tick by tick. Fidelity stops being a
 judgement call: the first tick where the digests differ points straight at the
 bug. Step 2.4 proved this works; see `tools/oracle/README.md`.
+
+### How exact, and where (decided 2026-12-08)
+
+The original's randomness is deterministic, so exact tick-for-tick matching is
+possible, and the opening state of all 71 campaign scenarios does match. But one
+difference anywhere (say, one extra `rand()` call in an idle animation) shifts
+everything after it. Requiring whole missions to match would mean fixing every
+divergence strictly in order, and porting incidental details (scan orders,
+unused random calls) only to keep the comparison alive. That cost grows with the
+game. So:
+
+- **Exact, and kept as regression tests:** data tables, scenario loading and
+  the opening state, and subsystems checked one at a time in small oracle
+  scenarios, where a divergence only blocks that subsystem.
+- **Diagnostic, not a gate:** whole-mission lockstep. When something looks
+  wrong, the oracle still finds the first tick where the two engines part.
+  Divergence hunts are time-boxed; ones not closed are written down.
+- **Behaviour, for whole missions:** missions can be won, the AI builds and
+  attacks sensibly, timings (a harvester's round trip, build times) are close
+  to the original's. Unit tests cover each module.
+- **Strict:** rustydawn's own determinism (same inputs, same game, on every
+  platform), which replays and multiplayer depend on. That one is cheap and
+  stays in CI.
 
 ## Architecture
 
@@ -186,8 +213,9 @@ queues, patrols, pathfinding, AI fixes, ...
 
 - Targets: Mac, Linux and Windows, developed on Linux. Mac must stay easy to
   build and play.
-- Fidelity: a strict 1:1 baseline first, then enhancements only as opt-in
-  layers (see the fidelity model above).
+- Fidelity: a faithful baseline first, exact where it can be checked cheaply
+  (see "How exact, and where"), then enhancements only as opt-in layers (see
+  the fidelity model above).
 - Assets: the Steam Remastered Collection on this machine (snap Steam with
   Proton): `~/snap/steam/common/.local/share/Steam/steamapps/common/CnCRemastered`.
 
@@ -384,3 +412,54 @@ queues, patrols, pathfinding, AI fixes, ...
     - The digest lacks missions, the RNG index and credits.
     - Player commands (`CNC_Handle_*`) aren't driven yet.
     - It needs the user's install, so it stays out of CI.
+- **Phase 2, first chunk (2026-12-08): the world, the heaps and the tick:**
+  - The oracle now also reports both random generators. It finds the DLL's
+    `rand()`/`srand()` and the `Sim_Random` index by their code bytes and swaps
+    in an identical `rand()` that it can read. In Tiberian Dawn `Random_Pick`
+    *is* `rand()` (via `IRandom`), so this is the main gameplay generator.
+    `ORACLE_TRACE_RAND=1` prints where each call comes from.
+  - That found the first hidden state: every vehicle, soldier and building rolls
+    `rand()` in its constructor (TechnoClass's lemon check, always 0%), even ones
+    that are deleted again (walls, unplaceable buildings, SCB10EA's Chan).
+  - `td-sim` gained:
+    - `heap`: TFixedIHeapClass. The lowest free slot is the object's ID, and
+      iteration is in allocation order.
+    - `world::World`: cells, heaps, ground layer, both generators and the frame
+      counter. `World::load` follows Read_Scenario_Ini. `World::tick` follows
+      `CNC_Advance_Instance` (one bubble pass of the ground layer, then
+      `Logic.AI` except on the first update, then `Frame++`); the logic itself
+      is still empty.
+    - `random::SimRandom`: RAND.CPP's table.
+  - `td-headless run SCENARIO TICKS [--objects] [--every N] [--determinism]`
+    prints the oracle's format. `tools/oracle/compare.py` reports each
+    scenario's first differing tick.
+  - Result: 56 of 71 campaign scenarios matched the real game through tick 1,
+    `rand()` state included. That covers every lemon roll and every Tiberium art
+    pick, hundreds of `rand()` calls per map. The other 15 lacked the helipads'
+    free aircraft, whose constructors also roll.
+  - Then the shroud and the helipads:
+    - The oracle's tick line now includes the player's shroud
+      (`CNC_Get_Game_State(SHROUD)`: mapped and visible counts plus a hash), and
+      `--shroud` draws it.
+    - `td-data` gained the aircraft table (`tools/gen_aircraft.py`) and the
+      sight ranges of vehicles and buildings.
+    - `td-sim` gained:
+      - Cell occupier lists (`ObjectClass::Next`).
+      - Per-house mapped and visible masks.
+      - `shroud`: `Place_Down`/`Occupy_Down`, `Cell_Techno`,
+        `TechnoClass`/`BuildingClass::Revealed`, each class's `Look`,
+        `Sight_From`, `Map_Cell` and `Cell_Shadow`.
+      - `Grand_Opening`'s helipad aircraft (`aircraft`).
+    - Every scenario object is now placed the way `Unlimbo` does it: into its
+      cells, onto the layer, then revealed. The player's units look around,
+      which maps cells and reveals what stands in them, the player's own
+      helipads included.
+    - Result: all 71 campaign scenarios match the real game through tick 1:
+      objects, both generators and the shroud. Tick 2 is the first tick that
+      runs the object logic.
+  - Not ported, noted where they belong: triggers sprung by discovery, a
+    computer house's ambushers turning to hunt when revealed, power, and the
+    Jurassic missions' "act like" house.
+  - Next: the object logic, one class at a time. Each is checked against
+    small purpose-made oracle scenarios and unit tests (see "How exact, and
+    where").

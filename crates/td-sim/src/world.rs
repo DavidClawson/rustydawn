@@ -1,0 +1,240 @@
+//! The whole simulation state, loading a scenario into it, and the game tick.
+//!
+//! The original keeps this state in globals: the `Map`, the object heaps
+//! (`Units`, `Infantry`, ...), the random generators and the `Frame` counter.
+//! [`World`] holds the same pieces, so one game is one value. Running a game the
+//! same way twice gives the same state, tick for tick, and the oracle
+//! (tools/oracle) checks that state against the real game.
+
+use td_data::Theater;
+use td_formats::Profile;
+
+use crate::aircraft::Aircraft;
+use crate::building::{self, Building};
+use crate::coord::Coordinate;
+use crate::heap::Heap;
+use crate::house::House;
+use crate::infantry::{self, Infantry};
+use crate::layer::{Layer, ObjectRef};
+use crate::map::{
+    Cell, MAP_CELL_TOTAL, MapBounds, MapError, TemplateArt, overpass, read_binary, theater_from_ini,
+};
+use crate::overlay::{self, OverlayError};
+use crate::random::{CrtRand, SimRandom};
+use crate::scenario::ScenarioInfo;
+use crate::smudge;
+use crate::terrain::{self, TerrainObject};
+use crate::unit::{self, Unit};
+
+/// Heap sizes.
+///
+/// port: DEFINES.H UNIT_MAX, INFANTRY_MAX, BUILDING_MAX, TERRAIN_MAX, AIRCRAFT_MAX
+pub const UNIT_MAX: usize = 500;
+pub const INFANTRY_MAX: usize = 500;
+pub const BUILDING_MAX: usize = 500;
+pub const TERRAIN_MAX: usize = 500;
+pub const AIRCRAFT_MAX: usize = 100;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LoadError {
+    #[error(transparent)]
+    Map(#[from] MapError),
+    #[error("the map file is short ({0} bytes)")]
+    ShortMap(usize),
+    #[error(transparent)]
+    Overlay(#[from] OverlayError),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct World {
+    pub cells: Box<[Cell; MAP_CELL_TOTAL]>,
+    pub bounds: MapBounds,
+    pub theater: Theater,
+    /// The scenario checksum (C++ `ScenarioCRC`).
+    pub crc: u32,
+    pub scenario: ScenarioInfo,
+    pub terrains: Heap<TerrainObject>,
+    pub units: Heap<Unit>,
+    pub infantry: Heap<Infantry>,
+    pub buildings: Heap<Building>,
+    pub aircraft: Heap<Aircraft>,
+    /// The ground layer (C++ `Map.Layer[LAYER_GROUND]`): draw order, and the order
+    /// objects are listed in the digest.
+    pub layer: Layer,
+    /// The C runtime `rand()`, behind `Random_Pick`.
+    pub rand: CrtRand,
+    /// The `Sim_Random` table, behind `Sim_Random_Pick`.
+    pub sim_random: SimRandom,
+    /// Game ticks completed (C++ `Frame`).
+    pub frame: u32,
+    /// The DLL skips the object and house logic on a single-player game's first
+    /// update (DLLInterface.cpp CNC_Advance_Instance, `FirstUpdate`).
+    first_update: bool,
+}
+
+impl World {
+    /// An empty map: no terrain, no objects. `seed` is the C runtime `rand()`'s
+    /// starting state, which is 1 in a single-player game (see [`crate::random`]).
+    pub fn new(scenario: ScenarioInfo, bounds: MapBounds, theater: Theater, seed: u32) -> Self {
+        Self {
+            cells: Box::new([Cell::default(); MAP_CELL_TOTAL]),
+            bounds,
+            theater,
+            crc: 0,
+            scenario,
+            terrains: Heap::new(TERRAIN_MAX),
+            units: Heap::new(UNIT_MAX),
+            infantry: Heap::new(INFANTRY_MAX),
+            buildings: Heap::new(BUILDING_MAX),
+            aircraft: Heap::new(AIRCRAFT_MAX),
+            layer: Layer::new(),
+            rand: CrtRand::new(seed),
+            sim_random: SimRandom::new(),
+            frame: 0,
+            first_update: true,
+        }
+    }
+
+    /// Loads scenario `name` from its INI and map (`.BIN`) files. `art` answers
+    /// which template icons exist in the theater.
+    ///
+    /// Not ported yet: teams, houses, triggers, the base list and the
+    /// `[AIRCRAFT]` section (no campaign scenario has one).
+    ///
+    /// port: INI.CPP Read_Scenario_Ini (the map and object steps, in its order)
+    pub fn load(
+        name: &str,
+        ini: &Profile,
+        bin: &[u8],
+        art: &impl TemplateArt,
+        seed: u32,
+    ) -> Result<Self, LoadError> {
+        let scenario = ScenarioInfo::new(name, ini);
+        let mut world = Self::new(
+            scenario,
+            MapBounds::from_ini(ini),
+            theater_from_ini(ini),
+            seed,
+        );
+        if !read_binary(bin, &mut world.cells, &mut world.crc, art)? {
+            return Err(LoadError::ShortMap(bin.len()));
+        }
+        terrain::read_ini(ini, &mut world);
+        unit::read_ini(ini, &mut world);
+        infantry::read_ini(ini, &mut world);
+        building::read_ini(ini, &mut world);
+        overlay::read_ini(ini, &mut world.cells, false)?;
+        smudge::read_ini(ini, &world.bounds, &mut world.cells);
+        overpass(&mut world.cells, &world.bounds, &mut world.rand);
+        Ok(world)
+    }
+
+    /// The roll every new vehicle, soldier and building makes in its constructor:
+    /// whether it is a "lemon". No house has a lemon chance, so it is never one, but
+    /// the roll still advances `rand()`.
+    ///
+    /// port: TECHNO.CPP TechnoClass::TechnoClass (`Random_Pick(0, 255) < Lemon`)
+    pub fn roll_lemon(&mut self, house: House) -> bool {
+        self.rand.irandom(0, 255) < house.lemon()
+    }
+
+    /// The coordinate `object` sorts by in its layer, as it is now.
+    ///
+    /// port: OBJECT.H ObjectClass::operator< (each class's Sort_Y)
+    pub fn sort_y(&self, object: ObjectRef) -> Coordinate {
+        match object {
+            ObjectRef::Terrain(i) => self.terrains[i].sort_y(),
+            ObjectRef::Unit(i) => self.units[i].sort_y(),
+            ObjectRef::Infantry(i) => self.infantry[i].sort_y(),
+            ObjectRef::Building(i) => self.buildings[i].sort_y(),
+            ObjectRef::Aircraft(i) => self.aircraft[i].sort_y(),
+        }
+    }
+
+    /// Advances the game one tick, in the single-player order of the Remastered
+    /// DLL's main loop.
+    ///
+    /// Not ported yet: everything inside the logic step (teams, each object's AI,
+    /// the map's logic, factories and houses), player commands, the end-of-game
+    /// countdown and the map's overlapper cleanup.
+    ///
+    /// port: DLLInterface.cpp CNC_Advance_Instance (GAME_NORMAL), LOGIC.CPP
+    /// LogicClass::AI
+    pub fn tick(&mut self) {
+        // Map.Layer[LAYER_GROUND].Sort(): one bubble pass, not a full sort.
+        let mut layer = std::mem::take(&mut self.layer);
+        layer.sort_pass(|object| self.sort_y(object));
+        self.layer = layer;
+
+        if !self.first_update {
+            self.logic_ai();
+        }
+        self.first_update = false;
+
+        self.frame += 1;
+    }
+
+    /// port: LOGIC.CPP LogicClass::AI
+    fn logic_ai(&mut self) {}
+
+    /// Every object in the ground layer's order.
+    pub fn objects(&self) -> impl Iterator<Item = ObjectRef> + '_ {
+        self.layer.iter().map(|entry| entry.object)
+    }
+
+    /// The trees in ground-layer order.
+    pub fn terrains_in_layer_order(&self) -> impl Iterator<Item = &TerrainObject> {
+        self.layer.iter().filter_map(|e| match e.object {
+            ObjectRef::Terrain(i) => Some(&self.terrains[i]),
+            _ => None,
+        })
+    }
+}
+
+#[cfg(test)]
+impl World {
+    /// An empty temperate map with a one-cell border, for loader tests.
+    pub(crate) fn for_tests(theater: Theater) -> Self {
+        Self::for_scenario("SCG01EA", &Profile::new(b""), theater)
+    }
+
+    /// An empty map for scenario `name`, whose INI may name the player's house.
+    pub(crate) fn for_scenario(name: &str, ini: &Profile, theater: Theater) -> Self {
+        let bounds = MapBounds {
+            x: 1,
+            y: 1,
+            width: 62,
+            height: 62,
+        };
+        Self::new(ScenarioInfo::new(name, ini), bounds, theater, 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_new_techno_rolls_rand_once() {
+        let ini = Profile::new(
+            b"[UNITS]\r\n0=GoodGuy,MCV,256,1000,0,Guard,None\r\n\
+              [INFANTRY]\r\n0=BadGuy,E1,256,1200,0,Guard,0,None\r\n\
+              [STRUCTURES]\r\n0=BadGuy,GUN,256,1400,0,None\r\n",
+        );
+        let mut world = World::for_tests(Theater::Temperate);
+        unit::read_ini(&ini, &mut world);
+        infantry::read_ini(&ini, &mut world);
+        building::read_ini(&ini, &mut world);
+        assert_eq!(world.rand.calls(), 3);
+        assert_eq!(world.layer.len(), 3);
+    }
+
+    #[test]
+    fn the_first_tick_skips_the_logic() {
+        let mut world = World::for_tests(Theater::Temperate);
+        world.tick();
+        world.tick();
+        assert_eq!(world.frame, 2);
+        assert!(!world.first_update);
+    }
+}

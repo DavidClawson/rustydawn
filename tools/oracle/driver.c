@@ -75,9 +75,20 @@ typedef struct {
     int Count;
     CNCObjectStruct Objects[1];
 } CNCObjectListStruct;
+
+typedef struct {
+    char ShadowIndex;
+    unsigned char IsVisible, IsMapped, IsJamming;
+} CNCShroudEntryStruct;
+
+typedef struct {
+    int Count;
+    CNCShroudEntryStruct Entries[1];
+} CNCShroudStruct;
 #pragma pack(pop)
 
-enum { GAME_STATE_LAYERS = 3 };
+enum { GAME_STATE_STATIC_MAP = 1, GAME_STATE_LAYERS = 3, GAME_STATE_SHROUD = 6 };
+#define MAP_ROW 130
 static const char *const TYPE_NAMES[] = {"?", "INF", "UNIT", "AIR", "BLDG", "TERR", "ANIM", "BULL", "OVL", "SMDG"};
 
 typedef void(__cdecl *EventCallback)(const void *event);
@@ -138,6 +149,106 @@ static int patch_import(HMODULE module, const char *function, void *replacement)
     return patched;
 }
 
+/*
+ * The game's random numbers. Random_Pick goes through the C runtime's rand()
+ * (WIN32LIB/IRANDOM.CPP IRandom), which the DLL links statically, and
+ * Sim_Random_Pick through the 256-byte table in RAND.CPP. Neither is
+ * exported, so both are found by their code bytes:
+ *
+ *  - rand() is replaced with a jump to oracle_rand below, the same MSVC
+ *    generator with the same starting state (1), whose state and call count
+ *    we can then print. srand() is replaced likewise.
+ *  - Sim_Random is inlined into Sim_IRandom, which reads the table through
+ *    "mov eax, [SimRandIndex]; movzx eax, byte [eax + table]"; finding the
+ *    table's bytes gives that instruction, and the instruction gives the
+ *    address of SimRandIndex.
+ */
+static uint32_t rand_state = 1;
+static uint32_t rand_calls = 0;
+static int trace_rand = 0;
+static uintptr_t dll_base = 0;
+static int __cdecl oracle_rand(void)
+{
+    rand_calls++;
+    if (trace_rand) {
+        /* Return addresses inside the DLL, as RVAs, innermost first. */
+        void *frames[8];
+        USHORT n = RtlCaptureStackBackTrace(1, 8, frames, NULL);
+        fprintf(stderr, "oracle: rand #%u from", (unsigned)rand_calls);
+        for (USHORT i = 0; i < n; i++) {
+            fprintf(stderr, " %lx", (unsigned long)((uintptr_t)frames[i] - dll_base));
+        }
+        fprintf(stderr, "\n");
+    }
+    rand_state = rand_state * 214013u + 2531011u;
+    return (int)((rand_state >> 16) & 0x7fff);
+}
+static void __cdecl oracle_srand(unsigned int seed) { rand_state = seed; }
+static volatile int *sim_rand_index = NULL;
+
+static unsigned char *find_bytes(unsigned char *from, unsigned char *to, const unsigned char *pattern, size_t len)
+{
+    for (unsigned char *p = from; p + len <= to; p++) {
+        if (memcmp(p, pattern, len) == 0) {
+            return p;
+        }
+    }
+    return NULL;
+}
+
+static void write_jump(unsigned char *at, void *target)
+{
+    DWORD old;
+    VirtualProtect(at, 5, PAGE_EXECUTE_READWRITE, &old);
+    at[0] = 0xE9;
+    int32_t rel = (int32_t)((uintptr_t)target - ((uintptr_t)at + 5));
+    memcpy(at + 1, &rel, 4);
+    VirtualProtect(at, 5, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), at, 5);
+}
+
+/* Returns 0 on success, or a message naming what could not be found. */
+static const char *hook_random(HMODULE module)
+{
+    unsigned char *base = (unsigned char *)module;
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    unsigned char *end = base + nt->OptionalHeader.SizeOfImage;
+
+    /* rand: call __acrt_getptd; imul ecx,[eax+18h],343FDh; add ecx,269EC3h; mov [eax+18h],ecx */
+    static const unsigned char lcg[] = {0x69, 0x48, 0x18, 0xFD, 0x43, 0x03, 0x00, 0x81,
+                                        0xC1, 0xC3, 0x9E, 0x26, 0x00, 0x89, 0x48, 0x18};
+    unsigned char *body = find_bytes(base, end, lcg, sizeof(lcg));
+    if (!body || body[-5] != 0xE8 || find_bytes(body + 1, end, lcg, sizeof(lcg))) {
+        return "rand() not found exactly once";
+    }
+    /* srand follows: mov edi,edi; push ebp; mov ebp,esp; call __acrt_getptd; mov ecx,[ebp+8]; mov [eax+18h],ecx */
+    static const unsigned char seed_store[] = {0x8B, 0x4D, 0x08, 0x89, 0x48, 0x18};
+    unsigned char *store = find_bytes(body, body + 64, seed_store, sizeof(seed_store));
+    if (!store || store[-10] != 0x8B || store[-9] != 0xFF || store[-5] != 0xE8) {
+        return "srand() not found after rand()";
+    }
+    write_jump(body - 5, (void *)oracle_rand);
+    write_jump(store - 10, (void *)oracle_srand);
+
+    static const unsigned char table[] = {0x47, 0xCE, 0xC6, 0x6E, 0xD7, 0x9F, 0x98, 0x29,
+                                          0x92, 0x0C, 0x74, 0xA2, 0x65, 0x20, 0x4B, 0x4F};
+    unsigned char *values = find_bytes(base, end, table, sizeof(table));
+    if (!values) {
+        return "the Sim_Random table not found";
+    }
+    unsigned char lookup[7] = {0x0F, 0xB6, 0x80};
+    uint32_t address = (uint32_t)(uintptr_t)values;
+    memcpy(lookup + 3, &address, 4);
+    unsigned char *read = find_bytes(base, end, lookup, sizeof(lookup));
+    if (!read || read[-5] != 0xA1) {
+        return "the Sim_Random table lookup not found";
+    }
+    uint32_t index_address;
+    memcpy(&index_address, read - 4, 4);
+    sim_rand_index = (volatile int *)(uintptr_t)index_address;
+    return NULL;
+}
+
 /* FNV-1a, folded over every value printed for a tick. */
 static uint64_t fnv = 0;
 static void fnv_bytes(const void *data, size_t len)
@@ -151,13 +262,14 @@ static void fnv_bytes(const void *data, size_t len)
 static void usage(void)
 {
     fprintf(stderr,
-            "usage: oracle.exe DLL CONTENT_DIR SCENARIO TICKS [--objects] [--every N]\n"
+            "usage: oracle.exe DLL CONTENT_DIR SCENARIO TICKS [--objects] [--every N] [--shroud]\n"
             "  DLL          path to TiberianDawn.dll\n"
             "  CONTENT_DIR  folder with the classic MIX files (e.g. ...\\TIBERIAN_DAWN\\CD1\\)\n"
             "  SCENARIO     campaign scenario name, e.g. SCG01EA (GDI), SCB05EA (Nod), SCJ01EA\n"
             "  TICKS        number of game ticks to run\n"
             "  --objects    print every object, not just the digest\n"
-            "  --every N    only read and print the state every N ticks (and the last)\n");
+            "  --every N    only read and print the state every N ticks (and the last)\n"
+            "  --shroud     draw the player's shroud: # mapped, a-l shadow icon 0-11, . neither\n");
 }
 
 int main(int argc, char **argv)
@@ -172,9 +284,12 @@ int main(int argc, char **argv)
     int ticks = atoi(argv[4]);
     int objects = 0;
     int every = 1;
+    int show_shroud = 0;
     for (int i = 5; i < argc; i++) {
         if (strcmp(argv[i], "--objects") == 0) {
             objects = 1;
+        } else if (strcmp(argv[i], "--shroud") == 0) {
+            show_shroud = 1;
         } else if (strcmp(argv[i], "--every") == 0 && i + 1 < argc) {
             every = atoi(argv[++i]);
         } else {
@@ -220,6 +335,13 @@ int main(int argc, char **argv)
         return 1;
     }
     patch_import(dll, "MessageBoxA", fake_message_box);
+    dll_base = (uintptr_t)dll;
+    trace_rand = getenv("ORACLE_TRACE_RAND") != NULL;
+    const char *missing = hook_random(dll);
+    if (missing) {
+        fprintf(stderr, "oracle: %s; this DLL build is not supported\n", missing);
+        return 1;
+    }
     int hooks = 0;
     if (!getenv("ORACLE_REAL_CLOCK")) {
         hooks = patch_import(dll, "timeGetTime", fake_time) + patch_import(dll, "GetTickCount", fake_time) +
@@ -249,6 +371,7 @@ int main(int argc, char **argv)
      */
     add_mod_path(content);
     init("", on_event);
+    printf("# after CNC_Init: rand=%08x/%u\n", (unsigned)rand_state, (unsigned)rand_calls);
     /* build_level is ignored for campaign maps; -1 = no sabotaged structure. */
     if (!start(scenario, variation, direction, 1, faction, "GAME_NORMAL", content, -1, name)) {
         fprintf(stderr, "CNC_Start_Instance_Variation failed\n");
@@ -259,6 +382,18 @@ int main(int argc, char **argv)
 
     unsigned int buffer_size = 8 * 1024 * 1024;
     unsigned char *buffer = (unsigned char *)malloc(buffer_size);
+
+    /*
+     * The shroud export covers the playable area plus a one-cell border, the
+     * same rectangle as the static map export, whose header gives its width
+     * (CNCMapDataStruct: MapCellX, MapCellY, MapCellWidth, MapCellHeight).
+     */
+    memset(buffer, 0, buffer_size);
+    if (!state(GAME_STATE_STATIC_MAP, 0, buffer, buffer_size)) {
+        fprintf(stderr, "CNC_Get_Game_State(STATIC_MAP) failed\n");
+        return 1;
+    }
+    int shroud_width = ((int *)buffer)[2];
     for (int tick = 0; tick <= ticks; tick++) {
         if (tick > 0 && !advance(0)) {
             printf("# advance returned false at tick %d (game over)\n", tick);
@@ -295,7 +430,47 @@ int main(int argc, char **argv)
                        o->Owner, o->CenterCoordX, o->CenterCoordY, o->Strength, o->ShapeIndex);
             }
         }
-        printf("tick %d objects=%d digest=%016llx\n", tick, roots, (unsigned long long)fnv);
+        uint64_t objects_digest = fnv;
+
+        /*
+         * The player's shroud over the playable area plus a one-cell border,
+         * row by row: mapped and visible flags, and the shadow icon of cells
+         * that are visible but not mapped.
+         */
+        memset(buffer, 0, buffer_size);
+        if (!state(GAME_STATE_SHROUD, 0, buffer, buffer_size)) {
+            fprintf(stderr, "CNC_Get_Game_State(SHROUD) failed at tick %d\n", tick);
+            return 1;
+        }
+        CNCShroudStruct *shroud = (CNCShroudStruct *)buffer;
+        if (show_shroud) {
+            /* The rows are the playable width plus a border; find it from the count. */
+            int width = shroud_width;
+            for (int i = 0; i < shroud->Count; i += width) {
+                char row[MAP_ROW + 1];
+                int n = 0;
+                for (int x = 0; x < width && i + x < shroud->Count && n < MAP_ROW; x++) {
+                    CNCShroudEntryStruct *e = &shroud->Entries[i + x];
+                    row[n++] = e->IsMapped ? '#' : (e->ShadowIndex >= 0 ? (char)('a' + e->ShadowIndex) : '.');
+                }
+                row[n] = 0;
+                printf("  shroud %s\n", row);
+            }
+        }
+        int mapped = 0, visible = 0;
+        fnv = 0xcbf29ce484222325ull;
+        for (int i = 0; i < shroud->Count; i++) {
+            CNCShroudEntryStruct *e = &shroud->Entries[i];
+            mapped += e->IsMapped != 0;
+            visible += e->IsVisible != 0;
+            unsigned char bytes[3] = {(unsigned char)(e->IsMapped != 0), (unsigned char)(e->IsVisible != 0),
+                                      (unsigned char)e->ShadowIndex};
+            fnv_bytes(bytes, sizeof(bytes));
+        }
+
+        printf("tick %d objects=%d rand=%08x/%u sim_random=%u shroud=%d/%d/%08x digest=%016llx\n", tick, roots,
+               (unsigned)rand_state, (unsigned)rand_calls, (unsigned)(*sim_rand_index & 0xFF), mapped, visible,
+               (unsigned)(fnv ^ (fnv >> 32)), (unsigned long long)objects_digest);
         fflush(stdout);
     }
     return 0;

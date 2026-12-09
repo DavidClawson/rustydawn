@@ -305,6 +305,9 @@ mod tests {
     fn building(name: &str, facing: Dir, ratio: u32) -> Building {
         let class = BuildingType::from_name(name).unwrap();
         Building {
+            next: None,
+            discovered: 0,
+            radio: None,
             btype: class.id,
             house: House::Bad,
             coord: 0x0A00_0A00,
@@ -316,6 +319,8 @@ mod tests {
     fn unit(name: &str, facing: Dir, turret: Dir) -> Unit {
         let class = UnitType::from_name(name).unwrap();
         Unit {
+            next: None,
+            discovered: 0,
             utype: class.id,
             house: House::Bad,
             coord: 0x0A80_0A80,
@@ -325,6 +330,7 @@ mod tests {
             ammo: class.ammo,
             cloaked: false,
             mission: String::new(),
+            is_a_lemon: false,
         }
     }
 
@@ -414,12 +420,15 @@ mod tests {
     fn infantry_stand_ready_by_facing() {
         let class = InfantryType::from_name("E1").unwrap();
         let soldier = Infantry {
+            next: None,
+            discovered: 0,
             itype: class.id,
             house: House::Good,
             coord: 0x0A80_0A80,
             facing: 64,
             strength: 50,
             mission: String::new(),
+            is_a_lemon: false,
         };
         let s = infantry_sprite(&soldier);
         let c = class.do_controls[DO_STAND_READY];

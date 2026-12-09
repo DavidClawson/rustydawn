@@ -6,9 +6,6 @@ use anyhow::Result;
 use td_assets::GameData;
 use td_assets::scenario_map::{CELL_PIXELS, TheaterArt, load_map, render_map};
 use td_data::Theater;
-use td_sim::coord::{Coordinate, coord_add, coord_x, coord_y};
-use td_sim::layer::ObjectRef;
-use td_sim::sprites::{Art, building_sprites, infantry_sprite, unit_sprites};
 
 use crate::shapes::write_png;
 
@@ -131,92 +128,4 @@ pub fn list(data: &GameData, campaign: bool) {
             println!("{name}");
         }
     }
-}
-
-/// Prints the loaded objects in layer order, one line each, in the same format as the
-/// oracle driver's `--objects` output (tools/oracle), so the two can be diffed directly.
-pub fn objects(data: &mut GameData, scenario: &str) -> Result<()> {
-    let (map, art) = load_map(data, scenario, 0)?;
-    let line = |kind: &str,
-                name: &str,
-                id: usize,
-                owner: i32,
-                center: Coordinate,
-                strength: i32,
-                shape: i32| {
-        println!(
-            "  {kind} {name} id={id} owner={owner} center={},{} strength={strength} shape={shape}",
-            coord_x(center),
-            coord_y(center)
-        );
-    };
-    for entry in map.layer.iter() {
-        match entry.object {
-            ObjectRef::Terrain(i) => {
-                let t = &map.terrains[i];
-                let class = t.class();
-                let center = coord_add(t.coord, class.center_base);
-                line(
-                    "TERR",
-                    class.name,
-                    i,
-                    -1,
-                    center,
-                    i32::from(class.strength),
-                    0,
-                );
-            }
-            ObjectRef::Building(i) => {
-                let b = &map.buildings[i];
-                let frames = art
-                    .object(Art::Building(b.btype))
-                    .map_or(0, |s| s.frame_count());
-                // The body's frame, as the oracle reports the object's own shape.
-                let shape = building_sprites(b, frames)
-                    .iter()
-                    .find(|s| s.art == Art::Building(b.btype))
-                    .map_or(0, |s| s.frame);
-                let owner = b.house as i32;
-                line(
-                    "BLDG",
-                    b.class().name,
-                    i,
-                    owner,
-                    b.center_coord(),
-                    i32::from(b.strength),
-                    i32::from(shape),
-                );
-            }
-            ObjectRef::Unit(i) => {
-                let u = &map.units[i];
-                let shape = unit_sprites(u)
-                    .iter()
-                    .find(|s| s.art == Art::Unit(u.utype))
-                    .map_or(0, |s| s.frame);
-                line(
-                    "UNIT",
-                    u.class().name,
-                    i,
-                    u.house as i32,
-                    u.coord,
-                    i32::from(u.strength),
-                    i32::from(shape),
-                );
-            }
-            ObjectRef::Infantry(i) => {
-                let f = &map.infantry[i];
-                let shape = infantry_sprite(f).frame;
-                line(
-                    "INF",
-                    f.class().name,
-                    i,
-                    f.house as i32,
-                    f.coord,
-                    i32::from(f.strength),
-                    i32::from(shape),
-                );
-            }
-        }
-    }
-    Ok(())
 }

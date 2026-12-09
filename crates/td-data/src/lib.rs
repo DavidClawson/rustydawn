@@ -4,6 +4,8 @@
 //! Large tables are generated from the C++ by scripts in `tools/`, so each row can be
 //! traced back to its source and regenerated.
 
+#[rustfmt::skip] // generated; see tools/gen_aircraft.py
+mod aircraft;
 #[rustfmt::skip] // generated; see tools/gen_buildings.py
 mod buildings;
 #[rustfmt::skip] // generated; see tools/gen_infantry.py
@@ -19,6 +21,7 @@ mod terrains;
 #[rustfmt::skip] // generated; see tools/gen_units.py
 mod units;
 
+pub use aircraft::AIRCRAFT;
 pub use buildings::BUILDINGS;
 pub use infantry::INFANTRY;
 pub use overlays::OVERLAYS;
@@ -440,6 +443,8 @@ pub struct BuildingType {
     pub max_strength: u16,
     /// C++ `armor`.
     pub armor: ArmorType,
+    /// How many cells it reveals around itself (C++ `sightrange`).
+    pub sight_range: u8,
     /// The cells it occupies, as offsets from its upper-left cell (`x + y*MAP_CELL_W`, with
     /// `MAP_CELL_W` = 64). C++ `sizelist` (member `OccupyList`); the trailing `REFRESH_EOL`
     /// is dropped, and a `NULL` list (which `Occupy_List` reports as just `REFRESH_EOL`) is
@@ -494,6 +499,8 @@ pub struct UnitType {
     pub armor: ArmorType,
     /// Number of shots it has; -1 means unlimited (C++ `ammo`, member `MaxAmmo`).
     pub ammo: i16,
+    /// How many cells it reveals around itself (C++ `sightrange`).
+    pub sight_range: u8,
     /// Only has eight facings (C++ `is_eight`, member `IsPieceOfEight`).
     pub is_piece_of_eight: bool,
     /// Has a combat turret (C++ `is_turret_equipped`).
@@ -531,6 +538,52 @@ impl UnitType {
     /// port: UDATA.CPP UnitTypeClass::From_Name
     pub fn from_name(name: &str) -> Option<&'static UnitType> {
         UNITS.iter().find(|u| u.name.eq_ignore_ascii_case(name))
+    }
+}
+
+/// An aircraft type.
+///
+/// port: TYPE.H AircraftTypeClass
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AircraftType {
+    /// The AircraftType number.
+    pub id: i8,
+    /// The INI name, which is also the art file's name.
+    pub name: &'static str,
+    /// The text ID of the displayed name.
+    pub full_name: &'static str,
+    /// Full strength (C++ `strength`, ObjectTypeClass `MaxStrength`).
+    pub strength: u16,
+    /// C++ `armor`.
+    pub armor: ArmorType,
+    /// Number of shots it has; -1 means unlimited (C++ `ammo`, member `MaxAmmo`).
+    pub ammo: i16,
+    /// How many cells it reveals around itself (C++ `sightrange`).
+    pub sight_range: u8,
+    /// Carries passengers (C++ `is_transporter`).
+    pub is_transporter: bool,
+    /// A plane rather than a helicopter (C++ `IsFixedWing`).
+    pub is_fixed_wing: bool,
+    /// Has rotor art (C++ `IsRotorEquipped`).
+    pub is_rotor_equipped: bool,
+    /// Can land on clear ground, not only on a helipad (C++ `IsLandable`).
+    pub is_landable: bool,
+}
+
+/// C++ `AIRCRAFT_NONE`.
+pub const AIRCRAFT_NONE: i8 = -1;
+
+impl AircraftType {
+    /// Looks up an aircraft by number. `None` for [`AIRCRAFT_NONE`] or an unknown number.
+    pub fn get(id: i8) -> Option<&'static AircraftType> {
+        usize::try_from(id).ok().and_then(|i| AIRCRAFT.get(i))
+    }
+
+    /// Case-insensitive lookup by INI name.
+    ///
+    /// port: AADATA.CPP AircraftTypeClass::From_Name
+    pub fn from_name(name: &str) -> Option<&'static AircraftType> {
+        AIRCRAFT.iter().find(|a| a.name.eq_ignore_ascii_case(name))
     }
 }
 

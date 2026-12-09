@@ -64,7 +64,8 @@ after = code[ctor.end() - 1:]
 base = re.search(r"\)\s*:\s*TechnoTypeClass\s*\(", after)
 passed = dict(zip(constructor_params(techno, "TechnoTypeClass"), call_args(after, base.end() - 1)))
 for param, arg in [("bool is_turret_equipped", "is_turret_equipped"), ("int ammo", "ammo"),
-                   ("unsigned short strength", "strength"), ("ArmorType armor", "armor")]:
+                   ("unsigned short strength", "strength"), ("ArmorType armor", "armor"),
+                   ("int sightrange", "sightrange")]:
     if passed.get(param) != arg:
         fail(f"UnitTypeClass passes {passed.get(param)} as TechnoTypeClass's {param}, expected {arg}")
 body = after[base.end():]
@@ -94,6 +95,7 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"    UnitType {{ id: {index}, name: {ini_name(var, a['ininame'])}, "
         f"full_name: {text_id(var, a['name'])}, strength: {integer(var, a['strength'], 0, 0xFFFF)}, "
         f"armor: {armor(var, a['armor'])}, ammo: {integer(var, a['ammo'], -1, 0x7FFF)}, "
+        f"sight_range: {integer(var, a['sightrange'], 0, 255)}, "
         f"is_piece_of_eight: {boolean(var, a['is_eight'])}, "
         f"is_turret_equipped: {boolean(var, a['is_turret_equipped'])}, "
         f"is_radar_equipped: {boolean(var, a['is_radar_equipped'])}, "
