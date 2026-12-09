@@ -67,6 +67,17 @@ pub fn cell_coord(cell: CellNumber) -> Coordinate {
     xy_coord(x, y)
 }
 
+/// A cell offset of `x` across and `y` down, made as the original does: the
+/// row and column are ORed, not added. So a negative `x` (whose high bits
+/// are all set) swallows the row: (-1, -1) gives -1, not -65. Searches that
+/// radiate out from a cell lean on this, looking at the wrong cells to the
+/// left.
+///
+/// port: FUNCTION.H XY_Cell
+pub fn xy_cell(x: i32, y: i32) -> i32 {
+    (y << 6) | x
+}
+
 /// The cell containing a coordinate.
 ///
 /// port: MiscAsm.cpp Coord_Cell
@@ -287,6 +298,14 @@ pub fn direction8(from: Coordinate, to: Coordinate) -> Dir {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xy_cell_ors_a_negative_column_over_the_row() {
+        assert_eq!(xy_cell(1, -1), -63);
+        assert_eq!(xy_cell(2, 3), 194);
+        assert_eq!(xy_cell(-1, -1), -1);
+        assert_eq!(xy_cell(-2, 2), -2);
+    }
 
     #[test]
     fn cells_and_coordinates_round_trip() {

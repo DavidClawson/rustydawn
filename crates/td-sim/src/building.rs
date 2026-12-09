@@ -76,6 +76,11 @@ pub struct Building {
     pub is_charged: bool,
     /// Once destroyed, the frames until the rubble is left (C++ `CountDown`).
     pub count_down: Countdown,
+    /// Held to its radio contact while it docks (C++ `IsTethered`).
+    pub is_tethered: bool,
+    /// What is inside: a refinery's harvester, unloading (C++ `CargoClass`;
+    /// the first is `Attached_Object`).
+    pub cargo: Vec<ObjectRef>,
 }
 
 impl Building {
@@ -110,6 +115,8 @@ impl Building {
             is_charging: false,
             is_charged: false,
             count_down: Countdown::new(frame, 0),
+            is_tethered: false,
+            cargo: Vec::new(),
         }
     }
 }

@@ -284,7 +284,7 @@ impl World {
     ///
     /// port: UNIT.CPP UnitClass::Start_Driver, FOOT.CPP FootClass::Start_Driver
     /// (a crate in the cell isn't ported)
-    fn unit_start_driver(&mut self, id: usize, headto: Coordinate) -> bool {
+    pub(crate) fn unit_start_driver(&mut self, id: usize, headto: Coordinate) -> bool {
         self.unit_stop_driver(id);
         if headto == 0 {
             return false;
@@ -481,7 +481,7 @@ impl World {
     /// Turns to face `dir`, a little each tick.
     ///
     /// port: DRIVE.CPP DriveClass::Do_Turn (without three-point turns)
-    fn do_turn(&mut self, id: usize, dir: Dir) {
+    pub(crate) fn do_turn(&mut self, id: usize, dir: Dir) {
         let unit = &mut self.units[id];
         if dir != unit.facing.current {
             unit.facing.desired = dir;
@@ -614,8 +614,9 @@ impl World {
     /// around, its mission gets a look in, and at its destination it stops
     /// heading anywhere.
     ///
-    /// Not ported yet: radio contact (docking, unloading, the repair bay),
-    /// deploying the MCV, loaned units leaving the map, crushing soldiers,
+    /// Docking and leaving a refinery is in [`crate::harvest`].
+    ///
+    /// Not ported yet: the repair bay, deploying the MCV, loaned units leaving the map, crushing soldiers,
     /// capture-the-flag, and artillery's defender advantage (which only
     /// delays firing).
     ///
@@ -623,6 +624,9 @@ impl World {
     /// DriveClass::Per_Cell_Process
     fn unit_per_cell_process(&mut self, id: usize, center: bool) {
         let object = ObjectRef::Unit(id);
+        if !self.unit_per_cell_dock(id, center) {
+            return;
+        }
         // A loaned gunboat that has sailed off the map turns back across it.
         let unit = &self.units[id];
         let cell = unit.cell();

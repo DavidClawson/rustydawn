@@ -450,7 +450,7 @@ impl World {
         for object in occupiers {
             let computer = World::is_techno(object)
                 && self.owner_of(object).is_some_and(|h| !self.is_human(h));
-            if nokidding || computer {
+            if nokidding || self.special_is_scatter || computer {
                 match object {
                     ObjectRef::Infantry(i) => self.infantry_scatter(i, threat, forced, nokidding),
                     ObjectRef::Unit(i) => self.unit_scatter(i, threat, forced, nokidding),

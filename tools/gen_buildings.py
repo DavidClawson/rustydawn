@@ -93,7 +93,7 @@ for i in range(body_start, len(after)):
 anims_default = {s: [0, 0, 0] for s in states}
 for state, field, value in re.findall(r"Anims\[(BSTATE_\w+)\]\.(Start|Count|Rate)\s*=\s*(-?\d+)\s*;", body):
     anims_default[state][["Start", "Count", "Rate"].index(field)] = int(value)
-for member, arg in [("Power", "power"), ("Drain", "drain")]:
+for member, arg in [("Power", "power"), ("Drain", "drain"), ("Capacity", "capacity")]:
     if not re.search(rf"\b{member}\s*=\s*{arg}\s*;", body):
         fail(f"the constructor no longer sets {member} = {arg}")
 if body.count("Anims[") != 15:
@@ -220,6 +220,7 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"risk: {integer(var, a['risk'], 0, 0x7FFF)}, reward: {integer(var, a['reward'], 0, 0x7FFF)}, "
         f"primary: {weapon(var, a['primary'], defines)}, secondary: {weapon(var, a['secondary'], defines)}, "
         f"power: {integer(var, a['power'], 0, 0x7FFF)}, drain: {integer(var, a['drain'], 0, 0x7FFF)}, "
+        f"capacity: {integer(var, a['capacity'], 0, 0x7FFF)}, "
         f"is_crew: {boolean(var, a['is_crew'])}, is_repairable: {boolean(var, a['is_repairable'])}, "
         f"is_immune: {boolean(var, a['is_immune'])}, "
         f"occupy: &{occ}, overlap: &{ovl}, anims: [{', '.join(anims)}] }}, "

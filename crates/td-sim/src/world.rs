@@ -79,12 +79,34 @@ pub struct World {
     /// Each house's power output and use (C++ `HouseClass::Power`, `Drain`).
     pub power: [i32; House::ALL.len()],
     pub drain: [i32; House::ALL.len()],
-    /// Each house's money; its stored Tiberium is always 0 so far (C++
+    /// Each house's money, besides its stored Tiberium (C++
     /// `HouseClass::Credits`).
     pub credits: [i32; House::ALL.len()],
     /// Each house's timer for damage when short of power (C++
     /// `HouseClass::DamageTime`).
     pub damage_time: [Countdown; House::ALL.len()],
+    /// Each house's stored Tiberium, in credits (C++ `HouseClass::Tiberium`).
+    pub tiberium: [i32; House::ALL.len()],
+    /// How much Tiberium each house can store (C++ `Capacity`).
+    pub capacity: [i32; House::ALL.len()],
+    /// Credits each house has made from Tiberium (C++ `HarvestedCredits`).
+    pub harvested_credits: [i32; House::ALL.len()],
+    /// The kinds of building each house had at its last turn, one bit per
+    /// type (C++ `BScan`), and the kinds found this turn (`NewBScan`).
+    pub bscan: [u64; House::ALL.len()],
+    pub new_bscan: [u64; House::ALL.len()],
+    /// The map's slow scan for Tiberium to grow and spread.
+    pub tiberium_scan: crate::tiberium::TiberiumScan,
+    /// Set while things happen as if the scenario were loading: placing
+    /// regardless of what is there, a refinery taking a harvester it would
+    /// otherwise turn away (C++ `ScenarioInit`, a counter).
+    pub(crate) scenario_init: u32,
+    /// Set while a harvester goes into a refinery: those letting go of it
+    /// keep it as the place to return to (C++ `SpecialFlag`).
+    pub(crate) special_flag: bool,
+    /// Set while a refinery clears its doorway: everyone in the cell gets
+    /// out of the way, the player's too (C++ `Special.IsScatter`).
+    pub(crate) special_is_scatter: bool,
     /// Each animation type's frame count, its art's where the table leaves it
     /// to the art (C++ `AnimTypeClass::Stages`, filled in from
     /// `Get_Build_Frame_Count`).
@@ -149,6 +171,15 @@ impl World {
             drain: [0; House::ALL.len()],
             credits: [0; House::ALL.len()],
             damage_time: [Countdown::new(0, crate::logic::TICKS_PER_SECOND * 60); House::ALL.len()],
+            tiberium: [0; House::ALL.len()],
+            capacity: [0; House::ALL.len()],
+            harvested_credits: [0; House::ALL.len()],
+            bscan: [0; House::ALL.len()],
+            new_bscan: [0; House::ALL.len()],
+            tiberium_scan: crate::tiberium::TiberiumScan::default(),
+            scenario_init: 0,
+            special_flag: false,
+            special_is_scatter: false,
             anim_stages: td_data::ANIMS.iter().map(|a| a.stages).collect(),
             terrain_frames: vec![-1; td_data::TERRAINS.len()],
             layer: Layer::new(),

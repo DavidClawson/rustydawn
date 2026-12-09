@@ -32,6 +32,8 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `OBELISK.INI` | A computer obelisk and advanced guard tower on an advanced power plant, against two riflemen and a medium tank: the obelisk charges and fires its laser (scorching the ground), the tower fires its missiles. |
 | `LOWPOWER.INI` | `OBELISK.INI` on an ordinary power plant, too little for both: the obelisk never charges, and the tower only fires once the tank has destroyed the obelisk. |
 | `SCATTER.INI` | From `SCATTER.CMD`: the player's medium tank, jeep, riflemen and grenadier scatter; again while still moving (the vehicles ignore it); and again once stopped. |
+| `HARVEST.INI` | A computer harvester beside a field of Tiberium, and a refinery: it looks for Tiberium (the ring search's shuffles), harvests it scoop by scoop, finds the refinery, is guided onto the pad, backs in, and is unloaded bail by bail before driving out to harvest again. The Tiberium grows and spreads (two cells after each 142-tick scan of the map). |
+| `REFINERY.INI` | Two computer harvesters and the player's, a refinery each: the second computer harvester waits beside the busy refinery (`Nearby_Location`, and the original's odd cell arithmetic) for its turn; the player's harvester makes two trips, its loads worth far less than the computer's. |
 | `WALK.INI` | Soldiers walking, from `WALK.CMD`: a rifleman round a line of trees and back (the pathfinder, spots, the move flash), two sent together to one cell (only the first answers), a grenadier and Rambo sent onto a power plant (no flash; they stop beside it), and a civilian stopped partway (it forgets the rest of its path). |
 
 A map can have a command log beside it with the same name ending `.CMD`

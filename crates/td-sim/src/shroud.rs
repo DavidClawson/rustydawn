@@ -584,6 +584,10 @@ impl World {
     fn grand_opening(&mut self, building: usize) {
         let b = &self.buildings[building];
         self.drain[b.house as usize] += i32::from(b.class().drain);
+        let (house, capacity) = (b.house, i32::from(b.class().capacity));
+        self.adjust_capacity(house, capacity, false);
+        // (A refinery's free harvester only comes once it is built.)
+        let b = &self.buildings[building];
         if b.class().name != "HPAD" {
             return;
         }

@@ -262,8 +262,16 @@ impl World {
         let result = self.techno_take_damage(object, damage, distance, warhead, source);
         match result {
             DamageResult::Destroyed => {
-                // (Nothing is ever loaded into a building.) A crater in each
-                // cell, maybe fires, and a fireball.
+                // A harvester inside goes with it. (The original has the
+                // building, not the harvester, let go of everything.)
+                while let Some(&inside) = self.buildings[id].cargo.first() {
+                    self.buildings[id].cargo.remove(0);
+                    self.detach_all(object);
+                    if let ObjectRef::Unit(u) = inside {
+                        self.delete_unit(u);
+                    }
+                }
+                // A crater in each cell, maybe fires, and a fireball.
                 let cell = i32::from(self.buildings[id].cell());
                 for &offset in class.occupy {
                     let at = cell_coord((cell + i32::from(offset)) as CellNumber);
@@ -376,11 +384,15 @@ impl World {
     pub(crate) fn building_crumble(&mut self, id: usize) {
         let object = ObjectRef::Building(id);
         let b = &self.buildings[id];
-        // BuildingClass::Limbo. (No factories, Tiberium storage or sidebar
-        // yet.)
-        let h = b.house as usize;
+        // BuildingClass::Limbo. (No factories or sidebar yet.)
+        let house = b.house;
+        let h = house as usize;
         self.power[h] -= b.power_output();
         self.drain[h] -= i32::from(b.class().drain);
+        let capacity = i32::from(b.class().capacity);
+        self.adjust_capacity(house, -capacity, true);
+        // RadioClass::Limbo: goodbye to its contact.
+        self.transmit(object, crate::harvest::Radio::OverOut, None);
         // ObjectClass::Limbo.
         self.detach_all(object);
         self.pick_up(object);

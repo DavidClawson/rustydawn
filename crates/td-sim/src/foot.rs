@@ -366,12 +366,15 @@ impl World {
     }
 
     /// Lifts a soldier or vehicle off the map (out of its cells' lists) or
-    /// puts it back. Does nothing if it is already up, or already down.
+    /// puts it back. Does nothing if it is already up, or already down, or
+    /// in limbo.
     ///
     /// port: FOOT.CPP FootClass::Mark (MARK_UP, MARK_DOWN), OBJECT.CPP
     /// ObjectClass::Mark
     pub(crate) fn foot_mark(&mut self, object: ObjectRef, down: bool) {
-        if self.foot(object).is_down == down {
+        if self.foot(object).is_down == down
+            || matches!(object, ObjectRef::Unit(i) if self.units[i].is_in_limbo)
+        {
             return;
         }
         self.foot_mut(object).is_down = down;
@@ -588,7 +591,7 @@ impl World {
     /// else a soldier, vehicle or building, else a tree.
     ///
     /// port: CELL.CPP CellClass::Cell_Object (with no click position)
-    fn cell_object(&self, cell: CellNumber) -> Option<ObjectRef> {
+    pub(crate) fn cell_object(&self, cell: CellNumber) -> Option<ObjectRef> {
         self.occupiers(cell)
             .find(|o| matches!(o, ObjectRef::Aircraft(_)))
             .or_else(|| self.cell_techno(cell))

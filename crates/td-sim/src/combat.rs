@@ -1773,7 +1773,10 @@ impl World {
     /// port: FOOT.CPP FootClass::Detach
     fn foot_detach(&mut self, object: ObjectRef, target: Target, all: bool) {
         self.techno_detach(object, target, all);
+        // Not while a harvester goes into a refinery (C++ `SpecialFlag`).
+        let keep = self.special_flag;
         match object {
+            _ if keep => {}
             ObjectRef::Infantry(i) if self.infantry[i].archive_target == Some(target) => {
                 self.infantry[i].archive_target = None;
             }

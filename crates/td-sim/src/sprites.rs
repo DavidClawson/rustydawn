@@ -258,6 +258,14 @@ pub fn unit_sprites(u: &Unit) -> Vec<Sprite> {
             // The hovercraft's art always runs north-south.
             shapenum = 0;
         }
+    } else if u.is_harvesting
+        && !u.facing.is_rotating()
+        && u.nav_com.is_none()
+        && !u.foot.is_driving
+    {
+        // The harvester's scoop, in one of eight directions.
+        const HSTAGE: [u16; 6] = [0, 1, 2, 3, 2, 1];
+        shapenum = 32 + ((BODY_SHAPE[facing] + 2) / 4) * 4 + HSTAGE[usize::from(u.stage.stage) % 6];
     } else {
         shapenum = BODY_SHAPE[facing];
         if class.is_animating {
@@ -358,27 +366,9 @@ mod tests {
 
     fn unit(name: &str, facing: Dir, turret: Dir) -> Unit {
         let class = UnitType::from_name(name).unwrap();
-        Unit {
-            next: None,
-            discovered: 0,
-            utype: class.id,
-            house: House::Bad,
-            coord: 0x0A80_0A80,
-            facing: crate::dir::Facing::new(facing),
-            turret_facing: crate::dir::Facing::new(turret),
-            strength: class.strength as i16,
-            arms: crate::combat::Arms::new(class.ammo, class.is_two_shooter),
-            is_firing: false,
-            cloaked: false,
-            missions: crate::mission::Missions::new(0),
-            tar_com: None,
-            nav_com: None,
-            archive_target: None,
-            is_a_lemon: false,
-            is_a_loaner: false,
-            foot: crate::foot::Foot::new(0, true),
-            drive: crate::drive::Drive::default(),
-        }
+        let mut u = Unit::new(class, House::Bad, 0x0A80_0A80, facing, 0);
+        u.turret_facing = crate::dir::Facing::new(turret);
+        u
     }
 
     #[test]

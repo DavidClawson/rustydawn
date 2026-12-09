@@ -743,3 +743,43 @@ queues, patrols, pathfinding, AI fixes, ...
     repairing, selling, factories, the computer's base defence and building,
     and the overlaps of everything but buildings.
   - Next: aircraft flying (Phase 4's last part), or the computer's bases.
+- **Phase 4, fifth slice (2026-12-09): harvesting:**
+  - Data: buildings gain their Tiberium capacity (refinery 1000, silo 1500).
+  - Radio: objects talk in pairs (`Transmit_Message`, and `Receive_Message`
+    for objects, technos, foot soldiers and vehicles, vehicles and buildings):
+    hello and over-and-out, tethering, and the refinery talking a harvester
+    in.
+  - The harvester's mission (`Mission_Harvest`): it looks for Tiberium in
+    widening rings (each ring's sides shuffled with `rand()`; the player's
+    only goes for Tiberium it can see), harvests it a scoop at a time, and
+    once full finds the nearest refinery the computer knows of (`BScan`, now
+    kept), or one the player has seen.
+  - Docking (`Mission_Enter`, `Per_Cell_Process`): the refinery guides the
+    harvester onto its pad (another harvester waits nearby with
+    `Nearby_Location`), turns it and backs it in, and takes it off the map
+    (`Limbo`). The refinery's `Mission_Harvest` unloads it bail by bail
+    (25 credits each for the player, 708 for the computer, from a slip in
+    the original's arithmetic) into the house's store, capped at its
+    capacity, then lets it out (`Exit_Object`, `Unlimbo`) to harvest again.
+    Losing a refinery spills what no longer fits, and destroys a harvester
+    inside it.
+  - Tiberium grows and spreads (`MapClass::Logic`): 30 cells looked at a
+    tick, the last of them again the next, so a pass of the map takes 142
+    ticks; after each, two cells grow denser and two seed a neighbour (the
+    fast-growth option is on, as nothing turns it off in a campaign).
+  - Found along the way: the original's `XY_Cell` ORs a cell's row and
+    column, so a negative column swallows the row and `Nearby_Location`
+    searches the wrong cells to the left; `xy_cell` copies it. Marking an
+    object in limbo up or down does nothing. A vehicle's idle mission now
+    follows `UnitClass::Enter_Idle_Mode` line by line (an unarmed vehicle
+    forgets its target and destination; one arriving ends its radio
+    contact).
+  - Result: `HARVEST.INI` and `REFINERY.INI` match the real game for 3,000
+    ticks, as do the other test maps (`ROCKET.INI` for 500). Eight campaign
+    maps now match for 300 ticks (one did before), and the rest part later
+    than before, now mostly at teams, triggers and production. A debug build
+    stops on the same six campaign maps as before, and no others.
+  - Not ported yet: the harvester running home when hurt, the player
+    ordering a harvester (to harvest, or to dock), the computer's free
+    harvester, silos filling up on screen, and spending credits.
+  - Next: aircraft flying (Phase 4's last part), or the computer's bases.

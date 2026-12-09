@@ -58,8 +58,18 @@ impl World {
             }
             index = (index + 1).max(0);
         }
-        // Not ported yet: the teams' turns before the objects', and the
-        // factories' after.
+        // Each house notes the kinds of building it has: all of the
+        // computer's, and those of the player's they have discovered. (Every
+        // building is locked down once placed.)
+        let player = self.scenario.player;
+        for (_, b) in self.buildings.iter() {
+            if !self.is_human(b.house) || b.discovered & player.bit() != 0 {
+                self.new_bscan[b.house as usize] |= 1 << b.btype;
+            }
+        }
+        self.map_logic();
+        // Not ported yet: the teams' turns before the objects', the other
+        // scans (soldiers, vehicles, aircraft), and the factories' turns.
         for house in House::ALL {
             self.house_ai(house);
         }
@@ -75,6 +85,8 @@ impl World {
     /// port: HOUSE.CPP HouseClass::AI
     fn house_ai(&mut self, house: House) {
         let h = house as usize;
+        self.bscan[h] = self.new_bscan[h];
+        self.new_bscan[h] = 0;
         self.power[h] = self.power[h].max(0);
         self.drain[h] = self.drain[h].max(0);
         let frame = self.frame;
@@ -404,6 +416,13 @@ impl World {
                 self.foot_mission_hunt(object)
             }
             Some(Mission::Hunt) if let ObjectRef::Unit(i) = object => self.unit_mission_hunt(i),
+            Some(Mission::Harvest) if let ObjectRef::Unit(i) = object => {
+                self.unit_mission_harvest(i)
+            }
+            Some(Mission::Harvest) if let ObjectRef::Building(i) = object => {
+                self.building_mission_harvest(i)
+            }
+            Some(Mission::Enter) if let ObjectRef::Unit(i) = object => self.unit_mission_enter(i),
             // Not ported yet: MissionClass's own handlers sleep for 30 seconds.
             _ => TICKS_PER_SECOND * 30,
         };
@@ -628,33 +647,55 @@ impl World {
         TICKS_PER_SECOND
     }
 
-    /// Picks the mission a vehicle falls back to with nothing to do: guard, or
-    /// harvest for a harvester.
+    /// Picks the mission a vehicle falls back to with nothing to do. An armed
+    /// one attacks its target, else moves where it was going, else guards.
+    /// An unarmed one forgets its target and destination and guards; a
+    /// harvester (unless docking, or harvesting already) harvests instead if
+    /// this is its first order, it is the computer's, or it is on Tiberium.
+    /// One that has arrived from a move ends any radio contact.
     ///
     /// Not ported yet: a loaned transport unloading.
     ///
     /// port: UNIT.CPP UnitClass::Enter_Idle_Mode (single player)
     pub(crate) fn unit_enter_idle_mode(&mut self, id: usize, initial: bool) {
+        let object = ObjectRef::Unit(id);
+        let unit = &self.units[id];
+        if unit.missions.current == Some(Mission::Move) && !self.target_legal(unit.nav_com) {
+            self.transmit(object, crate::harvest::Radio::OverOut, None);
+        }
         let unit = &self.units[id];
         let class = unit.class();
-        let order = if unit.tar_com.is_some() {
-            Mission::Attack
-        } else if unit.nav_com.is_some() {
-            Mission::Move
-        } else if class.primary == WEAPON_NONE && class.is_harvester {
-            if unit.missions.current == Some(Mission::Harvest) {
-                return;
-            }
-            let on_tiberium = self.cells[usize::from(unit.cell())].land == LandType::Tiberium;
-            if initial || !self.is_human(unit.house) || on_tiberium {
-                Mission::Harvest
+        let order = if class.primary == WEAPON_NONE {
+            if class.is_harvester {
+                if unit.radio.is_some() || unit.missions.current == Some(Mission::Harvest) {
+                    return;
+                }
+                let on_tiberium = self.cells[usize::from(unit.cell())].land == LandType::Tiberium;
+                let order = if initial || !self.is_human(unit.house) || on_tiberium {
+                    Mission::Harvest
+                } else {
+                    Mission::Guard
+                };
+                self.assign_target(object, None);
+                self.assign_destination(object, None);
+                order
             } else {
+                debug_assert!(
+                    !(unit.is_a_loaner && class.is_transporter),
+                    "a loaned transport unloading isn't ported"
+                );
+                self.assign_target(object, None);
+                self.assign_destination(object, None);
                 Mission::Guard
             }
+        } else if self.target_legal(unit.tar_com) {
+            Mission::Attack
+        } else if self.target_legal(unit.nav_com) {
+            Mission::Move
         } else {
             Mission::Guard
         };
-        self.assign_mission(ObjectRef::Unit(id), order);
+        self.assign_mission(object, order);
     }
 
     /// A vehicle's turn: take up new orders between cells, its mission,
@@ -677,6 +718,8 @@ impl World {
         if unit.arms.arm != 0 {
             unit.arms.arm -= 1;
         }
+        // TechnoClass::AI: the animation frame counter.
+        unit.stage.graphic_logic();
         self.drive_ai(id);
         self.turret_ai(id);
         self.tarcom_ai(id);

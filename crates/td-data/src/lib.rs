@@ -499,6 +499,8 @@ pub struct BuildingType {
     pub power: i16,
     /// Power it uses (C++ `Drain`).
     pub drain: i16,
+    /// Tiberium it can store, in credits (C++ `Capacity`).
+    pub capacity: i16,
     /// Survivors run out when it is destroyed (C++ `IsCrew`).
     pub is_crew: bool,
     /// Can be repaired (C++ `IsRepairable`).

@@ -21,7 +21,8 @@ use crate::foot::Foot;
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::CellNumber;
-use crate::mission::{Mission, Missions};
+use crate::mission::{Countdown, Mission, Missions};
+use crate::stage::Stage;
 use crate::target::Target;
 use crate::world::World;
 
@@ -64,9 +65,64 @@ pub struct Unit {
     pub foot: Foot,
     /// The track it is driving.
     pub drive: Drive,
+    /// Who it is talking to by radio: the refinery it is docking at (C++
+    /// `RadioClass::Radio`).
+    pub radio: Option<ObjectRef>,
+    /// Held in place by its radio contact while docking (C++ `IsTethered`).
+    pub is_tethered: bool,
+    /// Off the map, inside a refinery (C++ `IsInLimbo`).
+    pub is_in_limbo: bool,
+    /// A harvester's load, in steps of 25 credits (C++ `Tiberium`).
+    pub tiberium: u8,
+    /// Until the harvester takes its next scoop (C++ `HarvestTimer`).
+    pub harvest_timer: Countdown,
+    /// Its animation frame counter: the harvester's scoop (C++
+    /// `StageClass`).
+    pub stage: Stage,
+    /// Scooping up Tiberium, which shows (C++ `IsHarvesting`).
+    pub is_harvesting: bool,
+    /// The refinery a harvester last headed for (C++
+    /// `TiberiumUnloadRefinery`).
+    pub tiberium_unload_refinery: Option<usize>,
 }
 
 impl Unit {
+    /// A new vehicle of `class`, facing `dir` (turret too), at full strength
+    /// and not yet placed.
+    ///
+    /// port: UNIT.CPP UnitClass::UnitClass
+    pub fn new(class: &UnitType, house: House, coord: Coordinate, dir: Dir, frame: u32) -> Self {
+        Self {
+            next: None,
+            discovered: 0,
+            utype: class.id,
+            house,
+            coord,
+            facing: Facing::new(dir),
+            turret_facing: Facing::new(dir),
+            strength: class.strength as i16,
+            arms: Arms::new(class.ammo, class.is_two_shooter),
+            is_firing: false,
+            cloaked: false,
+            missions: Missions::new(frame),
+            tar_com: None,
+            nav_com: None,
+            archive_target: None,
+            is_a_lemon: false,
+            is_a_loaner: false,
+            foot: Foot::new(frame, true),
+            drive: Drive::default(),
+            radio: None,
+            is_tethered: false,
+            is_in_limbo: false,
+            tiberium: 0,
+            harvest_timer: Countdown::new(frame, 0),
+            stage: Stage::default(),
+            is_harvesting: false,
+            tiberium_unload_refinery: None,
+        }
+    }
+
     pub fn class(&self) -> &'static UnitType {
         UnitType::get(self.utype).expect("units are built from valid types")
     }
@@ -110,28 +166,12 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
 
         // Units start facing one of the eight compass points, turret included.
         let dir = facing_dir(dir_facing(dir));
-        let mut unit = Unit {
-            next: None,
-            discovered: 0,
-            utype: class.id,
-            house,
-            coord: cell_coord(cell),
-            facing: Facing::new(dir),
-            turret_facing: Facing::new(dir),
-            strength: fixed_to_cardinal(u32::from(class.strength), strength as u32) as i16,
-            arms: Arms::new(class.ammo, class.is_two_shooter),
-            is_firing: false,
-            cloaked: class.is_cloakable && !world.bounds.contains(i32::from(cell)),
-            missions: Missions::new(world.frame),
-            tar_com: None,
-            nav_com: None,
-            archive_target: None,
-            is_a_lemon: false,
-            is_a_loaner: matches!(class.name, "BOAT" | "LST"),
-            // TechnoClass::Unlimbo: locked inside the map once placed there.
-            foot: Foot::new(world.frame, world.bounds.contains(i32::from(cell))),
-            drive: Drive::default(),
-        };
+        let mut unit = Unit::new(class, house, cell_coord(cell), dir, world.frame);
+        unit.strength = fixed_to_cardinal(u32::from(class.strength), strength as u32) as i16;
+        unit.cloaked = class.is_cloakable && !world.bounds.contains(i32::from(cell));
+        unit.is_a_loaner = matches!(class.name, "BOAT" | "LST");
+        // TechnoClass::Unlimbo: locked inside the map once placed there.
+        unit.foot.is_locked = world.bounds.contains(i32::from(cell));
         // The gunboat always starts heading west, to sail off the map.
         if class.name == "BOAT" {
             unit.facing = Facing::new(DIR_W);
@@ -304,17 +344,9 @@ impl World {
 
     /// Takes a vehicle off the map and frees its slot.
     ///
-    /// port: UNIT.CPP UnitClass::~UnitClass, UnitClass::Limbo, FOOT.CPP
-    /// FootClass::Limbo, OBJECT.CPP ObjectClass::Limbo
+    /// port: UNIT.CPP UnitClass::~UnitClass (see [`World::unit_limbo`])
     pub(crate) fn delete_unit(&mut self, id: usize) {
-        let object = ObjectRef::Unit(id);
-        self.unit_stop_driver(id);
-        self.detach_all(object);
-        self.foot_mark(object, false);
-        self.layer.remove(object);
-        if let Some(at) = self.logic.iter().position(|&o| o == object) {
-            self.logic.remove(at);
-        }
+        self.unit_limbo(id);
         self.units.free(id);
     }
 }
