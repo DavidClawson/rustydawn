@@ -1226,3 +1226,28 @@ are parked in `docs/IDEAS.md` until one is taken up.
     alone reproduce it (the other soldiers don't matter); the cause isn't
     found yet. `Start_Of_Move`, `Can_Enter_Cell`, `Basic_Path`,
     `Per_Cell_Process` and the click path were checked against ours.
+- **SCG01EA played through, matching the original (2026-12-10):**
+  - The bot's SCG01EA command log now plays identically in both engines
+    to the end: every tick matches, and both win at tick 2,794. This is
+    the Phase 5 milestone's scripted play-through.
+  - The oracle driver can dump an object's memory as the game holds it
+    (`--dump KIND ID BYTES`), which showed what the export doesn't: each
+    unit's mission, target, destination, path and `PathDelay` (offsets in
+    tools/oracle/README.md).
+  - The two differences it found, both parts of `DriveClass::Start_Of_Move`
+    left out before:
+    - A vehicle whose next cell holds (or is reserved by) an enemy puts its
+      move aside and attacks it (`Override_Mission(MISSION_ATTACK, ...)`),
+      both for the next cell and the second cell of a corner track.
+      `BLOCKED.INI` shows it. Soldiers already did this; the code is now
+      shared (`attack_in_the_way`).
+    - A vehicle with a friend standing in its way asks it to move:
+      `Incoming(0, true)` with scattering forced on, so even the player's
+      units shift to a nearby free cell. This is done for the blocked next
+      cell, the second cell of a corner, the first step of a newly found
+      path, and, when no path is found, the cell ahead (or the destination,
+      if it's next door).
+  - Also ported: following a soldier or vehicle, a vehicle's path is cut
+    to the distance to it (`Path[dist] = FACING_NONE`).
+  - Still not ported in this area: a harvester or computer vehicle asking a
+    friend to move when jumping between tracks mid-move (`While_Moving`).

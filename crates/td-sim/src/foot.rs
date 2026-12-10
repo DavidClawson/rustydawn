@@ -667,6 +667,23 @@ impl World {
         self.assign_destination(object, navcom);
     }
 
+    /// Something destroyable is in the way: an enemy there is attacked, or
+    /// failing that a wall, putting the move aside until it's dealt with.
+    ///
+    /// port: DRIVE.CPP DriveClass::Start_Of_Move, INFANTRY.CPP
+    /// InfantryClass::AI (MOVE_DESTROYABLE)
+    pub(crate) fn attack_in_the_way(&mut self, object: ObjectRef, cell: CellNumber) {
+        if let Some(o) = self.cell_object(cell) {
+            let house = self.owner_of(object).expect("movers have owners");
+            if !self.is_ally(house, self.owner_of(o)) {
+                self.override_mission(object, Mission::Attack, Some(Target::Object(o)), None);
+            }
+        } else if OverlayType::get(self.cells[usize::from(cell)].overlay).is_some_and(|o| o.is_wall)
+        {
+            self.override_mission(object, Mission::Attack, Some(Target::Cell(cell)), None);
+        }
+    }
+
     /// The object in a cell to attack when it is in the way: an aircraft,
     /// else a soldier, vehicle or building, else a tree.
     ///
@@ -909,29 +926,8 @@ impl World {
                     {
                         self.infantry_assign_destination(id, None);
                     }
-                    // An enemy (or a wall) in the way: attack it.
                     if can == MoveType::Destroyable {
-                        let acell = acell as CellNumber;
-                        let house = self.infantry[id].house;
-                        if let Some(o) = self.cell_object(acell) {
-                            if !self.is_ally(house, self.owner_of(o)) {
-                                self.override_mission(
-                                    object,
-                                    Mission::Attack,
-                                    Some(Target::Object(o)),
-                                    None,
-                                );
-                            }
-                        } else if OverlayType::get(self.cells[usize::from(acell)].overlay)
-                            .is_some_and(|o| o.is_wall)
-                        {
-                            self.override_mission(
-                                object,
-                                Mission::Attack,
-                                Some(Target::Cell(acell)),
-                                None,
-                            );
-                        }
+                        self.attack_in_the_way(object, acell as CellNumber);
                     }
                     self.infantry[id].foot.path[0] = END;
                     self.infantry_stop_driver(id);

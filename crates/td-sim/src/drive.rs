@@ -28,9 +28,10 @@ use crate::dir::{DIR_E, DIR_S, DIR_W, Dir, dir_facing, facing_dir};
 use crate::fixed::fixed_to_cardinal;
 use crate::foot::{CONQUER_PATH_MAX, MPH_LIGHT_SPEED, PATH_RETRY, adjacent_cell_coord};
 use crate::layer::ObjectRef;
-use crate::map::{CellNumber, MAP_CELL_TOTAL};
+use crate::map::{CellNumber, Facing, MAP_CELL_TOTAL, adjacent_cell};
 use crate::mission::Mission;
 use crate::path::{END, MoveType};
+use crate::shroud::cell_distance;
 use crate::target::Target;
 use crate::world::World;
 
@@ -319,6 +320,34 @@ impl World {
     /// move, or picks the track for it and sets off. Returns true while it
     /// is busy turning or blocked (and so isn't driving yet).
     ///
+    /// Whatever is in the cell is asked to move out of the way (the player's
+    /// too, for this).
+    ///
+    /// port: DRIVE.CPP (`Special.IsScatter = true; Map[cell].Incoming(0, true)`)
+    fn ask_to_move(&mut self, cell: CellNumber) {
+        let old = self.special_is_scatter;
+        self.special_is_scatter = true;
+        self.incoming(cell, 0, true, false);
+        self.special_is_scatter = old;
+    }
+
+    /// A friend standing still in the cell is asked to move.
+    ///
+    /// port: DRIVE.CPP DriveClass::Start_Of_Move (the friendly temporary
+    /// blockage)
+    fn ask_ally_to_move(&mut self, id: usize, cell: CellNumber) {
+        if !self.bounds.contains(i32::from(cell))
+            || self.unit_can_enter_cell(id, i32::from(cell)) != MoveType::Temp
+        {
+            return;
+        }
+        if let Some(blockage) = self.cell_techno(cell)
+            && self.is_ally(self.units[id].house, self.owner_of(blockage))
+        {
+            self.ask_to_move(cell);
+        }
+    }
+
     /// port: DRIVE.CPP DriveClass::Start_Of_Move
     fn start_of_move(&mut self, id: usize) -> bool {
         let object = ObjectRef::Unit(id);
@@ -332,8 +361,21 @@ impl World {
             }
             return false;
         }
-        // (Following a moving soldier or vehicle shortens the path to the
-        // distance to it; destinations are only cells so far.)
+        // Following a soldier or vehicle, the path is cut to the distance to
+        // it, since it will have moved on.
+        if facing != END
+            && matches!(
+                unit.nav_com,
+                Some(Target::Object(ObjectRef::Unit(_) | ObjectRef::Infantry(_)))
+            )
+        {
+            let dist = crate::foot::lepton_to_cell(self.nav_distance(object));
+            if (dist as usize) < CONQUER_PATH_MAX {
+                let unit = &mut self.units[id];
+                unit.foot.path[dist as usize] = END;
+                facing = unit.foot.path[0];
+            }
+        }
 
         if facing == END {
             if !self.units[id].foot.path_delay.expired(self.frame) {
@@ -346,7 +388,21 @@ impl World {
                 {
                     self.drive_assign_destination(id, None);
                 } else {
-                    // (A friend in the way would be asked to move.)
+                    // A friend in the way, beside it or at the destination
+                    // close by, is asked to move.
+                    let ourcell = coord_cell(self.center_coord_of(object));
+                    let navcell = self.target_cell(self.units[id].nav_com);
+                    let cell = if cell_distance(ourcell, navcell) < 2 {
+                        Some(navcell)
+                    } else {
+                        adjacent_cell(
+                            ourcell,
+                            Facing::ALL[usize::from(dir_facing(self.units[id].facing.current))],
+                        )
+                    };
+                    if let Some(cell) = cell {
+                        self.ask_ally_to_move(id, cell);
+                    }
                     let foot = &mut self.units[id].foot;
                     if foot.try_try_again > 0 {
                         foot.try_try_again -= 1;
@@ -362,7 +418,14 @@ impl World {
                 unit.drive.is_turret_locked_down = false;
                 return false;
             }
-            // (A friend in the way of the first move would be asked to move.)
+            // A friend in the way of the first move is asked to move.
+            let first = self.units[id].foot.path[0];
+            if let Some(cell) = adjacent_cell(
+                coord_cell(self.center_coord_of(object)),
+                Facing::ALL[first as usize & 7],
+            ) {
+                self.ask_ally_to_move(id, cell);
+            }
             let unit = &mut self.units[id];
             unit.foot.try_try_again = PATH_RETRY;
             facing = unit.foot.path[0];
@@ -393,8 +456,11 @@ impl World {
             {
                 self.drive_assign_destination(id, None);
             }
-            // (A friend in the way would be asked to move.) A cloaked enemy
-            // in the way shimmers.
+            // A friend in the way is asked to move; a cloaked enemy in the way
+            // shimmers.
+            if cando == MoveType::Temp {
+                self.ask_to_move(destcell);
+            }
             if cando == MoveType::Cloak {
                 self.cell_shimmer(destcell);
             }
@@ -403,8 +469,12 @@ impl World {
             if cando != MoveType::MovingBlock {
                 unit.foot.path[0] = END;
             }
-            // (An enemy or wall in the way would be attacked; otherwise a
+            // An enemy or wall in the way is attacked. (Otherwise a
             // complaint is heard if the order was new.)
+            if cando == MoveType::Destroyable {
+                self.attack_in_the_way(object, destcell);
+            }
+            let unit = &mut self.units[id];
             unit.foot.is_new_nav_com = false;
             unit.drive.track_number = -1;
             return true;
@@ -447,8 +517,11 @@ impl World {
             destcell = coord_cell(dest);
             let cando = self.unit_can_enter_cell(id, i32::from(destcell));
             if cando != MoveType::Ok {
-                // (A friend in the way would be asked to move.) A cloaked
-                // enemy in the way shimmers.
+                // A friend in the way is asked to move; a cloaked enemy in
+                // the way shimmers.
+                if cando == MoveType::Temp {
+                    self.ask_to_move(destcell);
+                }
                 if cando == MoveType::Cloak {
                     self.cell_shimmer(destcell);
                 }
@@ -457,7 +530,8 @@ impl World {
                 unit.drive.track_number = -1;
                 dest = 0;
                 if cando == MoveType::Destroyable {
-                    // (What's in the way would be attacked.)
+                    self.attack_in_the_way(object, destcell);
+                    let unit = &mut self.units[id];
                     unit.foot.is_new_nav_com = false;
                     unit.drive.track_index = 0;
                     return true;

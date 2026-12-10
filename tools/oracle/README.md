@@ -35,7 +35,19 @@ tools/oracle/run.sh tools/oracle/scenarios/GUARDS.INI 300   # a test map (any pa
 tools/oracle/run.sh tools/oracle/scenarios/ORDERS.INI 300 --commands tools/oracle/scenarios/ORDERS.CMD
 tools/oracle/compare.py                          # rustydawn vs the game: tick 0, every map
 tools/oracle/compare.py --ticks 30 SCG01EA       # the first tick where they part
+tools/oracle/playthrough.py SCG01EA --wait 1500  # a bot's command log that plays the mission
+tools/oracle/compare.py --play --ticks 3000 SCG01EA   # that log, in both engines
+tools/oracle/run.sh SCG01EA 30 --dump UNIT 2 400 # a unit's memory in the game, each tick
 ```
+
+`--dump KIND ID BYTES` prints the first BYTES bytes of one object as the game
+holds it (`CNCInternalObjectPointer`: the DLL shares the driver's process), for
+seeing what the export leaves out, such as a unit's mission, target,
+destination and path. Field offsets aren't known in advance; find them by
+their values (a cell target is `0x1000 | cell`, a soldier `0x3000 | id`) and
+by when they change. In the DLL used so far: the unit's mission at 56, its
+target at 156, its destination at 268, the path from 281, and `PathDelay`
+from 290; units are 397 bytes, so a longer dump runs into the next one.
 
 `compare.py` with no scenario names runs the 71 campaign maps and the test maps
 in `scenarios/` (see its README). Those small maps each exercise one part of the

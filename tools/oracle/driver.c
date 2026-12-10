@@ -344,7 +344,7 @@ static void usage(void)
 {
     fprintf(stderr,
             "usage: oracle.exe DLL CONTENT_DIR SCENARIO TICKS [--objects] [--every N] [--shroud]\n"
-            "                  [--commands FILE]\n"
+            "                  [--commands FILE] [--dump KIND ID BYTES]\n"
             "  DLL          path to TiberianDawn.dll\n"
             "  CONTENT_DIR  folder with the classic MIX files (e.g. ...\\TIBERIAN_DAWN\\CD1\\)\n"
             "  SCENARIO     a campaign scenario, e.g. SCG01EA (GDI), SCB05EA (Nod), SCJ01EA,\n"
@@ -354,7 +354,10 @@ static void usage(void)
             "  --every N    only read and print the state every N ticks (and the last)\n"
             "  --shroud     draw the player's shroud: # mapped, a-l shadow icon 0-11, . neither\n"
             "  --commands   a command log (td_sim::command): lines of `TICKS COMMAND`, e.g.\n"
-            "               `30 select unit 0`, `30 guard`, `60 stop`, `61 clear`, `90 scatter`, `90 move 1428`, `95 click unit 3`\n");
+            "               `30 select unit 0`, `30 guard`, `60 stop`, `61 clear`, `90 scatter`, `90 move 1428`, `95 click unit 3`\n"
+            "  --dump       with each printed tick, the first BYTES bytes of one object's memory in\n"
+            "               the game (KIND as listed: INF, UNIT, AIR, BLDG), for finding fields that\n"
+            "               the export doesn't show\n");
 }
 
 int main(int argc, char **argv)
@@ -370,11 +373,25 @@ int main(int argc, char **argv)
     int objects = 0;
     int every = 1;
     int show_shroud = 0;
+    int dump_kind = -1, dump_id = 0, dump_bytes = 0;
     for (int i = 5; i < argc; i++) {
         if (strcmp(argv[i], "--objects") == 0) {
             objects = 1;
         } else if (strcmp(argv[i], "--shroud") == 0) {
             show_shroud = 1;
+        } else if (strcmp(argv[i], "--dump") == 0 && i + 3 < argc) {
+            for (int k = 0; k < 10; k++) {
+                if (strcmp(argv[i + 1], TYPE_NAMES[k]) == 0) {
+                    dump_kind = k;
+                }
+            }
+            dump_id = atoi(argv[i + 2]);
+            dump_bytes = atoi(argv[i + 3]);
+            i += 3;
+            if (dump_kind < 1 || dump_bytes < 1) {
+                usage();
+                return 2;
+            }
         } else if (strcmp(argv[i], "--every") == 0 && i + 1 < argc) {
             every = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--commands") == 0 && i + 1 < argc) {
@@ -612,6 +629,15 @@ int main(int argc, char **argv)
                 const char *type = (o->Type >= 0 && o->Type < 10) ? TYPE_NAMES[o->Type] : "?";
                 printf("  %s %s id=%d owner=%d center=%u,%u strength=%d shape=%u\n", type, o->TypeName, o->ID,
                        o->Owner, o->CenterCoordX, o->CenterCoordY, o->Strength, o->ShapeIndex);
+            }
+            if (o->Type == dump_kind && o->ID == dump_id && o->CNCInternalObjectPointer) {
+                /* The game object itself: the DLL shares this process. */
+                const unsigned char *raw = (const unsigned char *)o->CNCInternalObjectPointer;
+                printf("# dump %s %d:", TYPE_NAMES[dump_kind], dump_id);
+                for (int b = 0; b < dump_bytes; b++) {
+                    printf("%02x", raw[b]);
+                }
+                printf("\n");
             }
         }
         uint64_t objects_digest = fnv;
