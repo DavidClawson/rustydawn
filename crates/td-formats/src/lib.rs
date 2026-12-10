@@ -16,7 +16,9 @@ pub mod shp;
 
 pub use codec::{CodecError, apply_xor_delta, lcw_uncompress};
 pub use crc::{calculate_crc, filename_id};
-pub use fading::{TranslucentColor, TranslucentTable, conquer_build_fading_table, unit_shadow};
+pub use fading::{
+    TranslucentColor, TranslucentTable, conquer_build_fading_table, shroud_shadow, unit_shadow,
+};
 pub use icon_set::{IconSet, IconSetError, Stamp};
 pub use mix::{MixArchive, MixEntry, MixError, MixFormat, MixIndex, write_mix};
 pub use pal::{Palette, PaletteError};

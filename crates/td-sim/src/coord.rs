@@ -210,6 +210,16 @@ pub fn coord_move(start: Coordinate, dir: Dir, distance: u16) -> Coordinate {
     xy_coord(x as u16, y as u16)
 }
 
+/// Moves a point on the screen `distance` pixels in direction `dir`.
+///
+/// port: COORD.CPP Move_Point
+pub fn move_point(x: i16, y: i16, dir: Dir, distance: u16) -> (i16, i16) {
+    (
+        x.wrapping_add(scale(COS_TABLE[usize::from(dir)], distance)),
+        y.wrapping_sub(scale(SIN_TABLE[usize::from(dir)], distance)),
+    )
+}
+
 /// The direction (0-255, north 0, clockwise) from one point to another, as the
 /// original's assembly computes it. Due east comes out 63 and due south 127,
 /// and from a point to itself 255.

@@ -58,6 +58,15 @@ enum Command {
         /// number of ticks run, then a command such as `select unit 0`.
         #[arg(long)]
         commands: Option<PathBuf>,
+        /// Save the player's view of the map after the last tick as a PNG.
+        #[arg(long)]
+        png: Option<PathBuf>,
+        /// Pixel scale factor for `--png`.
+        #[arg(long, default_value_t = 1)]
+        scale: u32,
+        /// Draw `--png` without the shroud.
+        #[arg(long)]
+        unshroud: bool,
     },
 }
 
@@ -188,6 +197,9 @@ fn main() -> Result<()> {
             every,
             determinism,
             commands,
+            png,
+            scale,
+            unshroud,
         } => {
             let mut data = open_data(cli.data)?;
             // A campaign name, or a path to a scenario's .INI file.
@@ -213,6 +225,7 @@ fn main() -> Result<()> {
                 every,
                 determinism,
                 &log,
+                png.as_deref().map(|p| (p, scale, unshroud)),
             )
         }
         Command::Shp(cmd) => {

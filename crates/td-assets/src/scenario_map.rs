@@ -7,14 +7,19 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use td_data::{ANIMS, BUILDINGS, INFANTRY, OVERLAYS, SMUDGES, TEMPLATES, TERRAINS, Theater, UNITS};
-use td_formats::{IconSet, Palette, Profile, Shp, TranslucentTable, unit_shadow};
+use td_data::{
+    AIRCRAFT, ANIMS, BUILDINGS, BULLETS, INFANTRY, OVERLAYS, SMUDGES, TEMPLATES, TERRAINS, Theater,
+    UNITS,
+};
+use td_formats::{IconSet, Palette, Profile, Shp, TranslucentTable, shroud_shadow, unit_shadow};
 use td_sim::fixed::{cardinal_to_fixed, fixed_to_cardinal};
+use td_sim::house::House;
 use td_sim::house::Remap;
 use td_sim::layer::ObjectRef;
 use td_sim::map::{MAP_CELL_H, MAP_CELL_W, MapBounds, TemplateArt, theater_from_ini};
 use td_sim::sprites::{
-    Art, Sprite, anim_sprite, building_sprites, coord_pixel, infantry_sprite, unit_sprites,
+    Art, Ghost, Sprite, aircraft_sprites, anim_sprite, building_sprites, bullet_sprites,
+    coord_pixel, infantry_sprite, unit_sprites,
 };
 use td_sim::world::World;
 
@@ -43,10 +48,19 @@ pub struct TheaterArt {
     /// `NAMEMAKE.SHP`: a building going up. Not every building has one.
     buildups: Vec<Option<Shp>>,
     anims: Vec<Option<Shp>>,
+    aircraft: Vec<Option<Shp>>,
+    rotors: [Option<Shp>; 2],
+    bullets: Vec<Option<Shp>>,
     /// Building, unit and infantry shapes whose file isn't in the archives.
     pub missing_objects: Vec<String>,
     pub palette: Palette,
     pub shadow: TranslucentTable,
+    /// What an aircraft's or a high projectile's shadow darkens the ground
+    /// with (the original's SpecialGhost).
+    pub shade: TranslucentTable,
+    /// The shroud's soft edges (`SHADOW.SHP`), drawn through `shroud_table`.
+    pub shroud: Option<Shp>,
+    pub shroud_table: TranslucentTable,
 }
 
 impl TheaterArt {
@@ -145,6 +159,20 @@ impl TheaterArt {
         let mut extras = objects(vec!["WAKE.SHP".into(), "WEAP2.SHP".into()])?.into_iter();
         let (wake, war_factory_door) = (extras.next().flatten(), extras.next().flatten());
         let anims = objects(ANIMS.iter().map(|a| format!("{}.SHP", a.name)).collect())?;
+        let aircraft = objects(AIRCRAFT.iter().map(|a| format!("{}.SHP", a.name)).collect())?;
+        let mut rotors = objects(vec!["RROTOR.SHP".into(), "LROTOR.SHP".into()])?.into_iter();
+        let rotors = [rotors.next().flatten(), rotors.next().flatten()];
+        // Invisible projectiles have no art to load.
+        let mut bullets = Vec::with_capacity(BULLETS.len());
+        for b in &BULLETS {
+            bullets.push(if b.is_invisible {
+                None
+            } else {
+                objects(vec![format!("{}.SHP", b.ini_name.to_ascii_uppercase())])?
+                    .pop()
+                    .flatten()
+            });
+        }
         let mut buildups = Vec::with_capacity(BUILDINGS.len());
         for b in &BUILDINGS {
             let name = format!("{}MAKE.SHP", b.name);
@@ -157,6 +185,15 @@ impl TheaterArt {
         let pal_name = format!("{}.PAL", theater.root());
         let palette = Palette::from_bytes(&data.read(&pal_name)?).context(pal_name)?;
         let shadow = unit_shadow(&palette);
+        let shroud = match data.try_read("SHADOW.SHP")? {
+            Some(bytes) => Some(Shp::from_bytes(bytes).context("SHADOW.SHP")?),
+            None => {
+                missing_objects.push("SHADOW.SHP".into());
+                None
+            }
+        };
+        let shroud_table = shroud_shadow(&palette);
+        let shade = TranslucentTable::uniform(&palette, td_formats::fading::color::BLACK, 100);
         Ok(Self {
             sets,
             missing,
@@ -174,6 +211,12 @@ impl TheaterArt {
             missing_objects,
             palette,
             shadow,
+            shade,
+            shroud,
+            shroud_table,
+            aircraft,
+            rotors,
+            bullets,
         })
     }
 
@@ -205,6 +248,10 @@ impl TheaterArt {
     /// The shape file an object sprite draws from.
     pub fn object(&self, art: Art) -> Option<&Shp> {
         match art {
+            Art::Aircraft(id) => Self::shape(&self.aircraft, id),
+            Art::RightRotor => self.rotors[0].as_ref(),
+            Art::LeftRotor => self.rotors[1].as_ref(),
+            Art::Bullet(id) => self.bullets.get(usize::from(id)).and_then(Option::as_ref),
             Art::Building(id) => Self::shape(&self.buildings, id),
             Art::Unit(id) => Self::shape(&self.units, id),
             Art::Infantry(id) => Self::shape(&self.infantry, id),
@@ -355,23 +402,38 @@ impl Page {
         if let Some(shape) = art.object(sprite.art) {
             let x = sprite.x - i32::from(shape.width()) / 2;
             let y = sprite.y - i32::from(shape.height()) / 2;
-            let ghost = sprite.shadow.then_some(&art.shadow);
+            let ghost = match sprite.ghost {
+                Ghost::None => None,
+                Ghost::Shadow => Some(&art.shadow),
+                Ghost::Shade => Some(&art.shade),
+            };
             self.draw_shape(shape, sprite.frame, x, y, ghost, sprite.remap);
         }
     }
 }
 
+/// Draws the whole map, as if all of it had been seen.
+pub fn render_map(map: &World, art: &TheaterArt) -> Page {
+    render_view(map, art, None)
+}
+
 /// Draws the map as the original does for a full redraw: each cell in turn (its
 /// template, then its smudge, then its overlay centred on it), then the ground
-/// layer's objects in sort order.
+/// layer's objects in sort order. Seen through a house's eyes, the cells it
+/// can't see are left out and then blacked out, over any objects, and the
+/// edges of what it has seen are softened.
 ///
-/// port: CELL.CPP CellClass::Draw_It, SDATA.CPP SmudgeTypeClass::Draw_It,
-/// TERRAIN.CPP TerrainClass::Draw_It, DrawMisc.cpp Buffer_Draw_Stamp,
-/// DISPLAY.CPP DisplayClass::Redraw (the layer loop), OBJECT.CPP
-/// ObjectClass::Render
-pub fn render_map(map: &World, art: &TheaterArt) -> Page {
+/// port: DISPLAY.CPP DisplayClass::Draw_It (the full redraw), Redraw_Icons,
+/// Redraw_Shadow and Redraw_Shadow_Rects; CELL.CPP CellClass::Draw_It,
+/// SDATA.CPP SmudgeTypeClass::Draw_It, TERRAIN.CPP TerrainClass::Draw_It,
+/// DrawMisc.cpp Buffer_Draw_Stamp, OBJECT.CPP ObjectClass::Render
+pub fn render_view(map: &World, art: &TheaterArt, viewer: Option<House>) -> Page {
     let mut page = Page::new();
+    let seen = |cell: usize| viewer.is_none_or(|h| map.cells[cell].is_visible(h));
     for (i, cell) in map.cells.iter().enumerate() {
+        if !seen(i) {
+            continue;
+        }
         let (x0, y0) = ((i % 64) * CELL_PIXELS, (i / 64) * CELL_PIXELS);
         let (ttype, icon) = cell.drawn_template(i as u16);
         if let Some(stamp) = art.set(ttype).and_then(|s| s.stamp(icon)) {
@@ -403,13 +465,77 @@ pub fn render_map(map: &World, art: &TheaterArt) -> Page {
             );
         }
     }
-    for entry in map.layer.iter() {
-        draw_object(&mut page, map, art, entry.object);
-        if map.selection.contains(&entry.object) {
-            draw_selected(&mut page, map, art, entry.object);
+    // The ground layer, then the air (animations above the ground), then the
+    // top (projectiles and aircraft in flight).
+    let ground = map.layer.iter().map(|entry| entry.object);
+    for object in ground
+        .chain(map.air_layer.iter().copied())
+        .chain(map.top_layer.iter().copied())
+    {
+        draw_object(&mut page, map, art, object);
+        if map.selection.contains(&object) {
+            draw_selected(&mut page, map, art, object);
         }
     }
+    if let Some(house) = viewer {
+        draw_shroud(&mut page, map, art, house);
+    }
     page
+}
+
+/// Over the objects: each cell the house can see but hasn't fully mapped
+/// gets a soft edge, and each cell it can't see is filled black.
+///
+/// port: DISPLAY.CPP DisplayClass::Redraw_Shadow, Redraw_Shadow_Rects
+fn draw_shroud(page: &mut Page, map: &World, art: &TheaterArt, house: House) {
+    for (i, cell) in map.cells.iter().enumerate() {
+        if cell.is_mapped(house) || !cell.is_visible(house) {
+            continue;
+        }
+        if let (Some(shape), Some(frame)) = (&art.shroud, cell_shadow(map, i, house)) {
+            let (x, y) = ((i % 64 * CELL_PIXELS) as i32, (i / 64 * CELL_PIXELS) as i32);
+            page.draw_shape(shape, frame, x, y, Some(&art.shroud_table), None);
+        }
+    }
+    for (i, cell) in map.cells.iter().enumerate() {
+        if !cell.is_mapped(house) && !cell.is_visible(house) {
+            let (x, y) = ((i % 64 * CELL_PIXELS) as i32, (i / 64 * CELL_PIXELS) as i32);
+            let last = CELL_PIXELS as i32 - 1;
+            page.fill_rect(x, y, x + last, y + last, BLACK);
+        }
+    }
+}
+
+/// The soft edge for a cell the house hasn't mapped: one for each pattern
+/// of mapped cells beside it (west, south, east, north), or failing those,
+/// for the mapped cells at its corners. None for no edge (and for the
+/// map's border cells).
+///
+/// port: DISPLAY.CPP DisplayClass::Cell_Shadow
+fn cell_shadow(map: &World, cell: usize, house: House) -> Option<u16> {
+    const CARD: [i8; 16] = [-2, 0, 1, 2, 3, -1, 4, -1, 5, 6, -1, -1, 7, -1, -1, -1];
+    const DIAG: [i8; 16] = [-2, 8, 9, -1, 10, -1, -1, -1, 11, -1, -1, -1, -1, -1, -1, -1];
+    let w = usize::from(MAP_CELL_W);
+    let (x, y) = (cell % w, cell / w);
+    if x == 0 || x >= w - 1 || y == 0 || y >= usize::from(MAP_CELL_H) - 1 {
+        return None;
+    }
+    if map.cells[cell].is_mapped(house) {
+        return None;
+    }
+    let mapped = |c: usize| map.cells[c].is_mapped(house);
+    let bits = |cells: [usize; 4]| {
+        cells
+            .iter()
+            .zip([0x08, 0x04, 0x02, 0x01])
+            .filter(|&(&c, _)| mapped(c))
+            .fold(0, |index, (_, bit)| index | bit)
+    };
+    let mut value = CARD[bits([cell - 1, cell + w, cell + 1, cell - w])];
+    if value == -2 {
+        value = DIAG[bits([cell - w - 1, cell + w - 1, cell + w + 1, cell - w + 1])];
+    }
+    u16::try_from(value).ok()
 }
 
 /// Draws one object of the ground layer.
@@ -447,11 +573,17 @@ fn draw_object(page: &mut Page, map: &World, art: &TheaterArt, object: ObjectRef
             ObjectRef::Infantry(i) => {
                 page.draw_sprite(art, &infantry_sprite(&map.infantry[i], map.frame));
             }
-            // Not drawn yet: aircraft art isn't loaded.
-            ObjectRef::Aircraft(_) => {}
+            ObjectRef::Aircraft(i) => {
+                for sprite in aircraft_sprites(&map.aircraft[i], map.frame) {
+                    page.draw_sprite(art, &sprite);
+                }
+            }
             ObjectRef::Anim(i) => page.draw_sprite(art, &anim_sprite(&map.anims[i])),
-            // Projectiles are in the top layer, which isn't drawn here.
-            ObjectRef::Bullet(_) => {}
+            ObjectRef::Bullet(i) => {
+                for sprite in bullet_sprites(&map.bullets[i], map.frame) {
+                    page.draw_sprite(art, &sprite);
+                }
+            }
         }
     }
 }

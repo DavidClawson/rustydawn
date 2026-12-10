@@ -11,9 +11,11 @@ use td_data::{
     DO_WALK,
 };
 
+use crate::aircraft::{Aircraft, FLIGHT_LEVEL};
 use crate::anim::Anim;
 use crate::building::Building;
-use crate::coord::{Coordinate, coord_x, coord_y, lepton_to_pixel};
+use crate::bullet::Bullet;
+use crate::coord::{Coordinate, coord_x, coord_y, lepton_to_pixel, move_point};
 use crate::dir::{BODY_SHAPE, Dir, HUMAN_SHAPE, dir_facing, facing_to_32};
 use crate::fixed::cardinal_to_fixed;
 use crate::house::Remap;
@@ -38,6 +40,14 @@ pub enum Art {
     BuildUp(i8),
     /// `NAME.SHP` of an animation type.
     Anim(i8),
+    /// `NAME.SHP` of an aircraft type.
+    Aircraft(i8),
+    /// `RROTOR.SHP` and `LROTOR.SHP`: a helicopter's rotors (the transport
+    /// has both, the others only the right one).
+    RightRotor,
+    LeftRotor,
+    /// The shape of a projectile type (its `ini_name`).
+    Bullet(u8),
 }
 
 /// One shape draw, centred on (`x`, `y`) in map pixels (SHAPE_CENTER).
@@ -49,9 +59,21 @@ pub struct Sprite {
     pub y: i32,
     /// The house colours (SHAPE_FADING), if any.
     pub remap: Option<&'static Remap>,
-    /// Whether the shape's shadow colours darken what's under them (SHAPE_GHOST
-    /// with the UnitShadow table).
-    pub shadow: bool,
+    pub ghost: Ghost,
+}
+
+/// How a shape's pixels treat what is already drawn beneath them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ghost {
+    /// Drawn over it.
+    None,
+    /// The shape's shadow colour darkens it; other colours are drawn
+    /// (SHAPE_GHOST with the UnitShadow table).
+    Shadow,
+    /// Every pixel of the shape darkens it: the shadow of something in the
+    /// air (SHAPE_FADING with SHAPE_PREDATOR, which the original draws as
+    /// SHAPE_GHOST with its SpecialGhost table).
+    Shade,
 }
 
 /// The map pixel a coordinate falls on.
@@ -72,7 +94,7 @@ fn techno(art: Art, frame: u16, (x, y): (i32, i32), remap: &'static Remap) -> Sp
         x,
         y,
         remap: Some(remap),
-        shadow: true,
+        ghost: Ghost::Shadow,
     }
 }
 
@@ -154,8 +176,121 @@ pub fn anim_sprite(a: &Anim) -> Sprite {
         x,
         y,
         remap: None,
-        shadow: false,
+        ghost: Ghost::None,
     }
+}
+
+/// An aircraft's shapes: its shadow on the ground, its body lifted by its
+/// altitude (a hovering helicopter bobbing), then its rotors, blurred to a
+/// shade in flight. `frame` is the game's frame count, which stands in for
+/// the original's count of times the aircraft was drawn.
+///
+/// port: AIRCRAFT.CPP AircraftClass::Draw_It (not WINDOW_VIRTUAL, which
+/// draws the shadow after the body)
+pub fn aircraft_sprites(a: &Aircraft, frame: u32) -> Vec<Sprite> {
+    let class = a.class();
+    let art = Art::Aircraft(class.id);
+    let (x, y) = coord_pixel(a.coord);
+    let mut shapenum = BODY_SHAPE[facing_to_32(a.body_facing.current)];
+    // AIRCRAFT_ORCA at MPH_MEDIUM_FAST or more leans forward.
+    if class.name == "ORCA" && a.speed_add >= 30 {
+        shapenum += 32;
+    }
+    if !a.door.is_closed() {
+        shapenum = 32 + a.door.stage();
+    }
+    let mut jitter = 0;
+    if a.altitude == FLIGHT_LEVEL && !class.is_fixed_wing {
+        const JITTER: [i32; 16] = [0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, -1, -1, -1, 0];
+        jitter = JITTER[(frame % 16) as usize];
+    }
+    let mut out = vec![Sprite {
+        art,
+        frame: shapenum,
+        x: x + 1,
+        y: y + 2,
+        remap: None,
+        ghost: Ghost::Shade,
+    }];
+    let y = y - a.altitude;
+    out.push(techno(art, shapenum, (x, y + jitter), a.house.remap(true)));
+    if class.is_rotor_equipped {
+        let stage = a.stage.stage;
+        let (frame, ghost) = if a.altitude == 0 {
+            (stage % 8 + 4, Ghost::Shadow)
+        } else {
+            (stage % 4, Ghost::Shade)
+        };
+        let rotor = |art, x: i32, y: i32| Sprite {
+            art,
+            frame,
+            x,
+            y: y - 2,
+            remap: None,
+            ghost,
+        };
+        if class.name == "TRAN" {
+            // The rotors sit fore and aft, further apart seen side on.
+            const STRETCH: [u16; 8] = [8, 9, 10, 9, 8, 9, 10, 9];
+            let dir = a.body_facing.current;
+            let stretch = STRETCH[usize::from(dir_facing(dir))];
+            let (x1, y1) = move_point(x as i16, y as i16, dir, stretch);
+            out.push(rotor(Art::RightRotor, x1.into(), y1.into()));
+            let (x2, y2) = move_point(x1, y1, dir.wrapping_add(128), stretch * 2);
+            out.push(rotor(Art::LeftRotor, x2.into(), y2.into()));
+        } else {
+            out.push(rotor(Art::RightRotor, x, y));
+        }
+    }
+    out
+}
+
+/// A projectile's shape, pointing its way (unless its art has one look)
+/// and animated for napalm and grenades, with its shadow beneath it when
+/// it flies high. Invisible ones (bullets, flames, lasers) draw nothing.
+///
+/// port: BULLET.CPP BulletClass::Draw_It
+pub fn bullet_sprites(b: &Bullet, frame: u32) -> Vec<Sprite> {
+    let class = b.class();
+    if class.is_invisible {
+        return Vec::new();
+    }
+    let art = Art::Bullet(b.btype);
+    let mut shapenum = 0;
+    if !class.is_faceless {
+        shapenum = BODY_SHAPE[facing_to_32(b.facing.current)];
+    }
+    match class.name {
+        "NAPALM" => shapenum += (frame % 6) as u16,
+        "GRENADE" => shapenum += (frame % 8) as u16,
+        _ => {}
+    }
+    let (x, mut y) = coord_pixel(b.coord);
+    let mut out = Vec::new();
+    if b.altitude != 0 {
+        out.push(Sprite {
+            art,
+            frame: shapenum,
+            x,
+            y,
+            remap: None,
+            ghost: Ghost::Shade,
+        });
+        y -= lepton_to_pixel(b.altitude);
+    }
+    out.push(Sprite {
+        art,
+        frame: shapenum,
+        x,
+        y,
+        remap: None,
+        ghost: if class.is_translucent {
+            Ghost::Shadow
+        } else {
+            Ghost::None
+        },
+    });
+    out
 }
 
 impl World {
@@ -281,7 +416,7 @@ pub fn unit_sprites(u: &Unit) -> Vec<Sprite> {
                 x: wake_x - 1,
                 y: y + 3,
                 remap: None,
-                shadow: false,
+                ghost: Ghost::None,
             });
             if health < 0x0080 {
                 shapenum += 32;

@@ -2,9 +2,11 @@
 //! in the same format as the oracle driver (tools/oracle), so the two diff line
 //! for line.
 
+use std::path::Path;
+
 use anyhow::{Result, bail};
 use td_assets::GameData;
-use td_assets::scenario_map::{TheaterArt, load_map};
+use td_assets::scenario_map::{TheaterArt, load_map, playable_rgba, render_view};
 use td_sim::command::CommandLog;
 use td_sim::coord::{Coordinate, coord_add, coord_x, coord_y};
 use td_sim::dir::{BODY_SHAPE, facing_to_32};
@@ -326,7 +328,7 @@ fn run_lines(
     objects: bool,
     every: u32,
     log: &CommandLog,
-) -> Result<Vec<String>> {
+) -> Result<(Vec<String>, World, TheaterArt)> {
     // The real single-player game never seeds rand(): it starts at 1.
     let (mut world, art) = load_map(data, scenario, 1)?;
     let every = every.max(1);
@@ -347,9 +349,10 @@ fn run_lines(
             lines.extend(tick_lines(&world, &art, tick, objects));
         }
     }
-    Ok(lines)
+    Ok((lines, world, art))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     data: &mut GameData,
     scenario: &str,
@@ -358,14 +361,15 @@ pub fn run(
     every: u32,
     determinism: bool,
     log: &CommandLog,
+    png: Option<(&Path, u32, bool)>,
 ) -> Result<()> {
     println!("# rustydawn {scenario}, {ticks} ticks");
-    let lines = run_lines(data, scenario, ticks, objects, every, log)?;
+    let (lines, world, art) = run_lines(data, scenario, ticks, objects, every, log)?;
     for line in &lines {
         println!("{line}");
     }
     if determinism {
-        let again = run_lines(data, scenario, ticks, objects, every, log)?;
+        let (again, _, _) = run_lines(data, scenario, ticks, objects, every, log)?;
         if let Some(i) = (0..lines.len()).find(|&i| lines.get(i) != again.get(i)) {
             bail!(
                 "a second run differs at line {}: {:?} vs {:?}",
@@ -378,6 +382,15 @@ pub fn run(
             "# determinism: a second run printed the same {} lines",
             lines.len()
         );
+    }
+    if let Some((path, scale, unshroud)) = png {
+        // The playable area as the player sees it, shroud and all (unless not).
+        let viewer = (!unshroud).then_some(world.scenario.player);
+        let page = render_view(&world, &art, viewer);
+        let (w, h, rgba) = playable_rgba(&page, &world.bounds, &art.palette);
+        let (rgba, w, h) = crate::shapes::upscale(rgba, w, h, scale.max(1));
+        crate::shapes::write_png(path, w, h, &rgba)?;
+        println!("# {}: the view after tick {ticks}", path.display());
     }
     Ok(())
 }

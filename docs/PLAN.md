@@ -73,12 +73,16 @@ lines.
 
 Classic art comes first, because it can be checked against the original's
 drawing code; Remastered HD art has no source to check against, so it is an
-opt-in layer. To keep that door open, the renderer draws each object as its
-own sprite (decided 2026-12-09, for the move away from repainting the map
-picture each tick): what to draw and where comes from the sim and the
-original's drawing rules, and which art set supplies the pixels is a separate,
-swappable choice. The same split makes room for bigger presentation work
-later (large screens, new animations, effects), none of which touches the sim.
+opt-in layer. To keep that door open, drawing is split in two (decided
+2026-12-09): what to draw and where (`td_sim::sprites`: each object's shapes,
+frames, positions, house colours and how they blend, from the original's
+`Draw_It` functions), and the painter that supplies the pixels. The classic
+painter composites palette indices on the CPU, because the original's shadows
+and the shroud's edges look up what is already beneath them through
+translucency tables, which plain RGBA sprites can't reproduce exactly. An HD
+painter would take the same list. The split also makes room for bigger
+presentation work later (large screens, new animations, effects), none of
+which touches the sim.
 
 **Layer 3: enhancements.** Each enhancement is a named, documented `Feature`
 (rally points, patrols, queued waypoints, smarter pathfinding, AI anti-exploit
@@ -217,6 +221,9 @@ own asset files.
 **Phase 7: enhancements**, one feature at a time, behind toggles: resizable
 window and zoom (presentation; can arrive early), then rally points, waypoint
 queues, patrols, pathfinding, AI fixes, ...
+
+Ideas beyond these (HD art, shaders and lighting, 3D models, bigger maps)
+are parked in `docs/IDEAS.md` until one is taken up.
 
 ## Decisions so far (2026-12-08)
 
@@ -1169,3 +1176,25 @@ queues, patrols, pathfinding, AI fixes, ...
   - Left: a vehicle whose move ends beside an enemy fires one tick after
     the original (found while building ATTACK, with a plain move; not
     caused by clicking).
+- **The playable game: the shroud, aircraft and projectiles (2026-12-10):**
+  - The game shows the player's shroud: cells it hasn't seen are left out
+    and then filled black over everything, and the edge of what it has seen
+    gets one of `SHADOW.SHP`'s twelve soft edges, picked by which cells
+    beside it (or failing those, at its corners) are mapped, and drawn
+    through the original's four-shade table (`Cell_Shadow`, `Redraw_Shadow`,
+    `Redraw_Shadow_Rects`). `td-headless map png` still shows everything.
+  - The air and top layers are drawn after the ground: aircraft (body by
+    their body facing, the Orca leaning at speed, the transport's door, a
+    hovering helicopter's bob, the rotors spinning on the ground or a dark
+    blur in the air, the transport's two rotors placed fore and aft by
+    `Move_Point`) and projectiles (pointing their way, napalm and grenades
+    animated, translucent missiles). Anything in the air casts a shadow:
+    the original draws it with `SHAPE_FADING|SHAPE_PREDATOR`, which
+    `CC_Draw_Shape` turns into a ghost through `SpecialGhost`, darkening
+    the ground 100/256 toward black under every pixel of the shape.
+  - The hover bob counts game frames, where the original counts the times
+    the aircraft was drawn (`Jitter`); the classic order is used (shadow,
+    then body), not the Remaster's (`WINDOW_VIRTUAL`).
+  - `td-headless run ... --png FILE [--scale N] [--unshroud]` saves the
+    player's view after the last tick, through the same renderer as the
+    game, for checking drawing without a window.

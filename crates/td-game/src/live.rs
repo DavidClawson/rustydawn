@@ -16,7 +16,7 @@
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use td_assets::scenario_map::{TheaterArt, playable_rgba, render_map};
+use td_assets::scenario_map::{TheaterArt, playable_rgba, render_view};
 use td_sim::command::{Command, CommandLog};
 use td_sim::coord::xy_coord;
 use td_sim::layer::ObjectRef;
@@ -307,7 +307,7 @@ fn redraw(mut game: ResMut<Game>, map_image: Res<MapImage>, mut images: ResMut<A
         return;
     }
     game.dirty = false;
-    let page = render_map(&game.world, &game.art);
+    let page = render_view(&game.world, &game.art, Some(game.world.scenario.player));
     let (_, _, rgba) = playable_rgba(&page, &game.world.bounds, &game.art.palette);
     if let Some(mut image) = images.get_mut(&map_image.0) {
         image.data = Some(rgba);

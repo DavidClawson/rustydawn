@@ -93,6 +93,19 @@ impl TranslucentTable {
         Self { rows, row_of }
     }
 
+    /// A table where every shape colour darkens (or tints) what's beneath
+    /// toward `dest` by `fading`/256.
+    ///
+    /// port: DISPLAY.CPP DisplayClass::Init_Theater (SpecialGhost)
+    pub fn uniform(palette: &Palette, dest: u8, fading: u32) -> Self {
+        let mut row_of = [0; 256];
+        row_of[0] = 0xFF;
+        Self {
+            rows: vec![conquer_build_fading_table(palette, dest, fading)],
+            row_of,
+        }
+    }
+
     /// The pixel a ghosted shape leaves behind: `under` remapped if `shape_pixel` is
     /// a translucent colour, otherwise `shape_pixel` itself. Colour 0 is handled by
     /// the caller (it is transparent and skipped before this lookup).
@@ -111,6 +124,9 @@ impl TranslucentTable {
 pub mod color {
     pub const LTGREEN: u8 = 4;
     pub const BLACK: u8 = 12;
+    pub const GREY: u8 = 13;
+    pub const LTGREY: u8 = 14;
+    pub const WHITE: u8 = 15;
 }
 
 /// The shadow table that overlays, trees and units draw through: shape colour 4
@@ -125,6 +141,27 @@ pub fn unit_shadow(palette: &Palette) -> TranslucentTable {
             dest: color::BLACK,
             fading: 130,
         }],
+    )
+}
+
+/// The table the shroud's soft edges draw through: four shades darkening
+/// what's beneath toward black, from a little to almost all the way.
+///
+/// port: DISPLAY.CPP DisplayClass::Init_Theater (ShadowCols, ShadowTrans)
+pub fn shroud_shadow(palette: &Palette) -> TranslucentTable {
+    let shade = |source, fading| TranslucentColor {
+        source,
+        dest: color::BLACK,
+        fading,
+    };
+    TranslucentTable::build(
+        palette,
+        &[
+            shade(color::WHITE + 1, 130),
+            shade(color::WHITE, 170),
+            shade(color::LTGREY, 250),
+            shade(color::GREY, 250),
+        ],
     )
 }
 

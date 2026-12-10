@@ -15,7 +15,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use clap::Parser;
 use td_assets::GameData;
-use td_assets::scenario_map::{load_map, playable_rgba, render_map};
+use td_assets::scenario_map::{load_map, playable_rgba, render_view};
 
 mod cursor;
 mod live;
@@ -85,7 +85,7 @@ fn load(cli: &Cli) -> Result<(MapPicture, live::Game, cursor::CursorPlugin)> {
         shapes: td_formats::shape_block::parse_shape_block(&mouse)?,
         palette: art.palette.clone(),
     };
-    let page = render_map(&map, &art);
+    let page = render_view(&map, &art, Some(map.scenario.player));
     let (width, height, rgba) = playable_rgba(&page, &map.bounds, &art.palette);
     let picture = MapPicture {
         width,
