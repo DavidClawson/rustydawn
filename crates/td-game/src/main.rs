@@ -1,8 +1,8 @@
-//! The Bevy front end. For now it is a map viewer: it loads a scenario through
-//! `td-assets`, draws its ground layer with the reference renderer, and shows the
-//! playable area in a resizable window you can pan and zoom.
+//! The Bevy front end: it loads a scenario through `td-assets`, runs it (see
+//! [`live`]), draws it with the reference renderer, and shows the playable
+//! area in a resizable window you can pan and zoom.
 //!
-//! This viewer isn't the game screen. The original's tactical view (fixed size, 1:1
+//! This isn't the game screen yet. The original's tactical view (fixed size, 1:1
 //! pixels, with the sidebar) comes with the UI phase; resizing and zooming will then
 //! be opt-in presentation features, per docs/PLAN.md.
 
@@ -17,19 +17,21 @@ use clap::Parser;
 use td_assets::GameData;
 use td_assets::scenario_map::{load_map, playable_rgba, render_map};
 
+mod live;
 mod map_camera;
 
 #[derive(Parser)]
 #[command(
-    about = "rustydawn: shows a scenario's map (pan with the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-)"
+    about = "rustydawn: plays a scenario (left click selects and moves; P pauses; pan with the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-)"
 )]
 struct Cli {
     /// Scenario to show, e.g. SCG01EA (GDI mission 1) or SCB05EA.
     #[arg(default_value = "SCG01EA")]
     scenario: String,
     /// The game's classic data folder: `.../CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN`.
+    /// Found in the usual Steam libraries if not given.
     #[arg(long, env = "RUSTYDAWN_TD_DATA")]
-    data: PathBuf,
+    data: Option<PathBuf>,
     /// The C runtime rand()'s starting state, which picks Tiberium art. The real
     /// single-player game starts it at 1.
     #[arg(long, default_value_t = 1)]
@@ -37,6 +39,17 @@ struct Cli {
     /// Save a screenshot here once the map is on screen, then quit.
     #[arg(long)]
     screenshot: Option<PathBuf>,
+    /// Play back orders from a command log (the format `td-headless run
+    /// --commands` takes), as well as the mouse's.
+    #[arg(long)]
+    commands: Option<PathBuf>,
+    /// Game speed, as the original's setting: 0 (fastest) to 7 (slowest);
+    /// 4, the default, is 15 ticks a second.
+    #[arg(long, default_value_t = live::DEFAULT_SPEED, value_parser = clap::value_parser!(u8).range(0..=7))]
+    speed: u8,
+    /// Seconds to wait before the screenshot.
+    #[arg(long, default_value_t = 1.5)]
+    screenshot_after: f32,
 }
 
 /// The map picture, built before the app starts.
@@ -48,27 +61,48 @@ struct MapPicture {
 }
 
 #[derive(Resource)]
-struct ScreenshotTo(PathBuf);
+struct ScreenshotTo(PathBuf, f32);
 
-fn load(cli: &Cli) -> Result<MapPicture> {
-    let mut data = anyhow::Context::with_context(GameData::open(&cli.data), || {
-        format!("opening game data in {}", cli.data.display())
+fn load(cli: &Cli) -> Result<(MapPicture, live::Game)> {
+    let dir = td_assets::locate_data(cli.data.as_deref())?;
+    let mut data = anyhow::Context::with_context(GameData::open(&dir), || {
+        format!("opening game data in {}", dir.display())
     })?;
     let scenario = cli.scenario.to_ascii_uppercase();
     let (map, art) = load_map(&mut data, &scenario, cli.seed)?;
+    let log = match &cli.commands {
+        Some(path) => {
+            let text = anyhow::Context::with_context(std::fs::read_to_string(path), || {
+                format!("reading {}", path.display())
+            })?;
+            Some(td_sim::command::CommandLog::parse(&text).map_err(anyhow::Error::msg)?)
+        }
+        None => None,
+    };
     let page = render_map(&map, &art);
     let (width, height, rgba) = playable_rgba(&page, &map.bounds, &art.palette);
-    Ok(MapPicture {
+    let picture = MapPicture {
         width,
         height,
         rgba,
-    })
+    };
+    let game = live::Game {
+        world: map,
+        art,
+        pending: Vec::new(),
+        log,
+        ticks: 0,
+        paused: false,
+        speed: cli.speed,
+        dirty: false,
+    };
+    Ok((picture, game))
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
     // Load before opening a window, so a bad path or scenario is a plain error.
-    let picture = load(&cli)?;
+    let (picture, game) = load(&cli)?;
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -85,8 +119,10 @@ fn main() -> Result<()> {
     .add_plugins(map_camera::MapCameraPlugin {
         map_size: Vec2::new(picture.width as f32, picture.height as f32),
     })
+    .add_plugins(live::LivePlugin)
     .insert_resource(ClearColor(Color::BLACK))
     .insert_resource(picture)
+    .insert_resource(game)
     .add_systems(Startup, spawn_map);
     if let Some(path) = cli.screenshot {
         // The screenshot counts as saved once the file exists, so an old one would
@@ -100,7 +136,7 @@ fn main() -> Result<()> {
                 );
             }
         }
-        app.insert_resource(ScreenshotTo(path))
+        app.insert_resource(ScreenshotTo(path, cli.screenshot_after))
             .add_systems(Update, take_screenshot);
     }
     app.run();
@@ -120,7 +156,9 @@ fn spawn_map(mut commands: Commands, picture: Res<MapPicture>, mut images: ResMu
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
     );
     // The sprite is centred on the origin; the camera module keeps the view on it.
-    commands.spawn(Sprite::from_image(images.add(image)));
+    let handle = images.add(image);
+    commands.spawn(Sprite::from_image(handle.clone()));
+    commands.insert_resource(live::MapImage(handle));
     commands.remove_resource::<MapPicture>();
 }
 
@@ -135,7 +173,7 @@ fn take_screenshot(
     mut exit: MessageWriter<AppExit>,
 ) {
     let elapsed = time.elapsed_secs();
-    if !*requested && elapsed > 1.5 {
+    if !*requested && elapsed > target.1 {
         *requested = true;
         commands
             .spawn(Screenshot::primary_window())
@@ -144,7 +182,7 @@ fn take_screenshot(
     if *requested && target.0.exists() {
         info!("screenshot saved to {}", target.0.display());
         exit.write(AppExit::Success);
-    } else if elapsed > 20.0 {
+    } else if elapsed > target.1 + 20.0 {
         error!("no screenshot after {elapsed:.0} s");
         exit.write(AppExit::error());
     }

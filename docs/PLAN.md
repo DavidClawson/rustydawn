@@ -1093,3 +1093,39 @@ queues, patrols, pathfinding, AI fixes, ...
     animation (not looked into yet). Left: engineers (SCG36EA, SCG41EA),
     a dinosaur (SCJ01EA) and SCB03EA (tick 116, a jeep). The debug sweep
     still stops only on SCG40EA (technicians).
+- **The playable game, first slice (2026-12-09): the game runs live:**
+  - `td-game SCENARIO` now plays: the simulation ticks at 15 Hz in Bevy's
+    fixed update and the map picture is redrawn after each tick. P pauses.
+    Left click selects one of your objects (shift adds), a left drag
+    selects your units and soldiers inside the box (`Select_These`), a
+    left click on the ground moves the selection, and a click on the only
+    selected unit deploys it. `--commands` plays a command log as well as
+    the mouse, for screenshots.
+  - The original's game speed setting: `--speed 0-7` and the `+`/`-`
+    keys. The game waits that many sixtieths of a second between ticks
+    (`FrameTimer.Set(Options.GameSpeed)`); the default, 4, is 15 a
+    second, and 0 means as fast as it can, at most 60. Speed only changes
+    how often ticks happen, so it doesn't touch the simulation.
+  - Next for the game: attacking by clicking an enemy (`What_Action` on
+    an object), with the original's animated cursors from `MOUSE.SHP`
+    (the green-and-white move reticle, the attack ring with its moving
+    red triangles, and the rest of the `MouseControl` table); then the
+    shroud, and drawing aircraft and projectiles.
+  - Selected objects get the original's white corner brackets and health
+    bar, sized by each type's `Dimensions` (`TechnoClass::Draw_It`). Not
+    yet: the bar's darkened backing and pips.
+  - The MCV unfolds (`Try_To_Deploy`, the MCV's `Mission_Unload`, and the
+    `ACTION_SELF` click): it turns to face south-west, then gives way to a
+    construction yard north-west of it with the same share of strength.
+    With no room it stays an MCV; the "can't deploy" voice waits for
+    audio. A new `deploy` command (the oracle driver clicks the selected
+    object's centre) and the DEPLOY test map check it.
+  - The game data is found without being told: `--data`, then
+    `RUSTYDAWN_TD_DATA`, then the usual Steam libraries (Linux native,
+    snap and Flatpak; macOS; Windows) and any extra library listed in
+    `libraryfolders.vdf` (`td_assets::locate_data`, used by both
+    binaries). This was Phase 0's data-dir item.
+  - Result: all 55 test maps that run still match for 3,000 ticks (ROCKET's
+    oracle run still fails), DEPLOY among them. Campaign maps matching for
+    300 ticks: still 66 of 70. Run for 1,000 ticks, four more part later:
+    SCG04EA (345), SCG15EB (346), SCB11EA (756) and SCG12EA (905).

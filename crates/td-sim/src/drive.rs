@@ -647,6 +647,13 @@ impl World {
         if !self.unit_per_cell_dock(id, center) {
             return;
         }
+        // An MCV that has turned to unfold, unfolds.
+        if center && self.units[id].foot.is_deploying {
+            self.try_to_deploy(id);
+            if self.units.get(id).is_none() {
+                return;
+            }
+        }
         // A loaned gunboat that has sailed off the map turns back across it;
         // a loaned hovercraft, done, is gone.
         let unit = &self.units[id];

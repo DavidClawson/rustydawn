@@ -163,7 +163,8 @@ static int read_commands(const char *path)
             ok = ok && c.kind != 0;
         } else if (ok) {
             ok = fields == 2 && (strcmp(c.verb, "clear") == 0 || strcmp(c.verb, "guard") == 0 ||
-                                 strcmp(c.verb, "stop") == 0 || strcmp(c.verb, "scatter") == 0);
+                                 strcmp(c.verb, "stop") == 0 || strcmp(c.verb, "scatter") == 0 ||
+                                 strcmp(c.verb, "deploy") == 0);
         }
         if (!ok) {
             fprintf(stderr, "%s line %d: can't read: %s", path, number, line);
@@ -354,7 +355,7 @@ static void usage(void)
             "  --every N    only read and print the state every N ticks (and the last)\n"
             "  --shroud     draw the player's shroud: # mapped, a-l shadow icon 0-11, . neither\n"
             "  --commands   a command log (td_sim::command): lines of `TICKS COMMAND`, e.g.\n"
-            "               `30 select unit 0`, `30 guard`, `60 stop`, `61 clear`, `90 scatter`, `90 move 1428`\n");
+            "               `30 select unit 0`, `30 guard`, `60 stop`, `61 clear`, `90 scatter`, `90 move 1428`, `95 deploy`\n");
 }
 
 int main(int argc, char **argv)
@@ -553,6 +554,23 @@ int main(int argc, char **argv)
                 int px = (c->id % 64 - map_x) * 24 + 12;
                 int py = (c->id / 64 - map_y) * 24 + 12;
                 input(INPUT_REQUEST_COMMAND_AT_POSITION, 0, 0, px, py, 0, 0);
+            } else if (strcmp(c->verb, "deploy") == 0) {
+                /* deploy: a left click on the centre of the (one) selected object. */
+                memset(buffer, 0, buffer_size);
+                if (!state(GAME_STATE_LAYERS, 0, buffer, buffer_size)) {
+                    fprintf(stderr, "CNC_Get_Game_State(LAYERS) failed at tick %d\n", tick);
+                    return 1;
+                }
+                CNCObjectListStruct *list = (CNCObjectListStruct *)buffer;
+                for (int i = 0; i < list->Count; i++) {
+                    CNCObjectStruct *o = &list->Objects[i];
+                    if (o->IsSelectedMask & 1) {
+                        int px = o->CenterCoordX * 24 / 256 - map_x * 24;
+                        int py = o->CenterCoordY * 24 / 256 - map_y * 24;
+                        input(INPUT_REQUEST_COMMAND_AT_POSITION, 0, 0, px, py, 0, 0);
+                        break;
+                    }
+                }
             }
         }
         if (tick > 0 && !advance(0)) {

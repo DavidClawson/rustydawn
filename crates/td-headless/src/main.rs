@@ -18,7 +18,8 @@ use td_formats::{MixArchive, filename_id};
 #[command(version, about)]
 struct Cli {
     /// The game's classic data folder: `.../CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN`
-    /// (its CD1 folder is used), or any folder of MIX archives.
+    /// (its CD1 folder is used), or any folder of MIX archives. Found in the
+    /// usual Steam libraries if not given.
     #[arg(long, global = true, env = "RUSTYDAWN_TD_DATA")]
     data: Option<PathBuf>,
     #[command(subcommand)]
@@ -303,9 +304,7 @@ fn mix(cmd: MixCommand) -> Result<()> {
 }
 
 fn open_data(dir: Option<PathBuf>) -> Result<td_assets::GameData> {
-    let Some(dir) = dir else {
-        bail!("say where the game data is with --data or RUSTYDAWN_TD_DATA");
-    };
+    let dir = td_assets::locate_data(dir.as_deref())?;
     td_assets::GameData::open(&dir)
 }
 

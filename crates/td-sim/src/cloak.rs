@@ -69,7 +69,7 @@ impl Unit {
     }
 
     /// Strength as a fraction of full, 256 being full.
-    fn health_ratio(&self) -> u32 {
+    pub(crate) fn health_ratio(&self) -> u32 {
         cardinal_to_fixed(u32::from(self.class().strength), self.strength as u32)
     }
 }

@@ -1,0 +1,294 @@
+//! The game running: the simulation ticks at the original's game speed (15
+//! a second by default), the map picture is redrawn after each tick with the
+//! reference renderer, and the mouse gives orders.
+//!
+//! - Left click on one of your units or buildings: select it (shift adds it to
+//!   the selection).
+//! - Left drag: select your units and soldiers inside the box (shift adds).
+//! - Left click on the ground with something selected: move there.
+//! - Left click on the only selected unit: an MCV unfolds into a construction
+//!   yard; a loaded transport unloads.
+//! - `P` pauses and resumes; `+` and `-` change the game speed.
+//!
+//! Not yet: the shroud, attacking by clicking an enemy, aircraft and
+//! projectiles, and the sidebar.
+
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use td_assets::scenario_map::{TheaterArt, playable_rgba, render_map};
+use td_sim::command::{Command, CommandLog};
+use td_sim::layer::ObjectRef;
+use td_sim::map::CellNumber;
+use td_sim::sprites::coord_pixel;
+use td_sim::world::World;
+
+/// The original's default game speed.
+pub const DEFAULT_SPEED: u8 = 4;
+
+/// Seconds between ticks at a game speed: the original waits that many
+/// sixtieths of a second (0, the fastest, as fast as it can, at most 60 a
+/// second), so the default 4 is 15 ticks a second.
+///
+/// port: CONQUER.CPP Main_Loop (`FrameTimer.Set(Options.GameSpeed)`),
+/// QUEUE.CPP (the frame rate a speed asks for)
+pub fn tick_seconds(speed: u8) -> f64 {
+    f64::from(speed.max(1)) / 60.0
+}
+
+/// The running game.
+#[derive(Resource)]
+pub struct Game {
+    pub world: World,
+    pub art: TheaterArt,
+    /// Orders given since the last tick, carried out at the next.
+    pub pending: Vec<Command>,
+    /// Orders played back from a log (`--commands`), by tick.
+    pub log: Option<CommandLog>,
+    /// Ticks run so far.
+    pub ticks: u32,
+    pub paused: bool,
+    /// The game speed, 0 (fastest) to 7 (slowest).
+    pub speed: u8,
+    /// The world changed since the picture was last drawn.
+    pub dirty: bool,
+}
+
+/// The map picture's image.
+#[derive(Resource)]
+pub struct MapImage(pub Handle<Image>);
+
+pub struct LivePlugin;
+
+impl Plugin for LivePlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(Time::<Fixed>::from_seconds(tick_seconds(DEFAULT_SPEED)))
+            .add_systems(FixedUpdate, tick)
+            .init_resource::<Drag>()
+            .add_systems(Update, (toggle_pause, click, draw_band, redraw).chain());
+    }
+}
+
+fn tick(mut game: ResMut<Game>) {
+    if game.paused || game.world.game_over.is_some() {
+        return;
+    }
+    let mut commands = std::mem::take(&mut game.pending);
+    if let Some(log) = &game.log {
+        commands.extend(log.at(game.ticks));
+    }
+    game.world.tick(&commands);
+    game.ticks += 1;
+    game.dirty = true;
+}
+
+fn toggle_pause(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut game: ResMut<Game>,
+    mut time: ResMut<Time<Fixed>>,
+    mut applied: Local<Option<u8>>,
+) {
+    if keys.just_pressed(KeyCode::KeyP) {
+        game.paused = !game.paused;
+        info!("{}", if game.paused { "paused" } else { "running" });
+    }
+    if keys.any_just_pressed([KeyCode::Equal, KeyCode::NumpadAdd]) {
+        game.speed = game.speed.saturating_sub(1);
+    }
+    if keys.any_just_pressed([KeyCode::Minus, KeyCode::NumpadSubtract]) {
+        game.speed = (game.speed + 1).min(7);
+    }
+    if *applied != Some(game.speed) {
+        *applied = Some(game.speed);
+        time.set_timestep_seconds(tick_seconds(game.speed));
+        info!(
+            "game speed {}: {:.1} ticks a second",
+            game.speed,
+            1.0 / tick_seconds(game.speed)
+        );
+    }
+}
+
+/// A left-button press in progress: where it started (in world space, which
+/// the map picture is centred in with y up) and where the cursor is now.
+#[derive(Resource, Default)]
+struct Drag {
+    start: Option<Vec2>,
+    now: Vec2,
+}
+
+impl Drag {
+    /// Far enough from where it started (in screen pixels, at this zoom) to be
+    /// a drag rather than a click.
+    fn is_band(&self, scale: f32) -> bool {
+        self.start
+            .is_some_and(|start| start.distance(self.now) / scale > 4.0)
+    }
+}
+
+/// The cursor in world space.
+fn cursor_world(
+    window: &Window,
+    camera: &Camera,
+    camera_transform: &GlobalTransform,
+) -> Option<Vec2> {
+    let cursor = window.cursor_position()?;
+    camera.viewport_to_world_2d(camera_transform, cursor).ok()
+}
+
+/// A world-space point's pixel in the map picture of size `size`, if on it.
+fn map_pixel(world: Vec2, size: Vec2) -> Option<Vec2> {
+    // The picture is centred on the origin, with y up.
+    let pixel = Vec2::new(world.x + size.x / 2.0, size.y / 2.0 - world.y);
+    (pixel.x >= 0.0 && pixel.y >= 0.0 && pixel.x < size.x && pixel.y < size.y).then_some(pixel)
+}
+
+/// World units per screen pixel.
+fn camera_scale(projection: &Projection) -> f32 {
+    match projection {
+        Projection::Orthographic(ortho) => ortho.scale,
+        _ => 1.0,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn click(
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    cameras: Query<(&Camera, &GlobalTransform, &Projection)>,
+    images: Res<Assets<Image>>,
+    map_image: Res<MapImage>,
+    mut drag: ResMut<Drag>,
+    mut game: ResMut<Game>,
+) {
+    let (Ok(window), Ok((camera, camera_transform, projection))) =
+        (windows.single(), cameras.single())
+    else {
+        return;
+    };
+    let Some(image) = images.get(&map_image.0) else {
+        return;
+    };
+    let size = image.size().as_vec2();
+    let Some(world) = cursor_world(window, camera, camera_transform) else {
+        return;
+    };
+    if mouse.just_pressed(MouseButton::Left) {
+        drag.start = Some(world);
+    }
+    drag.now = world;
+    if !mouse.just_released(MouseButton::Left) {
+        return;
+    }
+    let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let band = drag.is_band(camera_scale(projection));
+    let Some(start) = drag.start.take() else {
+        return;
+    };
+    if band {
+        select_these(
+            &mut game,
+            map_pixel_clamped(start, size),
+            map_pixel_clamped(world, size),
+            shift,
+        );
+        return;
+    }
+    let Some(pixel) = map_pixel(world, size) else {
+        return;
+    };
+    let bounds = game.world.bounds;
+    let x = bounds.x + (pixel.x as i32) / 24;
+    let y = bounds.y + (pixel.y as i32) / 24;
+    let cell = (y * 64 + x) as CellNumber;
+
+    let player = game.world.scenario.player;
+    let mine = game
+        .world
+        .cell_techno(cell)
+        .filter(|&o| game.world.owner_of(o) == Some(player))
+        .filter(|o| !matches!(o, ObjectRef::Terrain(_)));
+    match mine {
+        // Clicking the only selected object deploys it.
+        Some(object) if !shift && game.world.selection == [object] => {
+            game.pending.push(Command::Deploy);
+        }
+        Some(object) => {
+            if !shift {
+                game.pending.push(Command::ClearSelection);
+            }
+            game.pending.push(Command::Select(object));
+        }
+        None => {
+            if !game.world.selection.is_empty() {
+                game.pending.push(Command::Move(cell));
+            }
+        }
+    }
+}
+
+/// A world-space point's pixel in the map picture, pulled onto the picture.
+fn map_pixel_clamped(world: Vec2, size: Vec2) -> Vec2 {
+    Vec2::new(world.x + size.x / 2.0, size.y / 2.0 - world.y).clamp(Vec2::ZERO, size)
+}
+
+/// Selects the player's units and soldiers whose centres are inside the box
+/// between two map-picture pixels: not buildings, and nothing cloaked from
+/// the player. Without `additive`, the selection is emptied first.
+///
+/// port: DISPLAY.CPP DisplayClass::Select_These
+fn select_these(game: &mut Game, a: Vec2, b: Vec2, additive: bool) {
+    let (lo, hi) = (a.min(b), a.max(b));
+    let world = &game.world;
+    let (ox, oy) = (world.bounds.x * 24, world.bounds.y * 24);
+    let player = world.scenario.player;
+    let chosen: Vec<ObjectRef> = world
+        .layer
+        .iter()
+        .map(|entry| entry.object)
+        .filter(|&object| {
+            let selectable = match object {
+                ObjectRef::Unit(i) => world.units[i].class().is_selectable,
+                ObjectRef::Infantry(_) => true,
+                ObjectRef::Aircraft(i) => world.aircraft[i].class().is_selectable,
+                _ => false,
+            };
+            let (x, y) = coord_pixel(world.center_coord_of(object));
+            let p = Vec2::new((x - ox) as f32, (y - oy) as f32);
+            selectable
+                && world.owner_of(object) == Some(player)
+                && p.cmpge(lo).all()
+                && p.cmple(hi).all()
+        })
+        .collect();
+    if !additive {
+        game.pending.push(Command::ClearSelection);
+    }
+    game.pending.extend(chosen.into_iter().map(Command::Select));
+}
+
+/// The rubber band while dragging.
+fn draw_band(drag: Res<Drag>, cameras: Query<&Projection>, mut gizmos: Gizmos) {
+    let Ok(projection) = cameras.single() else {
+        return;
+    };
+    if !drag.is_band(camera_scale(projection)) {
+        return;
+    }
+    let start = drag.start.expect("a band has a start");
+    let center = (start + drag.now) / 2.0;
+    let size = (drag.now - start).abs();
+    gizmos.rect_2d(Isometry2d::from_translation(center), size, Color::WHITE);
+}
+
+fn redraw(mut game: ResMut<Game>, map_image: Res<MapImage>, mut images: ResMut<Assets<Image>>) {
+    if !game.dirty {
+        return;
+    }
+    game.dirty = false;
+    let page = render_map(&game.world, &game.art);
+    let (_, _, rgba) = playable_rgba(&page, &game.world.bounds, &game.art.palette);
+    if let Some(mut image) = images.get_mut(&map_image.0) {
+        image.data = Some(rgba);
+    }
+}

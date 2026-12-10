@@ -171,6 +171,9 @@ impl World {
         if class.name == "LST" {
             return self.hovercraft_mission_unload(id);
         }
+        if class.name == "MCV" {
+            return self.mcv_mission_unload(id);
+        }
         debug_assert!(
             class.name == "APC",
             "unloading a {} isn't ported",

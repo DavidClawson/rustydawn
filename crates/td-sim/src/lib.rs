@@ -19,6 +19,7 @@ pub mod combat;
 pub mod command;
 pub mod coord;
 pub mod defense;
+pub mod deploy;
 pub mod dir;
 pub mod drive;
 pub mod factory;

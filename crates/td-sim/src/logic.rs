@@ -706,6 +706,10 @@ impl World {
             // Not ported yet: MissionClass's own handlers sleep for 30 seconds.
             _ => TICKS_PER_SECOND * 30,
         };
+        // An MCV that unfolded is gone.
+        if matches!(object, ObjectRef::Unit(i) if self.units.get(i).is_none()) {
+            return;
+        }
         if let Some(missions) = self.missions_mut(object) {
             missions.timer = Countdown::new(frame, delay);
         }
@@ -966,6 +970,10 @@ impl World {
             self.commence(object);
         }
         self.mission_ai(object);
+        // An MCV that unfolded is gone.
+        if self.units.get(id).is_none() {
+            return;
+        }
         // TechnoClass::AI: the door, and the cloaking device.
         self.units[id].door.ai();
         self.cloak_ai(id);

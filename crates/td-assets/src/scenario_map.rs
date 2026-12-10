@@ -9,6 +9,8 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use td_data::{ANIMS, BUILDINGS, INFANTRY, OVERLAYS, SMUDGES, TEMPLATES, TERRAINS, Theater, UNITS};
 use td_formats::{IconSet, Palette, Profile, Shp, TranslucentTable, unit_shadow};
+use td_sim::coord::lepton_to_pixel;
+use td_sim::fixed::{cardinal_to_fixed, fixed_to_cardinal};
 use td_sim::house::Remap;
 use td_sim::layer::ObjectRef;
 use td_sim::map::{MAP_CELL_H, MAP_CELL_W, MapBounds, TemplateArt, theater_from_ini};
@@ -334,6 +336,20 @@ impl Page {
         }
     }
 
+    /// Fills a rectangle, corners included, clipped to the page.
+    fn fill_rect(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, color: u8) {
+        for y in y1.max(0)..=y2.min(self.height as i32 - 1) {
+            for x in x1.max(0)..=x2.min(self.width as i32 - 1) {
+                self.pixels[y as usize * self.width + x as usize] = color;
+            }
+        }
+    }
+
+    /// Draws a horizontal or vertical line, both ends included.
+    fn line(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, color: u8) {
+        self.fill_rect(x1.min(x2), y1.min(y2), x1.max(x2), y1.max(y2), color);
+    }
+
     /// Draws an object sprite: its shape centred on its point (SHAPE_CENTER), by
     /// half the shape's full width and height.
     fn draw_sprite(&mut self, art: &TheaterArt, sprite: &Sprite) {
@@ -389,7 +405,18 @@ pub fn render_map(map: &World, art: &TheaterArt) -> Page {
         }
     }
     for entry in map.layer.iter() {
-        match entry.object {
+        draw_object(&mut page, map, art, entry.object);
+        if map.selection.contains(&entry.object) {
+            draw_selected(&mut page, map, art, entry.object);
+        }
+    }
+    page
+}
+
+/// Draws one object of the ground layer.
+fn draw_object(page: &mut Page, map: &World, art: &TheaterArt, object: ObjectRef) {
+    {
+        match object {
             ObjectRef::Terrain(i) => {
                 let object = &map.terrains[i];
                 if let Some(shape) = art.terrain(object.ttype) {
@@ -428,7 +455,108 @@ pub fn render_map(map: &World, art: &TheaterArt) -> Page {
             ObjectRef::Bullet(_) => {}
         }
     }
-    page
+}
+
+/// Palette colours (WWSTD.H's colour names are palette indices).
+const BLACK: u8 = 12;
+const LTGREEN: u8 = 4;
+const YELLOW: u8 = 5;
+const RED: u8 = 8;
+const WHITE: u8 = 15;
+
+/// A selected object's health bar and the white brackets at the corners of
+/// its box.
+///
+/// Not drawn yet: the bar's darkened backing (`Map.FadingShade`), a
+/// harvester's or transport's pips, and the options to show health bars on
+/// every damaged object, or every object.
+///
+/// port: TECHNO.CPP TechnoClass::Draw_It (the selection box and health
+/// bar), each type's Dimensions
+fn draw_selected(page: &mut Page, map: &World, art: &TheaterArt, object: ObjectRef) {
+    let (x, mut y) = coord_pixel(map.center_coord_of(object));
+    let (width, height, max, strength) = match object {
+        ObjectRef::Unit(i) => {
+            let u = &map.units[i];
+            let class = u.class();
+            let (w, h) = if class.name == "BOAT" {
+                (46, 18)
+            } else {
+                // The largest of the shape's width and height (the rocket
+                // launchers are set to 26), at least 8, less a quarter.
+                let largest = if matches!(class.name, "MLRS" | "MSAM") {
+                    26
+                } else {
+                    art.object(Art::Unit(u.utype))
+                        .map_or(0, |s| i32::from(s.width().max(s.height())))
+                };
+                let size = largest.max(8);
+                (size - size / 4, size - size / 4)
+            };
+            (w, h, class.strength, u.strength)
+        }
+        ObjectRef::Infantry(i) => {
+            let f = &map.infantry[i];
+            y -= 6;
+            (10, 10, f.class().strength, f.strength)
+        }
+        ObjectRef::Building(i) => {
+            let b = &map.buildings[i];
+            let class = b.class();
+            const CELLS: [(i32, i32); 9] = [
+                (1, 1),
+                (2, 1),
+                (1, 2),
+                (2, 2),
+                (2, 3),
+                (3, 2),
+                (3, 3),
+                (4, 2),
+                (5, 5),
+            ];
+            let (cw, ch) = CELLS[usize::from(class.size)];
+            let (w, h) = (cw * CELL_PIXELS as i32, ch * CELL_PIXELS as i32);
+            if class.name == "PYLE" {
+                y -= 5;
+            }
+            (w - w / 5, h - h / 5, class.max_strength, b.strength)
+        }
+        ObjectRef::Aircraft(i) => {
+            let a = &map.aircraft[i];
+            y -= lepton_to_pixel(a.altitude);
+            (21, 20, a.class().strength, a.strength)
+        }
+        _ => return,
+    };
+    let show_health_bar = strength > 0;
+    if show_health_bar {
+        let (xx, yy) = (x - width / 2, y - height / 2);
+        page.line(xx, yy, xx + width - 1, yy, BLACK);
+        page.line(xx, yy + 3, xx + width - 1, yy + 3, BLACK);
+        page.line(xx, yy, xx, yy + 3, BLACK);
+        page.line(xx + width - 1, yy, xx + width - 1, yy + 3, BLACK);
+        let ratio = cardinal_to_fixed(u32::from(max), i32::from(strength) as u32);
+        let pwidth = (fixed_to_cardinal((width - 2) as u32, ratio) as i32).clamp(1, width - 2);
+        let color = if ratio < 0x3F {
+            RED
+        } else if ratio < 0x7F {
+            YELLOW
+        } else {
+            LTGREEN
+        };
+        page.fill_rect(xx + 1, yy + 1, xx + pwidth, yy + 2, color);
+    }
+    let (lx, ly, dx, dy) = (width / 2, height / 2, width / 5, height / 5);
+    let fudge = if show_health_bar { 4 } else { 0 };
+    let top = fudge + y - ly;
+    page.line(x - lx, top, x - lx + dx, top, WHITE);
+    page.line(x - lx, top, x - lx, top + dy, WHITE);
+    page.line(x + lx, top, x + lx - dx, top, WHITE);
+    page.line(x + lx, top, x + lx, top + dy, WHITE);
+    page.line(x + lx, y + ly, x + lx - dx, y + ly, WHITE);
+    page.line(x + lx, y + ly, x + lx, y + ly - dy, WHITE);
+    page.line(x - lx, y + ly, x - lx + dx, y + ly, WHITE);
+    page.line(x - lx, y + ly, x - lx, y + ly - dy, WHITE);
 }
 
 /// The playable rectangle of a rendered page as 8-bit RGBA (fully opaque), with its

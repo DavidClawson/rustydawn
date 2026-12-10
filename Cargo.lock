@@ -5187,6 +5187,7 @@ dependencies = [
  "bevy",
  "clap",
  "td-assets",
+ "td-sim",
 ]
 
 [[package]]

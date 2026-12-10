@@ -86,6 +86,9 @@ pub struct Foot {
     /// Just put down by a hovercraft, until it reaches the next cell (C++
     /// `IsUnloading`).
     pub is_unloading: bool,
+    /// An MCV turning to unfold, which it does once turned (C++
+    /// `IsDeploying`).
+    pub is_deploying: bool,
 }
 
 impl Foot {
@@ -109,6 +112,7 @@ impl Foot {
             member: None,
             is_initiated: false,
             is_unloading: false,
+            is_deploying: false,
         }
     }
 }

@@ -2,6 +2,8 @@
 //! order, theater art, and scenario maps. Shared by the command-line tools and the game.
 
 pub mod game_data;
+pub mod locate;
 pub mod scenario_map;
 
 pub use game_data::GameData;
+pub use locate::locate_data;

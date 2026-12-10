@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 td-assets.workspace = true
+td-sim.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 bevy = "0.20"

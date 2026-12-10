@@ -59,6 +59,10 @@ pub enum Command {
     /// (`INPUT_REQUEST_COMMAND_AT_POSITION`). Clicking on an object, to select
     /// or attack it, isn't ported.
     Move(CellNumber),
+    /// A left click on the one selected object itself: an MCV unfolds into
+    /// a construction yard, a loaded transport lets its passengers out
+    /// (`INPUT_REQUEST_COMMAND_AT_POSITION` on the object, `ACTION_SELF`).
+    Deploy,
 }
 
 /// An order on its way to an object.
@@ -159,6 +163,7 @@ impl World {
                 }
             }
             Command::Move(cell) => self.click_cell(cell),
+            Command::Deploy => self.click_self(),
         }
     }
 
@@ -203,6 +208,42 @@ impl World {
             if action != Action::None {
                 self.allow_voice = false;
             }
+        }
+        self.allow_voice = true;
+    }
+
+    /// A left click on the only selected object: if it is one of the
+    /// player's vehicles that can unload (an MCV with room to unfold, or a
+    /// transport with passengers), it is told to.
+    ///
+    /// Not ported: the "can't deploy here" voice, and a landed transport
+    /// helicopter unloading.
+    ///
+    /// port: TECHNO.CPP TechnoClass::What_Action (OBJECT, ACTION_SELF),
+    /// UNIT.CPP UnitClass::What_Action (OBJECT), UnitClass::Active_Click_With
+    /// (OBJECT), FOOT.CPP FootClass::Active_Click_With (OBJECT)
+    fn click_self(&mut self) {
+        let [object] = self.selection[..] else {
+            return;
+        };
+        let ObjectRef::Unit(i) = object else {
+            return;
+        };
+        if self.units[i].house != self.scenario.player {
+            return;
+        }
+        // ACTION_SELF, or ACTION_NO_DEPLOY for an MCV without room.
+        let class = self.units[i].class();
+        let can = if class.name == "MCV" {
+            self.can_deploy(i)
+        } else if class.is_transporter && !self.units[i].cargo.is_empty() {
+            true
+        } else {
+            return;
+        };
+        self.allow_voice = true;
+        if can {
+            self.player_assign_mission(object, Mission::Unload, None, None);
         }
         self.allow_voice = true;
     }
@@ -688,6 +729,7 @@ impl CommandLog {
                 "guard" => Command::Guard,
                 "stop" => Command::Stop,
                 "scatter" => Command::Scatter,
+                "deploy" => Command::Deploy,
                 "move" => {
                     let cell = words
                         .next()
@@ -736,6 +778,7 @@ impl fmt::Display for Command {
             Command::Stop => f.write_str("stop"),
             Command::Scatter => f.write_str("scatter"),
             Command::Move(cell) => write!(f, "move {cell}"),
+            Command::Deploy => f.write_str("deploy"),
         }
     }
 }
