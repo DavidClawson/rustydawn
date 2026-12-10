@@ -94,7 +94,7 @@ for member, arg in [("IsPieceOfEight", "is_eight"), ("IsCloakable", "is_cloakabl
                     ("IsTracked", "is_tracked"), ("IsAnimating", "is_animating"),
                     ("TurretOffset", "toffset"), ("IsLockTurret", "is_lock_turret"),
                     ("ROT", "rot"), ("Speed", "speed"), ("Explosion", "exp"),
-                    ("IsFireAnim", "is_fire_anim")]:
+                    ("IsFireAnim", "is_fire_anim"), ("IsGigundo", "is_gigundo")]:
     if not re.search(rf"\b{member}\s*=\s*{arg}\s*;", body):
         fail(f"the constructor no longer sets {member} = {arg}")
 
@@ -154,7 +154,7 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"is_piece_of_eight: {boolean(var, a['is_eight'])}, "
         f"is_turret_equipped: {boolean(var, a['is_turret_equipped'])}, "
         f"is_radar_equipped: {boolean(var, a['is_radar_equipped'])}, "
-        f"is_chunky: {boolean(var, a['is_chunky'])}, is_cloakable: {boolean(var, a['is_cloakable'])}, "
+        f"is_chunky: {boolean(var, a['is_chunky'])}, is_gigundo: {boolean(var, a['is_gigundo'])}, is_cloakable: {boolean(var, a['is_cloakable'])}, "
         f"is_animating: {boolean(var, a['is_animating'])}, is_harvester: {boolean(var, a['is_harvest'])}, "
         f"is_crusher: {boolean(var, a['is_crusher'])}, is_tracked: {boolean(var, a['is_tracked'])}, "
         f"turret_offset: {integer(var, a['toffset'], -0x8000, 0x7FFF)}, "

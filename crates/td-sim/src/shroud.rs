@@ -15,7 +15,8 @@
 use td_data::AircraftType;
 
 use crate::aircraft::Aircraft;
-use crate::coord::{Coordinate, coord_cell, distance};
+use crate::coord::{Coordinate, coord_cell, coord_x, coord_y, distance};
+use crate::fixed::fixed_to_cardinal;
 use crate::harvest::Radio;
 use crate::house::House;
 use crate::layer::ObjectRef;
@@ -264,26 +265,108 @@ impl World {
 
     /// Puts an object into the cells it overlaps (drawn over, not
     /// occupied): one that overlaps a cell the player can see is revealed to
-    /// them. Only buildings' overlaps are known so far.
+    /// them.
     ///
-    /// Not ported yet: the overlaps of vehicles, soldiers and aircraft, which
-    /// follow their sprites' size (`Coord_Spillage_List`), and of trees
-    /// (which have nothing to reveal); and the cells' lists of overlappers,
-    /// which are only used for drawing.
+    /// Not kept: the cells' lists of overlappers, which are only used for
+    /// drawing. (The original reveals nothing through a cell whose list
+    /// still holds the object from an earlier time down with a bigger
+    /// overlap, which only matters for an object the player hasn't found.)
     ///
     /// port: MAP.CPP MapClass::Overlap_Down, CELL.CPP CellClass::Overlap_Down
     pub(crate) fn overlap_down(&mut self, object: ObjectRef) {
-        let ObjectRef::Building(id) = object else {
-            return;
-        };
-        let origin = i32::from(coord_cell(self.buildings[id].coord));
+        let origin = i32::from(coord_cell(self.coord_of(object)));
         let player = self.scenario.player;
-        for &offset in self.buildings[id].class().overlap {
+        for offset in self.overlap_list(object) {
             let n = origin + i32::from(offset);
             if (0..MAP_CELL_TOTAL as i32).contains(&n) && self.cells[n as usize].is_visible(player)
             {
                 self.revealed(object, player);
             }
+        }
+    }
+
+    /// The object is put back into the cells it overlaps, after a change to
+    /// how far it spills (selected, or something burning on it).
+    ///
+    /// port: OBJECT.CPP ObjectClass::Mark (MARK_OVERLAP_DOWN), for an object
+    /// in the ground layer
+    pub(crate) fn mark_overlap_down(&mut self, object: ObjectRef) {
+        let down = match object {
+            ObjectRef::Building(i) => !self.buildings[i].is_in_limbo,
+            ObjectRef::Unit(i) => !self.units[i].is_in_limbo && self.units[i].foot.is_down,
+            // (A soldier in limbo is never down.)
+            ObjectRef::Infantry(i) => self.infantry[i].foot.is_down,
+            ObjectRef::Aircraft(i) => {
+                let a = &self.aircraft[i];
+                !a.is_in_limbo && a.foot.is_down && a.altitude == 0
+            }
+            _ => false,
+        };
+        if down {
+            self.overlap_down(object);
+        }
+    }
+
+    /// The cells an object spills into when drawn, as offsets from its own
+    /// cell: a building's are fixed; a vehicle's and soldier's follow where
+    /// it is within its cell and how big it is drawn (bigger when selected
+    /// by the player, firing, big, or with fire or smoke on it); a
+    /// helicopter's, all round and the three rows above it while flying.
+    /// Trees, animations and bullets have nothing to reveal.
+    ///
+    /// port: BDATA.CPP BuildingTypeClass::Overlap_List, UNIT.CPP
+    /// UnitClass::Overlap_List, INFANTRY.CPP InfantryClass::Overlap_List,
+    /// AIRCRAFT.CPP AircraftClass::Overlap_List, AADATA.CPP
+    /// AircraftTypeClass::Overlap_List
+    fn overlap_list(&self, object: ObjectRef) -> Vec<i16> {
+        let selected = self.selection.contains(&object);
+        match object {
+            ObjectRef::Building(i) => self.buildings[i].class().overlap.to_vec(),
+            ObjectRef::Unit(i) => {
+                let unit = &self.units[i];
+                let class = unit.class();
+                if class.name == "BOAT" {
+                    return vec![-3, -2, 2, 3];
+                }
+                let mut size = ICON_PIXEL_W;
+                if selected || unit.is_firing {
+                    size += 24;
+                }
+                if selected || class.is_gigundo || self.has_anim_attached(object) {
+                    size = ICON_PIXEL_W * 2;
+                }
+                // Without its own cell, which it occupies.
+                coord_spillage_list(unit.coord, size)[1..].to_vec()
+            }
+            ObjectRef::Infantry(i) => {
+                let soldier = &self.infantry[i];
+                let big = soldier.doing.is_some_and(|d| d > td_data::DO_WALK);
+                let size = 24 + if big || selected { 12 } else { 0 };
+                coord_spillage_list(soldier.coord, size)
+            }
+            ObjectRef::Aircraft(i) if self.aircraft[i].altitude != 0 => {
+                vec![
+                    -(W - 1),
+                    -W,
+                    -(W + 1),
+                    -1,
+                    0,
+                    1,
+                    W - 1,
+                    W,
+                    W + 1,
+                    -(W * 2 - 1),
+                    -(W * 2),
+                    -(W * 2 + 1),
+                    -(W * 3 - 1),
+                    -(W * 3),
+                    -(W * 3 + 1),
+                ]
+            }
+            ObjectRef::Aircraft(_) => {
+                vec![-(W - 1), -W, -(W + 1), -1, 1, W - 1, W, W + 1]
+            }
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) | ObjectRef::Bullet(_) => Vec::new(),
         }
     }
 
@@ -649,6 +732,87 @@ impl World {
     }
 }
 
+/// Pixels across a cell.
+const ICON_PIXEL_W: i32 = 24;
+
+/// Leptons for each pixel offset across a cell.
+///
+/// port: CONST.CPP Pixel2Lepton
+const PIXEL2LEPTON: [i32; 24] = [
+    0x00, 0x0B, 0x15, 0x20, 0x2B, 0x35, 0x40, 0x4B, 0x55, 0x60, 0x6B, 0x75, 0x80, 0x8B, 0x95, 0xA0,
+    0xAB, 0xB5, 0xC0, 0xCB, 0xD5, 0xE0, 0xEB, 0xF5,
+];
+
+/// The cells something `maxsize` pixels across at `coord` spills into, as
+/// offsets from its cell, its own first. Up to a cell across, it spills
+/// towards whichever sides it is off centre; up to two, into the sides and
+/// corners it reaches; anything bigger, the 5x5 cells round it.
+///
+/// port: COORD.CPP Coord_Spillage_List
+pub fn coord_spillage_list(coord: Coordinate, maxsize: i32) -> Vec<i16> {
+    if maxsize > ICON_PIXEL_W * 2 {
+        let mut list = Vec::with_capacity(25);
+        for row in -2..=2 {
+            for col in -2..=2 {
+                list.push(row * W + col);
+            }
+        }
+        return list;
+    }
+    let xl = i32::from(coord_x(coord)) & 0xFF;
+    let yl = i32::from(coord_y(coord)) & 0xFF;
+    if maxsize > ICON_PIXEL_W {
+        let half = maxsize.min(ICON_PIXEL_W * 2) / 2;
+        let x = fixed_to_cardinal(ICON_PIXEL_W as u32, xl as u32) as i32;
+        let y = fixed_to_cardinal(ICON_PIXEL_W as u32, yl as u32) as i32;
+        let (left, right) = (x - half < 0, x + half >= ICON_PIXEL_W);
+        let (top, bottom) = (y - half < 0, y + half >= ICON_PIXEL_W);
+        let mut list = vec![0];
+        if left {
+            list.push(-1);
+        }
+        if right {
+            list.push(1);
+        }
+        if top {
+            list.push(-W);
+        }
+        if bottom {
+            list.push(W);
+        }
+        if left && top {
+            list.push(-(W + 1));
+        }
+        if right && bottom {
+            list.push(W + 1);
+        }
+        if left && bottom {
+            list.push(W - 1);
+        }
+        if right && top {
+            list.push(-(W - 1));
+        }
+        return list;
+    }
+    let posval = PIXEL2LEPTON[((ICON_PIXEL_W - maxsize) / 2) as usize];
+    let (x, y) = (xl - 0x80, yl - 0x80);
+    let south = y > posval;
+    let north = y < -posval;
+    let east = x > posval;
+    let west = x < -posval;
+    match (north, south, east, west) {
+        (true, _, false, false) => vec![0, -W],
+        (true, _, true, _) => vec![0, -W, 1, -(W - 1)],
+        (false, false, true, _) => vec![0, 1],
+        (_, true, true, _) => vec![0, 1, W, W + 1],
+        (_, true, false, false) => vec![0, W],
+        (_, true, false, true) => vec![0, -1, W, W - 1],
+        (false, false, false, true) => vec![0, -1],
+        (true, _, false, true) => vec![0, -1, -W, -(W + 1)],
+        (false, false, false, false) => vec![0],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -656,6 +820,34 @@ mod tests {
     use crate::coord::coord_add;
     use td_data::Theater;
     use td_formats::Profile;
+
+    #[test]
+    fn spillage_follows_position_and_size() {
+        use crate::coord::xy_coord;
+        // A cell's size: only off-centre sides.
+        assert_eq!(coord_spillage_list(xy_coord(0x80, 0x80), 24), [0]);
+        assert_eq!(coord_spillage_list(xy_coord(0x81, 0x80), 24), [0, 1]);
+        assert_eq!(
+            coord_spillage_list(xy_coord(0x40, 0x40), 24),
+            [0, -1, -W, -(W + 1)]
+        );
+        assert_eq!(
+            coord_spillage_list(xy_coord(0xC0, 0x40), 24),
+            [0, -W, 1, -(W - 1)]
+        );
+        // A soldier firing (36 pixels) near the west edge: 3 pixels in, it
+        // reaches west but not east, and both ways up and down.
+        assert_eq!(
+            coord_spillage_list(xy_coord(0x20, 0x80), 36),
+            [0, -1, -W, W, -(W + 1), W - 1]
+        );
+        // Two cells' size: all round.
+        assert_eq!(
+            coord_spillage_list(xy_coord(0x80, 0x80), 48),
+            [0, -1, 1, -W, W, -(W + 1), W + 1, W - 1, -(W - 1)]
+        );
+        assert_eq!(coord_spillage_list(0, 49).len(), 25);
+    }
 
     #[test]
     fn each_radius_ring_lies_at_its_distance() {

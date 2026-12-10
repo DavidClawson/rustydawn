@@ -1071,3 +1071,25 @@ queues, patrols, pathfinding, AI fixes, ...
     (SCJ01EA), and SCB01EA and SCB03EA as before.
   - A debug build now stops on 1 of 71 campaign maps: technicians from
     buildings (SCG40EA).
+- **Phase 5, tenth slice (2026-12-09): revealing by overlap:**
+  - A moving object is put down in every cell its picture spills into
+    (`Overlap_List`), and one that spills into a cell the player can see
+    is revealed, a tick or more before it enters one. Only buildings did
+    this. Ported `Coord_Spillage_List` and the vehicle, soldier and
+    helicopter overlap lists: a vehicle's grows when selected, firing,
+    burning or big (`is_gigundo`, now in the unit table: the mammoth and
+    medium tanks, harvester, MCV, rocket launcher, hovercraft, gunboat and
+    dinosaurs), a soldier's when doing more than walking or selected. The
+    overlap is also marked again (which can reveal) when an object is
+    selected or unselected, catches or loses fire or smoke, and on every
+    `Detach_All` (the original unselects there either way).
+  - Not kept: each cell's overlapper list, only used for drawing; the
+    original skips revealing through a cell whose list still holds the
+    object from before, which only matters for an object not yet found.
+  - Result: all 54 test maps still match for 3,000 ticks. Campaign maps
+    matching for 300 ticks: 66 of 70, up from 64; SCB01EA, which had
+    parted at tick 227 since the first campaign runs, now matches for
+    3,000. SCG15EB now parts at tick 346, on a computer harvester's
+    animation (not looked into yet). Left: engineers (SCG36EA, SCG41EA),
+    a dinosaur (SCJ01EA) and SCB03EA (tick 116, a jeep). The debug sweep
+    still stops only on SCG40EA (technicians).

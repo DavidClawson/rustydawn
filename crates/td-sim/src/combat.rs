@@ -1770,10 +1770,12 @@ impl World {
         // FootClass::Detach_All.
         self.leave_team(object);
         // Only the player's own objects are ever selected, so the owner's
-        // selection is the only one there is.
+        // selection is the only one there is. Either way its overlap is
+        // marked again, which can reveal it.
         if all {
             self.selection.retain(|&o| o != object);
         }
+        self.mark_overlap_down(object);
         self.detach_this_from_all(Target::Object(object), all);
     }
 

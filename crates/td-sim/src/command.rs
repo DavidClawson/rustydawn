@@ -120,7 +120,12 @@ impl World {
             Command::Select(object) => {
                 self.select_object(object);
             }
-            Command::ClearSelection => self.selection.clear(),
+            Command::ClearSelection => {
+                // Unselected, each spills less: its overlap is marked again.
+                for object in std::mem::take(&mut self.selection) {
+                    self.mark_overlap_down(object);
+                }
+            }
             Command::Guard => {
                 for object in self.selection.clone() {
                     if self.can_player_fire(object) {
@@ -373,6 +378,8 @@ impl World {
         };
         if selectable {
             self.selection.push(object);
+            // Selected, it spills further: its overlap is marked again.
+            self.mark_overlap_down(object);
             if self.allow_voice {
                 self.response_select(object);
             }

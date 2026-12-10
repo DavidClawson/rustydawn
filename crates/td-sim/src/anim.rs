@@ -147,12 +147,13 @@ impl World {
     ///
     /// port: ANIM.CPP AnimClass::Attach_To
     pub(crate) fn anim_attach_to(&mut self, id: usize, object: ObjectRef) {
-        // The object's overlap is marked again, which can reveal it.
-        self.overlap_down(object);
         self.anim_remove_from_layer(id);
         let center = self.center_coord_of(object);
         let anim = &mut self.anims[id];
         anim.attached = Some(object);
+        // With something on it, the object spills further: its overlap is
+        // marked again, which can reveal it.
+        self.mark_overlap_down(object);
         self.layer_add(ObjectRef::Anim(id));
         let anim = &mut self.anims[id];
         anim.coord = crate::coord::coord_sub(anim.coord, center);
@@ -508,7 +509,7 @@ impl World {
                 if let ObjectRef::Terrain(t) = on {
                     self.terrain_fire_out(t);
                 }
-                self.overlap_down(on);
+                self.mark_overlap_down(on);
             }
         }
         // An animation waiting on this one as its stand-in goes too.

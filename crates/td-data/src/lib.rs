@@ -619,6 +619,9 @@ pub struct UnitType {
     pub is_radar_equipped: bool,
     /// Art is "chunky" cardinal facings only (C++ `is_chunky`, member `IsChunkyShape`).
     pub is_chunky: bool,
+    /// Big enough to spill into the cells all round it when drawn (C++
+    /// `is_gigundo`, member `IsGigundo`).
+    pub is_gigundo: bool,
     /// Can cloak (C++ `is_cloakable`).
     pub is_cloakable: bool,
     /// Has a constant animation (C++ `is_animating`).
