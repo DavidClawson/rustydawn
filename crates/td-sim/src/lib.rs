@@ -42,6 +42,7 @@ pub mod reinf;
 pub mod scenario;
 pub mod shroud;
 pub mod smudge;
+pub mod sound;
 pub mod sprites;
 pub mod stage;
 pub mod target;

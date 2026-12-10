@@ -1341,8 +1341,6 @@ impl World {
     /// Damage to an aircraft: half in the air. One destroyed bursts into a
     /// fireball and is gone.
     ///
-    /// Not ported yet: passengers dying with it, and the announcement.
-    ///
     /// port: AIRCRAFT.CPP AircraftClass::Take_Damage
     pub(crate) fn aircraft_take_damage(
         &mut self,
@@ -1366,6 +1364,7 @@ impl World {
                 };
                 self.delete_limbo_infantry(p);
             }
+            self.death_announcement(object, None);
             let coord = self.aircraft[id].target_coord();
             if coord & 0xC000_C000 == 0 {
                 self.create_anim(ANIM_FBALL1, coord, 0, 1);

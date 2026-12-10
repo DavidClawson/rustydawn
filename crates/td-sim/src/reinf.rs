@@ -427,8 +427,14 @@ impl World {
         made.reverse();
         transports.reverse();
         // The first transport carries all the rest in.
+        let mut okvoice = true;
         if let Some(&carrier) = transports.first() {
             if !made.is_empty() {
+                if let Made::Aircraft(c) = carrier
+                    && self.aircraft[c].class().name == "C17"
+                {
+                    okvoice = false;
+                }
                 let passengers: Vec<ObjectRef> = made.iter().map(|m| m.object()).collect();
                 match carrier {
                     Made::Unit(c) => self.unit_attach(c, &passengers),
@@ -602,7 +608,11 @@ impl World {
                 return false;
             }
         }
-        // (The player's reinforcements are announced, which is speech only.)
+        // The player's reinforcements are announced, unless a cargo plane
+        // brings them: it announces them as it unloads.
+        if okvoice && house == self.scenario.player {
+            self.speak("REINFORCEMENTS");
+        }
         true
     }
 

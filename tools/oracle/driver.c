@@ -180,7 +180,34 @@ static int read_commands(const char *path)
     return 1;
 }
 
-static void __cdecl on_event(const void *event) { (void)event; }
+/*
+ * --sounds: the game's sound and speech events, as `# sound TICK NAME X Y`
+ * (X and Y in world pixels, -1 for a sound with no place) and
+ * `# speech TICK NAME`. EventCallbackStruct (DLLInterface.h): the type at 0,
+ * an __int64 at 4 (packed), then the union at 12.
+ */
+static int show_sounds = 0;
+static int event_tick = 0;
+static void __cdecl on_event(const void *event)
+{
+    if (!show_sounds) {
+        return;
+    }
+    const unsigned char *e = (const unsigned char *)event;
+    int type = *(const int *)e;
+    const int *u = (const int *)(e + 12);
+    if (type == 0) { /* CALLBACK_EVENT_SOUND_EFFECT */
+        char name[17];
+        memcpy(name, e + 12 + 20, 16);
+        name[16] = 0;
+        printf("# sound %d %s %d %d\n", event_tick, name, u[2], u[3]);
+    } else if (type == 1) { /* CALLBACK_EVENT_SPEECH */
+        char name[17];
+        memcpy(name, e + 12 + 8, 16);
+        name[16] = 0;
+        printf("# speech %d %s\n", event_tick, name);
+    }
+}
 
 /*
  * Wall-clock time must not leak into the simulation. Replace the DLL's
@@ -344,7 +371,7 @@ static void usage(void)
 {
     fprintf(stderr,
             "usage: oracle.exe DLL CONTENT_DIR SCENARIO TICKS [--objects] [--every N] [--shroud]\n"
-            "                  [--commands FILE] [--dump KIND ID BYTES]\n"
+            "                  [--commands FILE] [--dump KIND ID BYTES] [--sounds]\n"
             "  DLL          path to TiberianDawn.dll\n"
             "  CONTENT_DIR  folder with the classic MIX files (e.g. ...\\TIBERIAN_DAWN\\CD1\\)\n"
             "  SCENARIO     a campaign scenario, e.g. SCG01EA (GDI), SCB05EA (Nod), SCJ01EA,\n"
@@ -357,7 +384,9 @@ static void usage(void)
             "               `30 select unit 0`, `30 guard`, `60 stop`, `61 clear`, `90 scatter`, `90 move 1428`, `95 click unit 3`\n"
             "  --dump       with each printed tick, the first BYTES bytes of one object's memory in\n"
             "               the game (KIND as listed: INF, UNIT, AIR, BLDG), for finding fields that\n"
-            "               the export doesn't show\n");
+            "               the export doesn't show\n"
+            "  --sounds     print the game's sound and speech events: `# sound TICK NAME X Y`\n"
+            "               (world pixels, -1 for none) and `# speech TICK NAME`\n");
 }
 
 int main(int argc, char **argv)
@@ -377,6 +406,8 @@ int main(int argc, char **argv)
     for (int i = 5; i < argc; i++) {
         if (strcmp(argv[i], "--objects") == 0) {
             objects = 1;
+        } else if (strcmp(argv[i], "--sounds") == 0) {
+            show_sounds = 1;
         } else if (strcmp(argv[i], "--shroud") == 0) {
             show_shroud = 1;
         } else if (strcmp(argv[i], "--dump") == 0 && i + 3 < argc) {
@@ -553,6 +584,7 @@ int main(int argc, char **argv)
     int map_y = ((int *)buffer)[1] + 1;
     int next_command = 0;
     for (int tick = 0; tick <= ticks; tick++) {
+        event_tick = tick;
         /* The commands given after the previous tick's line. */
         while (tick > 0 && next_command < command_count && commands[next_command].tick == tick - 1) {
             Command *c = &commands[next_command++];

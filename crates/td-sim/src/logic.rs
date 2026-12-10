@@ -16,6 +16,9 @@
 
 /// How often a house short of power has its buildings damaged.
 const DAMAGE_DELAY: i32 = TICKS_PER_SECOND * 60;
+/// How long the player's base announcements wait to be repeated: two
+/// minutes (C++ `SPEAK_DELAY`).
+const SPEAK_DELAY: i32 = TICKS_PER_SECOND * 60 * 2;
 /// The money the computer keeps back before it repairs a building.
 const REPAIR_THRESHHOLD: i32 = 1000;
 
@@ -38,7 +41,7 @@ fn repair_cost(class: &'static td_data::BuildingType) -> i32 {
 /// Frames between the obelisk's charging frames.
 const OBELISK_ANIMATION_RATE: u8 = 15;
 
-use td_data::{BSTATE_CONSTRUCTION, BSTATE_IDLE, LandType, WEAPON_NONE};
+use td_data::{BSTATE_CONSTRUCTION, BSTATE_IDLE, BuildKind, LandType, WEAPON_NONE};
 
 use crate::combat::{THREAT_AREA, THREAT_RANGE};
 use crate::coord::{coord_cell, distance};
@@ -234,7 +237,62 @@ impl World {
             }
             self.damage_time[h] = Countdown::new(frame, DAMAGE_DELAY);
         }
+        if house == self.scenario.player {
+            self.announce_base(house);
+        }
         self.house_triggers_ai(house);
+    }
+
+    /// The player hears of the base's troubles, each at most every two
+    /// minutes: money running out while it has factories, Tiberium lost
+    /// for want of silos, and power running short.
+    ///
+    /// port: HOUSE.CPP HouseClass::AI (the announcements)
+    fn announce_base(&mut self, house: House) {
+        let h = house as usize;
+        let frame = self.frame;
+        let delay = self.normalize_delay(SPEAK_DELAY);
+        let factories = self
+            .buildings
+            .values()
+            .filter(|b| {
+                b.house == house
+                    && !b.is_in_limbo
+                    && matches!(
+                        b.class().to_build,
+                        Some(BuildKind::Building | BuildKind::Unit | BuildKind::Infantry)
+                    )
+            })
+            .count();
+        if self.houses[h].speak_money_delay.expired(frame)
+            && self.available_money(house) < 100
+            && factories > 0
+        {
+            self.speak("NO_CASH");
+            self.houses[h].speak_money_delay = Countdown::new(frame, delay);
+        }
+        let yard_or_refinery = ["FACT", "PROC"]
+            .iter()
+            .map(|name| td_data::BuildingType::from_name(name).map_or(0, |b| 1 << b.id))
+            .fold(0, |a, b| a | b);
+        if self.houses[h].speak_maxed_delay.expired(frame) && self.houses[h].is_maxed_out {
+            self.houses[h].is_maxed_out = false;
+            if self.capacity[h] - self.tiberium[h] < 300
+                && self.capacity[h] > 500
+                && self.bscan[h] & yard_or_refinery != 0
+            {
+                self.speak("NEED_MO_CAPACITY");
+                self.houses[h].speak_maxed_delay = Countdown::new(frame, delay);
+            }
+        }
+        let yard = td_data::BuildingType::from_name("FACT").map_or(0, |b| 1 << b.id);
+        if self.houses[h].speak_power_delay.expired(frame)
+            && self.power_fraction(house) < 0x0100
+            && self.bscan[h] & yard != 0
+        {
+            self.speak("LOW_POWER");
+            self.houses[h].speak_power_delay = Countdown::new(frame, delay);
+        }
     }
 
     /// The game ends, the player winning or not. A win the same tick as a
@@ -530,6 +588,8 @@ impl World {
                         b.is_charging = true;
                         b.stage.stage = 0;
                         b.stage.set_rate(OBELISK_ANIMATION_RATE);
+                        let coord = b.coord;
+                        self.sound_effect("LASER_POWER", coord);
                     }
                 }
             } else if b.is_charging || b.is_charged {

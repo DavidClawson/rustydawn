@@ -136,8 +136,11 @@ impl World {
             };
             self.infantry_do_action(id, gesture, false);
             if self.infantry[id].class().name == "RMBO" {
-                // His quip (sound only).
-                self.sim_random.irandom(0, 3);
+                const QUIPS: [&str; 4] =
+                    ["RAMBO_LEFTY", "RAMBO_LAUGH", "RAMBO_COMIN", "RAMBO_TUFF"];
+                let quip = QUIPS[self.sim_random.irandom(0, 3) as usize];
+                let coord = self.infantry[id].coord;
+                self.sound_effect(quip, coord);
             }
         }
 
@@ -288,6 +291,7 @@ impl World {
             return res;
         }
         if res == DamageResult::Destroyed {
+            self.death_announcement(object, source);
             self.infantry_stop_driver(id);
             self.foot_stun(object);
             let frame = self.frame;
@@ -308,10 +312,17 @@ impl World {
                 self.create_anim(anim, coord, 0, 1);
                 self.explosion_damage(coord, strength, None, warhead);
             }
-            // The scream (sound only); Rambo yells instead.
-            if name != "RMBO" {
-                self.sim_random.irandom(0, 4);
-            }
+            // The scream; Rambo yells instead. Burning, it's a yell.
+            let (scream, yell) = if name == "RMBO" {
+                ("RAMBO_YELL", "RAMBO_YELL")
+            } else {
+                let first = td_data::SoundEffect::number("SCREAM1").expect("a scream");
+                let last = td_data::SoundEffect::number("SCREAM5").expect("a scream");
+                let pick = self.sim_random.irandom(first as i32, last as i32) as usize;
+                (td_data::SOUND_EFFECTS[pick].name, "YELL1")
+            };
+            let burnt = matches!(warhead, WARHEAD_PB | WARHEAD_LASER | WARHEAD_FIRE);
+            self.sound_effect(if burnt { yell } else { scream }, coord);
             let death = match warhead {
                 WARHEAD_HE => DO_EXPLOSION_DEATH,
                 WARHEAD_AP => DO_GRENADE_DEATH,
@@ -559,8 +570,7 @@ impl World {
     /// gestures, stretches, or turns to look another way.
     ///
     /// A frightened computer civilian runs instead, and now and then one
-    /// wanders off. The speech (Moebius, Rambo) is
-    /// sound only, but its `Sim_Random_Pick` calls are made.
+    /// wanders off. Moebius and the player's Rambo sometimes speak.
     ///
     /// port: INFANTRY.CPP InfantryClass::Random_Animate
     pub(crate) fn infantry_random_animate(&mut self, id: usize) {
@@ -598,7 +608,9 @@ impl World {
                     && class.name == "MOEBIUS"
                     && self.infantry[id].discovered & player.bit() != 0
                 {
-                    self.sim_random.irandom(0, 1);
+                    let words = ["EXCELLENT3", "QUIP1"][self.sim_random.irandom(0, 1) as usize];
+                    let coord = self.infantry[id].coord;
+                    self.sound_effect(words, coord);
                 }
             }
             2 => {
@@ -608,8 +620,10 @@ impl World {
                 if !self.selection.contains(&ObjectRef::Infantry(id))
                     && house == self.scenario.player
                     && class.name == "RMBO"
+                    && self.sim_random.irandom(0, 2) == 0
                 {
-                    self.sim_random.irandom(0, 2);
+                    let coord = self.infantry[id].coord;
+                    self.sound_effect("RAMBO_CMON", coord);
                 }
             }
             5..=9 if !self.is_human(house) && class.is_fraidy_cat => {

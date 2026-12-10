@@ -40,9 +40,8 @@ impl World {
     /// An MCV standing still tries to unfold: it turns to face south-west
     /// first, coming back here once it has turned. Unfolding, it gives way
     /// to a construction yard of its house with the same share of its
-    /// strength, and true. False if the yard wouldn't fit, or it is moving.
-    ///
-    /// Not ported: the "can't deploy here" voice.
+    /// strength, and true. False if the yard wouldn't fit (the player is
+    /// told so), or it is moving.
     ///
     /// port: UNIT.CPP UnitClass::Try_To_Deploy
     pub(crate) fn try_to_deploy(&mut self, id: usize) -> bool {
@@ -52,6 +51,9 @@ impl World {
         }
         debug_assert_eq!(unit.class().name, "MCV", "only the MCV deploys");
         if !self.can_deploy(id) {
+            if self.units[id].house == self.scenario.player {
+                self.speak("DEPLOY");
+            }
             self.units[id].foot.is_deploying = false;
             return false;
         }

@@ -5,7 +5,7 @@
 //! Ported: making, playing, looping, chaining and removing them, what some do
 //! to the world (scorch marks and craters, fire spreading from a flame thrower,
 //! damage to what they're stuck to), and the Remaster's "virtual"
-//! high-resolution stand-ins. Not yet: the nuke and ion cannon, and sounds.
+//! high-resolution stand-ins. Not yet: the nuke and ion cannon.
 //!
 //! port: ANIM.CPP AnimClass
 
@@ -275,6 +275,8 @@ impl World {
     ///
     /// port: ANIM.CPP AnimClass::Start
     fn anim_start(&mut self, id: usize) {
+        let (sound, coord) = (self.anims[id].class().sound, self.anims[id].coord);
+        self.sound_effect(sound, coord);
         if self.anims[id].class().biggest == 0 {
             self.anim_middle(id);
         }

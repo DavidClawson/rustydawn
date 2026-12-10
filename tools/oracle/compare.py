@@ -11,8 +11,11 @@ campaign mission is played with its log from playthroughs/ (see
 playthrough.py).
 
 A tick matches when its line (object count, both random generators and the
-object digest) and its object listing are identical. Exits non-zero if any
-scenario differs. Needs RUSTYDAWN_TD_DATA (see README.md).
+object digest) and its object listing are identical. With --sounds, the
+sounds and announcements each tick must match too (what rustydawn adds for
+the classic game, which the DLL leaves to its client, is set aside: quiet
+replies, and the announcement at the end). Exits non-zero if any scenario
+differs. Needs RUSTYDAWN_TD_DATA (see README.md).
 """
 import argparse
 import difflib
@@ -39,8 +42,25 @@ def ticks_of(text):
     return ticks
 
 
-def compare(name, ticks, every, play=False):
+def sounds_of(text):
+    """{tick: sorted sound and speech lines} from a run's output, without the
+    classic game's own: quiet replies, and speech the same tick the announcer
+    is stopped (the end of the mission)."""
+    events, stopped = {}, set()
+    for line in text.splitlines():
+        words = line.split()
+        if len(words) >= 3 and words[0] == "#" and words[1] in ("sound", "speech"):
+            events.setdefault(int(words[2]), []).append(" ".join([words[1]] + words[3:]))
+        elif len(words) == 3 and words[:2] == ["#", "stop-speaking"]:
+            stopped.add(int(words[2]))
+    return {tick: sorted(e for e in lines if not (tick in stopped and e.startswith("speech")))
+            for tick, lines in events.items()}
+
+
+def compare(name, ticks, every, play=False, sounds=False):
     args = [name, str(ticks), "--objects", "--every", str(every)]
+    if sounds:
+        args.append("--sounds")
     # A test map's command log, if it has one, sits beside it as NAME.CMD.
     log = Path(name).with_suffix(".CMD")
     if name.upper().endswith(".INI") and log.exists():
@@ -71,6 +91,12 @@ def compare(name, ticks, every, play=False):
         if len(diff) > 12:
             report.append(f"  ... {len(diff) - 12} more object lines differ")
         return "\n".join(report)
+    if sounds:
+        a, b = sounds_of(real.stdout), sounds_of(ours.stdout)
+        for tick in sorted(set(a) | set(b)):
+            if a.get(tick, []) != b.get(tick, []):
+                return (f"sounds differ at tick {tick}\n  oracle:    {a.get(tick, [])}\n"
+                        f"  rustydawn: {b.get(tick, [])}")
     return None
 
 
@@ -83,6 +109,8 @@ def main():
     parser.add_argument("--every", type=int, default=1)
     parser.add_argument("--play", action="store_true",
                         help="play campaign missions with their logs from playthroughs/")
+    parser.add_argument("--sounds", action="store_true",
+                        help="compare the sounds and announcements too")
     args = parser.parse_args()
     if "RUSTYDAWN_TD_DATA" not in os.environ:
         sys.exit("set RUSTYDAWN_TD_DATA to .../CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN")
@@ -98,7 +126,7 @@ def main():
     for name in scenarios:
         if not name.upper().endswith(".INI"):
             name = name.upper()
-        problem = compare(name, args.ticks, args.every, args.play)
+        problem = compare(name, args.ticks, args.every, args.play, args.sounds)
         if problem:
             differing += 1
             print(f"== {name}: {problem}")

@@ -38,6 +38,7 @@ use crate::layer::ObjectRef;
 use crate::map::{CellNumber, MAP_CELL_TOTAL};
 use crate::mission::Mission;
 use crate::path::MoveType;
+use crate::sound::Reply;
 use crate::target::Target;
 use crate::world::World;
 
@@ -245,11 +246,12 @@ impl World {
             self.units[i].archive_target = None;
         }
         if self.allow_voice {
-            if mission == Mission::Attack {
-                self.response_attack(object);
+            let reply = if mission == Mission::Attack {
+                Reply::Attack
             } else {
-                self.response_move(object);
-            }
+                Reply::Move
+            };
+            self.respond(object, reply, true);
         }
         self.queue_event(Event::MegaMission {
             whom: object,
@@ -257,29 +259,6 @@ impl World {
             target,
             destination,
         });
-    }
-
-    /// The object acknowledges an attack order. Only the choice of words is
-    /// ported: it uses up sound random numbers.
-    ///
-    /// port: INFANTRY.CPP InfantryClass::Response_Attack, UNIT.CPP
-    /// UnitClass::Response_Attack, AIRCRAFT.CPP AircraftClass::Response_Attack
-    fn response_attack(&mut self, object: ObjectRef) {
-        let replies = match object {
-            ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => 5,
-            ObjectRef::Infantry(i) => {
-                let class = self.infantry[i].class();
-                match class.name {
-                    "RMBO" => 4,
-                    _ if class.is_civilian => 0,
-                    _ => 8,
-                }
-            }
-            _ => 0,
-        };
-        if replies > 0 {
-            self.sim_random.irandom(0, replies - 1);
-        }
     }
 
     /// Where a click on the object lands: its centre, or for an aircraft in
@@ -295,41 +274,15 @@ impl World {
         }
     }
 
-    /// The object acknowledges a move order. Only the choice of words is
-    /// ported: it uses up sound random numbers.
-    ///
-    /// port: INFANTRY.CPP InfantryClass::Response_Move, UNIT.CPP
-    /// UnitClass::Response_Move, AIRCRAFT.CPP AircraftClass::Response_Move
-    fn response_move(&mut self, object: ObjectRef) {
-        let replies = match object {
-            ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => 6,
-            ObjectRef::Infantry(i) => {
-                let class = self.infantry[i].class();
-                match class.name {
-                    "RMBO" => 3,
-                    "MOEBIUS" => 2,
-                    _ if class.is_civilian => 0,
-                    _ => 8,
-                }
-            }
-            ObjectRef::Building(_)
-            | ObjectRef::Terrain(_)
-            | ObjectRef::Anim(_)
-            | ObjectRef::Bullet(_) => 0,
-        };
-        if replies > 0 {
-            self.sim_random.irandom(0, replies - 1);
-        }
-    }
-
     fn queue_event(&mut self, event: Event) {
         self.out_list.push((self.frame, event));
     }
 
-    /// Selects one of the player's objects. The first selection of the game
-    /// draws a voice reply, which is only sound but moves `Sim_Random`; after
-    /// that the DLL leaves voices off. Returns whether the object is the
-    /// player's.
+    /// Selects one of the player's objects, which answers. The first
+    /// selection of the game (and the first after each order) draws its
+    /// words from `Sim_Random`; after that the DLL leaves voices off, and the
+    /// words come from the sound-only random number (see [`crate::sound`]).
+    /// Returns whether the object is the player's.
     ///
     /// Not ported yet: loaned transports (which can't be selected) and
     /// building placement mode.
@@ -357,37 +310,11 @@ impl World {
             self.selection.push(object);
             // Selected, it spills further: its overlap is marked again.
             self.mark_overlap_down(object);
-            if self.allow_voice {
-                self.response_select(object);
-            }
+            let draw = self.allow_voice;
+            self.respond(object, Reply::Select, draw);
         }
         self.allow_voice = false;
         true
-    }
-
-    /// The voice reply to being selected: only its random pick is kept.
-    ///
-    /// port: UNIT.CPP, INFANTRY.CPP, AIRCRAFT.CPP Response_Select
-    fn response_select(&mut self, object: ObjectRef) {
-        let replies = match object {
-            ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => 6,
-            ObjectRef::Infantry(i) => {
-                let class = self.infantry[i].class();
-                match class.name {
-                    "RMBO" => 3,
-                    "MOEBIUS" => 4,
-                    _ if class.is_civilian => 0,
-                    _ => 7,
-                }
-            }
-            ObjectRef::Building(_)
-            | ObjectRef::Terrain(_)
-            | ObjectRef::Anim(_)
-            | ObjectRef::Bullet(_) => 0,
-        };
-        if replies > 0 {
-            self.sim_random.irandom(0, replies - 1);
-        }
     }
 
     /// Whether the player may give the object an attack order: it's a human
@@ -765,6 +692,45 @@ mod tests {
         world.command(Command::Select(ObjectRef::Unit(0)));
         assert_eq!(world.sim_random.index(), 1);
         assert_eq!(world.selection, [ObjectRef::Unit(0)]);
+    }
+
+    #[test]
+    fn one_reply_a_tick_the_dlls_first() {
+        use crate::sound::Sound;
+        let mut world = orders_map();
+        let reply = |sounds: &[Sound]| {
+            sounds
+                .iter()
+                .filter(|s| {
+                    matches!(
+                        s,
+                        Sound::Effect { coord: None, .. } | Sound::QuietReply { .. }
+                    )
+                })
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        // The first selection: the DLL's reply, from Sim_Random.
+        world.tick(&[Command::Select(ObjectRef::Unit(0))]);
+        let heard = reply(&world.take_sounds());
+        assert!(matches!(heard[..], [Sound::Effect { variation: -1, .. }]));
+        // Selected again, the DLL is silent; the classic game answers.
+        world.tick(&[Command::ClearSelection, Command::Select(ObjectRef::Unit(0))]);
+        assert!(matches!(
+            reply(&world.take_sounds())[..],
+            [Sound::QuietReply { .. }]
+        ));
+        // Selected and sent off in the same tick, only the DLL's reply to
+        // the order is heard.
+        world.tick(&[
+            Command::ClearSelection,
+            Command::Select(ObjectRef::Infantry(0)),
+            Command::Move(1302),
+        ]);
+        assert!(matches!(
+            reply(&world.take_sounds())[..],
+            [Sound::Effect { variation: 1, .. }]
+        ));
     }
 
     #[test]

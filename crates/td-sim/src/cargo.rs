@@ -426,7 +426,9 @@ impl World {
                             if !self.unit_unlimbo(u, at, 0, true) {
                                 self.aircraft_attach(id, &[cargo]);
                             } else {
-                                // (The player hears "reinforcements".)
+                                if self.aircraft[id].house == self.scenario.player {
+                                    self.speak("REINFORCEMENTS");
+                                }
                                 self.units[u].is_a_loaner = false;
                                 self.units[u].foot.is_locked = true;
                                 self.scatter(cargo, 0, true, false);

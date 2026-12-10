@@ -4,6 +4,7 @@
 //! game; this crate contains no game data. Functions ported from EA's released C++
 //! carry a `port:` tag naming the source file and function.
 
+pub mod aud;
 pub mod codec;
 pub mod crc;
 pub mod fading;
@@ -16,6 +17,7 @@ pub mod shape_block;
 pub mod shp;
 pub mod strings;
 
+pub use aud::{Aud, AudError};
 pub use codec::{CodecError, apply_xor_delta, lcw_uncompress};
 pub use crc::{calculate_crc, filename_id};
 pub use fading::{

@@ -1315,8 +1315,26 @@ impl World {
     /// Fires. A soldier's firing animation is over once it fires, and a
     /// civilian who has used up its ammunition panics.
     ///
-    /// port: INFANTRY.CPP InfantryClass::Fire_At
+    /// Fires the object's weapon, which is heard where it stands.
+    ///
+    /// port: INFANTRY.CPP InfantryClass::Fire_At, AIRCRAFT.CPP
+    /// AircraftClass::Fire_At, BUILDING.CPP BuildingClass::Fire_At, TARCOM.CPP
+    /// TarComClass::AI (the sounds)
     pub(crate) fn fire_at(
+        &mut self,
+        object: ObjectRef,
+        target: Option<Target>,
+        which: i32,
+    ) -> Option<usize> {
+        let bullet = self.fire_at_quietly(object, target, which)?;
+        let sound = self.weapon(object, which).expect("it fired it").sound;
+        let coord = self.coord_of(object);
+        self.sound_effect(sound, coord);
+        Some(bullet)
+    }
+
+    /// port: INFANTRY.CPP InfantryClass::Fire_At
+    fn fire_at_quietly(
         &mut self,
         object: ObjectRef,
         target: Option<Target>,

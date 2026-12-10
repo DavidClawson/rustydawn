@@ -1251,3 +1251,40 @@ are parked in `docs/IDEAS.md` until one is taken up.
     to the distance to it (`Path[dist] = FACING_NONE`).
   - Still not ported in this area: a harvester or computer vehicle asking a
     friend to move when jumping between tracks mid-move (`While_Moving`).
+- **Sound (2026-12-10):**
+  - `td_formats::Aud` decodes the game's `.AUD` files: Westwood's delta
+    compression (effects) and the SOS 4:1 ADPCM (speech). Every sound the
+    tables name decodes; a few aren't in the classic archives, and play
+    nothing, as in the original. `td-headless aud NAME --wav FILE` saves one.
+  - The tables come from AUDIO.CPP (`tools/gen_sounds.py`:
+    `SoundEffectName[]`, `Speech[]`); the animations' sounds from ADATA.CPP.
+  - The sim records what is heard (`td_sim::sound`), where the original
+    calls `Sound_Effect` and `Speak`: weapons, animations (explosions),
+    screams, the crush, Rambo's and Moebius' remarks, buildings blowing up
+    and going up, the Obelisk charging, cloaking, replies to the player,
+    the announcer (reinforcements, unit lost, base under attack, can't
+    deploy, silos needed, low power, insufficient funds), and the end of a
+    mission. None of it changes the game: the random numbers it uses are
+    the ones the original draws anyway.
+  - The oracle driver prints the DLL's sound events (`--sounds`), and
+    `compare.py --sounds` checks them tick by tick: the SCG01EA play-through,
+    every test map and the campaign missions through tick 1,000 (up to where
+    their game state parts) match, sound for sound, except "new
+    construction options", which comes from the sidebar (`StripClass::Add`)
+    and waits for it.
+  - Two classic rules the DLL leaves to its client are kept: a selection
+    the DLL leaves silent still answers, if nothing else answered that tick
+    (its words from a random number of its own), and the end of a mission
+    cuts the announcer short to say so (`Do_Win`, `Do_Lose`).
+  - `td_assets::audio` plays them by the original's rules: full volume on
+    screen; off it, fainter with distance from the screen's corner (25 to
+    127 of 255) and only to one side when far off to that side; five
+    channels taken by priority; one announcement waiting at a time. The
+    original's `In_View` compares signed distances, so a sound above or left
+    of the screen counts as on it; that is kept. Volumes are linear, as the
+    DOS driver's were, at CONQUER.INI's default (0xA0).
+  - td-game plays them through Bevy's audio (one endless source reading the
+    mixer); `M` mutes. `td-headless run --sound FILE.wav` renders a run's
+    sound to a WAV file, with the whole map on screen.
+  - Not yet: music (the score), the sidebar's and other interface sounds,
+    the nuke and ion cannon, and a volume control.

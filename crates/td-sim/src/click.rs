@@ -467,7 +467,7 @@ impl World {
             Action::Move | Action::NoMove if self.can_player_move(me) => {
                 self.player_assign_mission(me, Mission::Move, None, target);
             }
-            // The "can't deploy here" voice isn't ported.
+            Action::NoDeploy => self.speak("DEPLOY"),
             _ => {}
         }
     }

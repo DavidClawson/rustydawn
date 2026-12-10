@@ -407,7 +407,8 @@ impl World {
                     if foot.try_try_again > 0 {
                         foot.try_try_again -= 1;
                     } else {
-                        // (A complaint is heard if the order was new.)
+                        // (The complaint for a new order never plays:
+                        // nothing sets IsNewNavCom.)
                         self.drive_assign_destination(id, None);
                         self.units[id].foot.is_new_nav_com = false;
                     }
@@ -913,8 +914,10 @@ impl World {
             let ObjectRef::Infantry(i) = object else {
                 unreachable!("only soldiers can be crushed");
             };
-            // (A squish sound; the squish mark is only left with the "gross"
-            // option, which is off.)
+            // (The squish mark is only left with the "gross" option, which
+            // is off.)
+            let coord = self.units[id].coord;
+            self.sound_effect("SQUISH2", coord);
             self.record_the_kill(object, Some(ObjectRef::Unit(id)));
             self.delete_infantry(i);
         }
@@ -1020,8 +1023,7 @@ impl World {
                         self.units[id].is_firing = false;
                     }
                     // (Turret::Fire_At checks Can_Fire again, and the
-                    // rocket launcher's reload starts; the sound isn't
-                    // ported.)
+                    // rocket launcher's reload starts.)
                     if self.can_fire(object, tar_com, which) == FireError::Ok {
                         self.fire_at(object, tar_com, which);
                         debug_assert!(

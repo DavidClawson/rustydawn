@@ -571,6 +571,8 @@ impl World {
                     }
                 }
                 // A crater in each cell, maybe fires, and a fireball.
+                let coord = self.buildings[id].coord;
+                self.sound_effect("XPLOBIG4", coord);
                 let cell = i32::from(self.buildings[id].cell());
                 for &offset in class.occupy {
                     let at = cell_coord((cell + i32::from(offset)) as CellNumber);
@@ -593,8 +595,9 @@ impl World {
                     let spot = self.coord_scatter(at, 0x0040);
                     self.create_anim(ANIM_FBALL1, spot, delay, 1);
                 }
-                // The rubble is left eight frames on (at once if it was
-                // being sold).
+                // It crumbles; the rubble is left eight frames on (at once
+                // if it was being sold).
+                self.sound_effect("CRUMBLE", coord);
                 let frame = self.frame;
                 let b = &mut self.buildings[id];
                 if b.missions.current == Some(Mission::Deconstruction) {
@@ -608,6 +611,8 @@ impl World {
             }
             DamageResult::Half | DamageResult::Major => {
                 debug_assert!(class.name != "V19", "the oil pump's fire isn't ported");
+                let coord = self.buildings[id].coord;
+                self.sound_effect("XPLOBIG4", coord);
                 let cell = i32::from(self.buildings[id].cell());
                 for &offset in class.occupy {
                     let at = cell_coord((cell + i32::from(offset)) as CellNumber);
@@ -673,7 +678,7 @@ impl World {
 impl World {
     /// One of the house's buildings has been hit: if it is the player's,
     /// and the warning isn't being held off, the base-under-attack warning
-    /// (speech only) and the house's "attacked" triggers. A trigger removed
+    /// and the house's "attacked" triggers. A trigger removed
     /// while they spring has the next one skipped, as in the original.
     ///
     /// port: HOUSE.CPP HouseClass::Attacked
@@ -686,6 +691,7 @@ impl World {
         {
             return;
         }
+        self.speak("BASE_UNDER_ATTACK");
         let delay = self.normalize_delay(TICKS_PER_SECOND * 30 + TICKS_PER_SECOND * 5);
         self.houses[house as usize].speak_attack_delay = Countdown::new(frame, delay);
         let mut index = 0;

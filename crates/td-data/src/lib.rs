@@ -19,6 +19,8 @@ mod overlays;
 mod smudges;
 #[rustfmt::skip] // generated; see tools/gen_templates.py
 mod templates;
+#[rustfmt::skip] // generated; see tools/gen_sounds.py
+mod sounds;
 #[rustfmt::skip] // generated; see tools/gen_terrains.py
 mod terrains;
 #[rustfmt::skip] // generated; see tools/gen_tracks.py
@@ -36,6 +38,7 @@ pub use buildings::BUILDINGS;
 pub use infantry::INFANTRY;
 pub use overlays::OVERLAYS;
 pub use smudges::SMUDGES;
+pub use sounds::{SOUND_EFFECTS, SPEECH, VOC_BUILD_SELECT};
 pub use templates::TEMPLATES;
 pub use terrains::TERRAINS;
 pub use tracks::{RAW_TRACKS, TRACK_CONTROL};
@@ -1024,6 +1027,83 @@ impl InfantryType {
     }
 }
 
+/// Where a sound effect has other versions.
+///
+/// port: AUDIO.CPP ContextType
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SoundContext {
+    /// Only the one file (C++ `IN_NOVAR`).
+    NoVariation,
+    /// A `.JUV` version for the juvenile option (C++ `IN_JUV`).
+    Juvenile,
+    /// Soldiers' replies come in four voices, `.V00` to `.V03` (C++ `IN_VAR`).
+    Variation,
+}
+
+/// A sound effect: its file and how it plays.
+///
+/// port: AUDIO.CPP SoundEffectName[]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SoundEffect {
+    /// The VocType enum name without `VOC_`.
+    pub name: &'static str,
+    /// The file name without its extension (`.AUD`, or a variation's).
+    pub file: &'static str,
+    /// How much it matters when too many sounds play at once.
+    pub priority: u8,
+    pub context: SoundContext,
+}
+
+impl SoundEffect {
+    /// The sound effect with this VocType name (without `VOC_`).
+    pub fn number(name: &str) -> Option<usize> {
+        SOUND_EFFECTS.iter().position(|s| s.name == name)
+    }
+
+    /// The file to play: soldiers' replies pick one of four voices by
+    /// `variation` (the soldier's type number, negated for the other set).
+    ///
+    /// port: AUDIO.CPP Sound_Effect(VocType, VolType, int, signed short)
+    pub fn file_name(&self, variation: i32) -> String {
+        let ext = match self.context {
+            SoundContext::Variation if variation < 0 => {
+                if variation.unsigned_abs() % 2 == 1 {
+                    "V00"
+                } else {
+                    "V02"
+                }
+            }
+            SoundContext::Variation => {
+                if variation % 2 == 1 {
+                    "V01"
+                } else {
+                    "V03"
+                }
+            }
+            _ => "AUD",
+        };
+        format!("{}.{ext}", self.file)
+    }
+}
+
+/// An announcement by the EVA voice.
+///
+/// port: AUDIO.CPP Speech[]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Speech {
+    /// The VoxType enum name without `VOX_`.
+    pub name: &'static str,
+    /// The file name without its `.AUD`.
+    pub file: &'static str,
+}
+
+impl Speech {
+    /// The announcement with this VoxType name (without `VOX_`).
+    pub fn number(name: &str) -> Option<usize> {
+        SPEECH.iter().position(|s| s.name == name)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1373,6 +1453,9 @@ pub struct AnimTypeInfo {
     pub stages: i16,
     /// Times it plays; -1 forever (C++ `Loops`).
     pub loops: i8,
+    /// The VocType sound name without `VOC_`, played as it starts (C++
+    /// `Sound`); `NONE` for silence.
+    pub sound: &'static str,
     /// The animation that follows it, or [`ANIM_NONE`] (C++ `ChainTo`).
     pub chain_to: i8,
     /// C++ `VirtualStages` (the Remaster's high-resolution stand-ins).

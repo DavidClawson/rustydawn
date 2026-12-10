@@ -138,6 +138,8 @@ impl World {
     fn do_cloak(&mut self, id: usize) {
         let unit = &self.units[id];
         if unit.is_cloakable && matches!(unit.cloak, Cloak::Uncloaked | Cloak::Uncloaking) {
+            let coord = unit.coord;
+            self.sound_effect("CLOAK", coord);
             self.detach_all(ObjectRef::Unit(id), false);
             let unit = &mut self.units[id];
             unit.cloak = Cloak::Cloaking;
@@ -154,8 +156,12 @@ impl World {
         let ObjectRef::Unit(id) = object else {
             return;
         };
-        let unit = &mut self.units[id];
-        if unit.is_cloakable && matches!(unit.cloak, Cloak::Cloaked | Cloak::Cloaking) {
+        if self.units[id].is_cloakable
+            && matches!(self.units[id].cloak, Cloak::Cloaked | Cloak::Cloaking)
+        {
+            let coord = self.units[id].coord;
+            self.sound_effect("CLOAK", coord);
+            let unit = &mut self.units[id];
             unit.cloak = Cloak::Uncloaking;
             unit.cloaking_device.stage = 0;
             unit.cloaking_device.set_rate(1);

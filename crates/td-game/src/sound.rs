@@ -1,0 +1,182 @@
+//! The game's sound out of the speakers: each tick's sounds go through the
+//! original's rules ([`td_assets::audio`]) with the view as it is on screen,
+//! into a mixer that a never-ending audio source reads from.
+//!
+//! - `M` mutes and unmutes.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use bevy::audio::{
+    AddAudioSource, AudioPlayer, ChannelCount, Decodable, Sample, SampleRate, Source,
+};
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use td_assets::GameData;
+use td_assets::audio::{Audio, Mixer, OUTPUT_RATE, View};
+use td_sim::coord::xy_coord;
+
+use crate::live::{Game, MapImage};
+
+/// Stereo frames mixed at a time: about 23 ms.
+const BLOCK: usize = 512;
+
+/// The game data the sounds are read from, and the game's side of the sound.
+#[derive(Resource)]
+pub struct SoundData {
+    pub data: GameData,
+    pub audio: Audio,
+}
+
+/// The mixer, shared with the audio thread.
+#[derive(Resource, Clone)]
+struct SharedMixer(Arc<Mutex<Mixer>>);
+
+pub struct SoundPlugin;
+
+impl Plugin for SoundPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_audio_source::<MixerStream>()
+            .insert_resource(SharedMixer(Arc::new(Mutex::new(Mixer::default()))))
+            .add_systems(Startup, start_stream)
+            .add_systems(Update, (mute, hear).chain());
+    }
+}
+
+/// The mixer's output as an audio asset: playing it plays whatever the mixer
+/// has, forever.
+#[derive(Asset, TypePath)]
+struct MixerStream(Arc<Mutex<Mixer>>);
+
+impl Decodable for MixerStream {
+    type Decoder = MixerSource;
+
+    fn decoder(&self) -> MixerSource {
+        MixerSource {
+            mixer: self.0.clone(),
+            block: vec![0.0; BLOCK * 2],
+            at: BLOCK * 2,
+        }
+    }
+}
+
+/// Samples from the mixer, a block at a time.
+struct MixerSource {
+    mixer: Arc<Mutex<Mixer>>,
+    block: Vec<f32>,
+    at: usize,
+}
+
+impl Iterator for MixerSource {
+    type Item = Sample;
+
+    fn next(&mut self) -> Option<Sample> {
+        if self.at == self.block.len() {
+            match self.mixer.lock() {
+                Ok(mut mixer) => mixer.render(&mut self.block),
+                Err(_) => self.block.fill(0.0),
+            }
+            self.at = 0;
+        }
+        let s = self.block[self.at];
+        self.at += 1;
+        Some(s as Sample)
+    }
+}
+
+impl Source for MixerSource {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+
+    fn channels(&self) -> ChannelCount {
+        ChannelCount::new(2).expect("two channels")
+    }
+
+    fn sample_rate(&self) -> SampleRate {
+        SampleRate::new(OUTPUT_RATE).expect("a rate")
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
+fn start_stream(
+    mut commands: Commands,
+    mixer: Res<SharedMixer>,
+    mut streams: ResMut<Assets<MixerStream>>,
+) {
+    let handle = streams.add(MixerStream(mixer.0.clone()));
+    commands.spawn(AudioPlayer::<MixerStream>(handle));
+}
+
+/// `M` mutes (the sound volume option at 0) and unmutes.
+fn mute(keys: Res<ButtonInput<KeyCode>>, mut sound: ResMut<SoundData>, mut volume: Local<u8>) {
+    if keys.just_pressed(KeyCode::KeyM) {
+        if sound.audio.volume == 0 {
+            sound.audio.volume = if *volume == 0 {
+                Audio::default().volume
+            } else {
+                *volume
+            };
+            info!("sound on");
+        } else {
+            *volume = sound.audio.volume;
+            sound.audio.volume = 0;
+            info!("sound off");
+        }
+    }
+}
+
+/// What the game heard since the last frame plays, as loud as the view
+/// makes it; and the announcer moves on to what's waiting.
+fn hear(
+    mut game: ResMut<Game>,
+    mut sound: ResMut<SoundData>,
+    mixer: Res<SharedMixer>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    cameras: Query<(&GlobalTransform, &Projection), With<Camera>>,
+    images: Res<Assets<Image>>,
+    map_image: Res<MapImage>,
+) {
+    let heard = game.world.take_sounds();
+    let view = view(&game, &windows, &cameras, &images, &map_image).unwrap_or(View::everything());
+    let Ok(mut mixer) = mixer.0.lock() else {
+        return;
+    };
+    let SoundData { data, audio } = &mut *sound;
+    for s in heard {
+        audio.hear(data, &mut mixer, s, view);
+    }
+    audio.speak_ai(data, &mut mixer);
+}
+
+/// The part of the map on screen.
+fn view(
+    game: &Game,
+    windows: &Query<&Window, With<PrimaryWindow>>,
+    cameras: &Query<(&GlobalTransform, &Projection), With<Camera>>,
+    images: &Assets<Image>,
+    map_image: &MapImage,
+) -> Option<View> {
+    let window = windows.single().ok()?;
+    let (transform, projection) = cameras.single().ok()?;
+    let Projection::Orthographic(ortho) = projection else {
+        return None;
+    };
+    let size = images.get(&map_image.0)?.size().as_vec2();
+    let centre = transform.translation().truncate();
+    let half = window.size() * ortho.scale / 2.0;
+    // The map picture is centred on the origin, y up; its pixels count from
+    // the top left of the playable area, 24 to a cell.
+    let left = centre.x - half.x + size.x / 2.0;
+    let top = size.y / 2.0 - (centre.y + half.y);
+    let bounds = game.world.bounds;
+    let lepton = |pixel: f32, origin: i32| (((origin * 24) as f32 + pixel) * 256.0 / 24.0).max(0.0);
+    Some(View {
+        coord: xy_coord(lepton(left, bounds.x) as u16, lepton(top, bounds.y) as u16),
+        width: (half.x * 2.0 * 256.0 / 24.0) as i32,
+        height: (half.y * 2.0 * 256.0 / 24.0) as i32,
+    })
+}

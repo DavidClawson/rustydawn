@@ -274,12 +274,15 @@ impl World {
         let coord = self.units[id].coord;
         let house = self.units[id].house;
         if res == DamageResult::Destroyed {
-            // (Death_Announcement is speech only.)
+            self.death_announcement(object, source);
             if class.explosion != ANIM_NONE {
                 let mut anim = class.explosion;
                 // UNIT_MSAM, whose scenario name is MLRS.
                 if class.name == "MLRS" && self.units[id].arms.ammo != 0 {
                     anim = ANIM_NAPALM3;
+                }
+                if matches!(class.name, "TRIC" | "TREX" | "RAPT" | "STEG") {
+                    self.sound_effect("DINODIE1", coord);
                 }
                 self.create_anim(anim, coord, 0, 1);
                 if class.explosion == ANIM_NAPALM3 {

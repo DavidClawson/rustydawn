@@ -4,13 +4,14 @@
 
 use std::path::Path;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use td_assets::GameData;
 use td_assets::scenario_map::{TheaterArt, load_map, playable_rgba, render_view};
 use td_sim::command::CommandLog;
 use td_sim::coord::{Coordinate, coord_add, coord_x, coord_y};
 use td_sim::dir::{BODY_SHAPE, facing_to_32};
 use td_sim::layer::ObjectRef;
+use td_sim::sound::Sound;
 use td_sim::sprites::{Art, building_sprites, infantry_sprite, unit_sprites};
 use td_sim::world::World;
 
@@ -328,6 +329,7 @@ fn run_lines(
     objects: bool,
     every: u32,
     log: &CommandLog,
+    mut heard: Option<&mut Vec<(u32, Sound)>>,
 ) -> Result<(Vec<String>, World, TheaterArt)> {
     // The real single-player game never seeds rand(): it starts at 1.
     let (mut world, art) = load_map(data, scenario, 1)?;
@@ -337,6 +339,10 @@ fn run_lines(
         if tick > 0 {
             // The commands given after the previous tick's line.
             world.tick(&log.at(tick - 1));
+            let sounds = world.take_sounds();
+            if let Some(heard) = heard.as_deref_mut() {
+                heard.extend(sounds.into_iter().map(|s| (tick, s)));
+            }
             // As the oracle's driver reports the game ending.
             if world.game_over.is_some() {
                 lines.push(format!(
@@ -362,14 +368,30 @@ pub fn run(
     determinism: bool,
     log: &CommandLog,
     png: Option<(&Path, u32, bool)>,
+    sound: Option<&Path>,
+    print_sounds: bool,
 ) -> Result<()> {
     println!("# rustydawn {scenario}, {ticks} ticks");
-    let (lines, world, art) = run_lines(data, scenario, ticks, objects, every, log)?;
+    let mut heard = Vec::new();
+    let (lines, world, art) = run_lines(
+        data,
+        scenario,
+        ticks,
+        objects,
+        every,
+        log,
+        (sound.is_some() || print_sounds).then_some(&mut heard),
+    )?;
     for line in &lines {
         println!("{line}");
     }
+    if print_sounds {
+        for &(tick, s) in &heard {
+            println!("{}", sound_line(tick, s));
+        }
+    }
     if determinism {
-        let (again, _, _) = run_lines(data, scenario, ticks, objects, every, log)?;
+        let (again, _, _) = run_lines(data, scenario, ticks, objects, every, log, None)?;
         if let Some(i) = (0..lines.len()).find(|&i| lines.get(i) != again.get(i)) {
             bail!(
                 "a second run differs at line {}: {:?} vs {:?}",
@@ -392,5 +414,79 @@ pub fn run(
         crate::shapes::write_png(path, w, h, &rgba)?;
         println!("# {}: the view after tick {ticks}", path.display());
     }
+    if let Some(path) = sound {
+        save_sound(data, &heard, ticks, path)?;
+    }
     Ok(())
+}
+
+/// Plays what was heard through the original's mixer into a WAV file, at
+/// the default game speed (15 ticks a second) with the whole map on screen,
+/// and prints how many of each sound there were.
+fn save_sound(data: &mut GameData, heard: &[(u32, Sound)], ticks: u32, path: &Path) -> Result<()> {
+    use td_assets::audio::{Audio, Mixer, OUTPUT_RATE, View};
+    let per_tick = (f64::from(OUTPUT_RATE) * td_game_tick_seconds()) as usize;
+    let mut audio = Audio::default();
+    let mut mixer = Mixer::default();
+    let mut out: Vec<i16> = Vec::new();
+    let mut buffer = vec![0.0f32; per_tick * 2];
+    let mut counts: std::collections::BTreeMap<String, (u32, bool)> = Default::default();
+    let mut next = heard.iter().peekable();
+    let mut tick = 0;
+    // Every tick, then until the last sound ends.
+    while tick <= ticks || mixer.playing() > 0 || audio.is_speaking(&mixer) {
+        while let Some(&&(t, s)) = next.peek()
+            && t <= tick
+        {
+            next.next();
+            if s != Sound::StopSpeaking {
+                let name = s.file_name();
+                let found = audio.load(data, &name).is_some();
+                counts.entry(name).or_insert((0, found)).0 += 1;
+            }
+            audio.hear(data, &mut mixer, s, View::everything());
+        }
+        audio.speak_ai(data, &mut mixer);
+        mixer.render(&mut buffer);
+        out.extend(buffer.iter().map(|&s| (s * 32767.0) as i16));
+        tick += 1;
+    }
+    std::fs::write(path, crate::wav_bytes(OUTPUT_RATE, true, &out))
+        .with_context(|| format!("writing {}", path.display()))?;
+    println!(
+        "# sound: {} heard, {:.1} s, in {}",
+        heard.len(),
+        out.len() as f64 / 2.0 / f64::from(OUTPUT_RATE),
+        path.display()
+    );
+    for (name, (count, found)) in counts {
+        let missing = if found { "" } else { " (not in the game data)" };
+        println!("#   {count:5} {name}{missing}");
+    }
+    Ok(())
+}
+
+/// Seconds a tick lasts at the original's default speed (4: 15 a second).
+fn td_game_tick_seconds() -> f64 {
+    4.0 / 60.0
+}
+
+/// A sound as the oracle's driver prints it: the DLL's name for it (the
+/// file name, `.AUD` left off) and where it is in world pixels.
+fn sound_line(tick: u32, sound: Sound) -> String {
+    let name = sound.file_name();
+    let name = name.strip_suffix(".AUD").unwrap_or(&name);
+    match sound {
+        Sound::Effect { coord, .. } => {
+            let pixel = |lepton: i16| (i32::from(lepton) * 24 + 128) / 256;
+            let (x, y) = match coord.filter(|&c| c != 0) {
+                Some(c) => (pixel(coord_x(c)), pixel(coord_y(c))),
+                None => (-1, -1),
+            };
+            format!("# sound {tick} {name} {x} {y}")
+        }
+        Sound::Speech { .. } => format!("# speech {tick} {name}"),
+        Sound::StopSpeaking => format!("# stop-speaking {tick}"),
+        Sound::QuietReply { .. } => format!("# quiet-reply {tick} {name}"),
+    }
 }

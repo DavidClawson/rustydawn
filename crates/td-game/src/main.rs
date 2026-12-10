@@ -21,10 +21,11 @@ mod cursor;
 mod ending;
 mod live;
 mod map_camera;
+mod sound;
 
 #[derive(Parser)]
 #[command(
-    about = "rustydawn: plays a scenario (left click selects and moves; P pauses; pan with the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-)"
+    about = "rustydawn: plays a scenario (left click selects and moves; P pauses; M mutes; pan with the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-)"
 )]
 struct Cli {
     /// Scenario to play, e.g. SCG01EA (GDI mission 1) or SCB05EA, or a path to
@@ -73,6 +74,7 @@ fn load(
     live::Game,
     cursor::CursorPlugin,
     ending::EndingArt,
+    sound::SoundData,
 )> {
     let dir = td_assets::locate_data(cli.data.as_deref())?;
     let mut data = anyhow::Context::with_context(GameData::open(&dir), || {
@@ -121,13 +123,17 @@ fn load(
         speed: cli.speed,
         dirty: false,
     };
-    Ok((picture, game, cursors, ending))
+    let sound = sound::SoundData {
+        data,
+        audio: td_assets::audio::Audio::default(),
+    };
+    Ok((picture, game, cursors, ending, sound))
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
     // Load before opening a window, so a bad path or scenario is a plain error.
-    let (picture, game, cursors, ending) = load(&cli)?;
+    let (picture, game, cursors, ending, sound) = load(&cli)?;
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -147,6 +153,8 @@ fn main() -> Result<()> {
     .add_plugins(live::LivePlugin)
     .add_plugins(cursors)
     .add_plugins(ending::EndingPlugin)
+    .add_plugins(sound::SoundPlugin)
+    .insert_resource(sound)
     .insert_resource(ending)
     .insert_resource(ClearColor(Color::BLACK))
     .insert_resource(picture)

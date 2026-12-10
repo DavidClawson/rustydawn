@@ -165,6 +165,16 @@ pub struct World {
     pub selection: Vec<ObjectRef>,
     /// Whether selecting an object plays a voice reply (C++ `AllowVoice`).
     pub allow_voice: bool,
+    /// The sounds heard since the player's ears last asked (see
+    /// [`crate::sound`]); never read by the game.
+    pub sounds: Vec<crate::sound::Sound>,
+    /// Whether something answered the player's orders this tick.
+    pub(crate) replied: bool,
+    /// The first reply this tick that the DLL leaves silent.
+    pub(crate) quiet_reply: Option<crate::sound::Sound>,
+    /// The random number behind replies the DLL leaves silent; never read
+    /// by the game.
+    pub(crate) sound_random: u32,
     /// Orders given and not yet carried out, with the frame each was given on
     /// (C++ `OutList`).
     pub out_list: Vec<(u32, Event)>,
@@ -241,6 +251,10 @@ impl World {
             logic: Vec::new(),
             selection: Vec::new(),
             allow_voice: true,
+            sounds: Vec::new(),
+            replied: false,
+            quiet_reply: None,
+            sound_random: 1,
             out_list: Vec::new(),
             rand: CrtRand::new(seed),
             sim_random: SimRandom::new(),
@@ -418,6 +432,7 @@ impl World {
         for &command in commands {
             self.command(command);
         }
+        self.end_of_orders();
 
         self.sort_ground_layer();
 
@@ -433,7 +448,11 @@ impl World {
             self.end_count_down -= 1;
         }
         // A win or loss ends the game before the frame counts.
-        if self.game_over.is_some() {
+        // The classic game's Do_Win and Do_Lose cut the announcer short to
+        // say so (the DLL leaves that to its client).
+        if let Some(won) = self.game_over {
+            self.sounds.push(crate::sound::Sound::StopSpeaking);
+            self.speak(if won { "ACCOMPLISHED" } else { "FAIL" });
             return;
         }
         self.frame += 1;

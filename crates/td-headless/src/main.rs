@@ -38,6 +38,15 @@ enum Command {
     /// Load and render scenario maps (terrain templates so far).
     #[command(subcommand)]
     Map(MapCommand),
+    /// Decode a sound (.AUD, e.g. `ACCOM1.AUD` or `MGUN2.AUD`) from the game
+    /// data: print its length, and optionally save it as a WAV file.
+    Aud {
+        /// The sound's file name.
+        name: String,
+        /// Where to write a WAV file.
+        #[arg(long)]
+        wav: Option<PathBuf>,
+    },
     /// Play a scenario headless, printing its state each tick in the oracle
     /// driver's format (tools/oracle), e.g. `run SCG01EA 100 --objects`.
     Run {
@@ -67,6 +76,15 @@ enum Command {
         /// Draw `--png` without the shroud.
         #[arg(long)]
         unshroud: bool,
+        /// Save what the player hears as a WAV file: the original's mixer,
+        /// at the default game speed, with the whole map on screen.
+        #[arg(long)]
+        sound: Option<PathBuf>,
+        /// Print each sound and announcement as the oracle's `--sounds` does:
+        /// `# sound TICK NAME X Y` (world pixels, -1 for none) and
+        /// `# speech TICK NAME`.
+        #[arg(long)]
+        sounds: bool,
     },
 }
 
@@ -200,6 +218,8 @@ fn main() -> Result<()> {
             png,
             scale,
             unshroud,
+            sound,
+            sounds,
         } => {
             let mut data = open_data(cli.data)?;
             // A campaign name, or a path to a scenario's .INI file.
@@ -226,7 +246,33 @@ fn main() -> Result<()> {
                 determinism,
                 &log,
                 png.as_deref().map(|p| (p, scale, unshroud)),
+                sound.as_deref(),
+                sounds,
             )
+        }
+        Command::Aud { name, wav } => {
+            let mut data = open_data(cli.data)?;
+            let bytes = data.read(&name)?;
+            let aud = td_formats::Aud::from_bytes(&bytes)?;
+            let channels = if aud.stereo { 2 } else { 1 };
+            let frames = aud.samples.len() / channels;
+            let peak = aud
+                .samples
+                .iter()
+                .map(|s| s.unsigned_abs())
+                .max()
+                .unwrap_or(0);
+            println!(
+                "{name}: {} Hz, {}, {frames} samples ({:.2} s), peak {peak}",
+                aud.rate,
+                if aud.stereo { "stereo" } else { "mono" },
+                frames as f64 / f64::from(aud.rate.max(1)),
+            );
+            if let Some(path) = wav {
+                fs::write(&path, wav_bytes(aud.rate, aud.stereo, &aud.samples))
+                    .with_context(|| format!("writing {}", path.display()))?;
+            }
+            Ok(())
         }
         Command::Shp(cmd) => {
             let mut data = open_data(cli.data)?;
@@ -323,4 +369,27 @@ fn open_data(dir: Option<PathBuf>) -> Result<td_assets::GameData> {
 
 fn open(path: &Path) -> Result<MixArchive<std::io::BufReader<fs::File>>> {
     MixArchive::open(path).with_context(|| format!("reading {}", path.display()))
+}
+
+/// Sound as a 16-bit PCM WAV file (interleaved if stereo).
+pub(crate) fn wav_bytes(rate: u32, stereo: bool, samples: &[i16]) -> Vec<u8> {
+    let channels: u16 = if stereo { 2 } else { 1 };
+    let data_len = (samples.len() * 2) as u32;
+    let mut out = Vec::with_capacity(44 + data_len as usize);
+    out.extend(b"RIFF");
+    out.extend((36 + data_len).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    out.extend(16u32.to_le_bytes());
+    out.extend(1u16.to_le_bytes());
+    out.extend(channels.to_le_bytes());
+    out.extend(rate.to_le_bytes());
+    out.extend((rate * u32::from(channels) * 2).to_le_bytes());
+    out.extend((channels * 2).to_le_bytes());
+    out.extend(16u16.to_le_bytes());
+    out.extend(b"data");
+    out.extend(data_len.to_le_bytes());
+    for s in samples {
+        out.extend(s.to_le_bytes());
+    }
+    out
 }

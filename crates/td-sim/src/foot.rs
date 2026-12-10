@@ -903,8 +903,9 @@ impl World {
                         } else if self.infantry[id].foot.try_try_again > 0 {
                             self.infantry[id].foot.try_try_again -= 1;
                         } else {
-                            // (A complaint is heard, and one trying to enter
-                            // something gives up; entering isn't ported.)
+                            // (One trying to enter something gives up;
+                            // entering isn't ported. The complaint for a new
+                            // order never plays: nothing sets IsNewNavCom.)
                             self.infantry[id].foot.is_new_nav_com = false;
                         }
                         self.infantry_stop_driver(id);
@@ -1009,6 +1010,11 @@ impl World {
                 td_data::DO_GESTURE2
             };
             self.infantry_do_action(id, gesture, false);
+            // Rambo is gung-ho as he gets out.
+            if self.infantry[id].class().name == "RMBO" {
+                let coord = self.infantry[id].coord;
+                self.sound_effect("RAMBO_ROCK", coord);
+            }
             let cell = coord_cell(self.infantry[id].coord);
             if self.cells[usize::from(cell)].spots & 0x1F == 0x1F {
                 self.incoming(cell, 0, true, false);

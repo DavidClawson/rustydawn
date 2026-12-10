@@ -1166,6 +1166,7 @@ impl World {
         self.tiberium[h] += tiberium;
         if self.tiberium[h] > self.capacity[h] {
             self.tiberium[h] = self.capacity[h];
+            self.houses[h].is_maxed_out = true;
         }
         self.harvested_credits[h] += tiberium;
     }
@@ -1190,6 +1191,8 @@ impl World {
             if !inanger {
                 self.credits[h] += spill;
                 spill = 0;
+            } else {
+                self.houses[h].is_maxed_out = true;
             }
         }
         spill

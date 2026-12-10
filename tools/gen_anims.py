@@ -64,6 +64,13 @@ def shape_name(var, v):
     return v
 
 
+def sound(var, v):
+    """A VocType name without VOC_ (NONE for silence)."""
+    if not re.fullmatch(r"VOC_\w+", v):
+        fail(f"{var}: bad sound {v}")
+    return f'"{v[4:]}"'
+
+
 def anim(var, v):
     if v == "ANIM_NONE":
         return -1
@@ -91,7 +98,7 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"damage: {number(var, a['damage'], 0, 0xFFFF)}, delay: {number(var, a['delaytime'], 0, 255)}, "
         f"start: {number(var, a['start'], 0, 0x7FFF)}, loop_start: {number(var, a['loopstart'], 0, 0x7FFF)}, "
         f"loop_end: {number(var, a['loopend'], -1, 0x7FFF)}, stages: {number(var, a['stages'], -1, 0x7FFF)}, "
-        f"loops: {number(var, a['loops'], -1, 127)}, chain_to: {anim(var, a['chainto'])}, "
+        f"loops: {number(var, a['loops'], -1, 127)}, sound: {sound(var, a['sound'])}, chain_to: {anim(var, a['chainto'])}, "
         f"virtual_stages: {number(var, a['virtualstages'], -1, 0x7FFF)}, "
         f"virtual_anim: {anim(var, a['virtualanim'])} }}, // {enum_name} ({var})"
     )

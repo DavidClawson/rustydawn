@@ -737,6 +737,11 @@ impl World {
         match self.buildings[id].missions.status {
             INITIAL => {
                 self.begin_mode(id, td_data::BSTATE_CONSTRUCTION, self.scenario_init > 0);
+                // The player's buildings are heard going up.
+                if self.buildings[id].house == self.scenario.player {
+                    let coord = self.buildings[id].coord;
+                    self.sound_effect("CONSTRUCTION", coord);
+                }
                 self.buildings[id].missions.status = DURING;
             }
             DURING if self.buildings[id].ready_to_commence => {

@@ -231,6 +231,14 @@ pub struct HouseState {
     /// Holds off the player's "base under attack" warning, and the
     /// "attacked" house triggers with it (C++ `SpeakAttackDelay`).
     pub speak_attack_delay: crate::mission::Countdown,
+    /// How long until the player can next be told of running out of money,
+    /// of needing silos, and of low power (C++ `SpeakMoneyDelay`,
+    /// `SpeakMaxedDelay`, `SpeakPowerDelay`).
+    pub speak_money_delay: crate::mission::Countdown,
+    pub speak_maxed_delay: crate::mission::Countdown,
+    pub speak_power_delay: crate::mission::Countdown,
+    /// Tiberium was lost for want of room to store it (C++ `IsMaxedOut`).
+    pub is_maxed_out: bool,
     /// The kinds of soldier, vehicle and aircraft the house had at its last
     /// turn, one bit per type, and those of them not in limbo (C++ `IScan`,
     /// `UScan`, `AScan`, `ActiveIScan` and so on); the `new_` ones gather
@@ -277,6 +285,11 @@ impl Default for HouseState {
             alert_time: Countdown::new(0, 0),
             just_built: None,
             speak_attack_delay: Countdown::new(0, 1),
+            // Two minutes (Normalize_Delay(SPEAK_DELAY) at game speed 3).
+            speak_money_delay: Countdown::new(0, 3600),
+            speak_maxed_delay: Countdown::new(0, 1),
+            speak_power_delay: Countdown::new(0, 1),
+            is_maxed_out: false,
             iscan: 0,
             uscan: 0,
             ascan: 0,
