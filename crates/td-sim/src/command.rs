@@ -620,10 +620,14 @@ impl World {
             ObjectRef::Unit(i) => self.unit_enter_idle_mode(i, false),
             ObjectRef::Infantry(i) => self.infantry_enter_idle_mode(i),
             ObjectRef::Aircraft(i) => self.aircraft_enter_idle_mode(i),
-            ObjectRef::Building(_)
-            | ObjectRef::Terrain(_)
-            | ObjectRef::Anim(_)
-            | ObjectRef::Bullet(_) => {}
+            // A building goes back to its idle animation, and guards.
+            // port: BUILDING.CPP BuildingClass::Enter_Idle_Mode (not initial)
+            ObjectRef::Building(i) => {
+                let init = self.scenario_init > 0;
+                self.begin_mode(i, td_data::BSTATE_IDLE, init);
+                self.assign_mission(object, Mission::Guard);
+            }
+            ObjectRef::Terrain(_) | ObjectRef::Anim(_) | ObjectRef::Bullet(_) => {}
         }
     }
 }

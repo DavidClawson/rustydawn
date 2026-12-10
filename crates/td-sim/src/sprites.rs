@@ -6,7 +6,10 @@
 //! logic has run: animations are on their first frame, nothing is moving, firing,
 //! harvesting or recoiling, and doors are shut.
 
-use td_data::{BSTATE_ACTIVE, BSTATE_AUX1, BSTATE_AUX2, BSTATE_IDLE, DO_STAND_READY, DO_WALK};
+use td_data::{
+    BSTATE_ACTIVE, BSTATE_AUX1, BSTATE_AUX2, BSTATE_CONSTRUCTION, BSTATE_IDLE, DO_STAND_READY,
+    DO_WALK,
+};
 
 use crate::anim::Anim;
 use crate::building::Building;
@@ -30,6 +33,8 @@ pub enum Art {
     Wake,
     /// `WEAP2.SHP`: the weapons factory's door, drawn over the building.
     WarFactoryDoor,
+    /// `NAMEMAKE.SHP`: a building going up.
+    BuildUp(i8),
     /// `NAME.SHP` of an animation type.
     Anim(i8),
 }
@@ -152,12 +157,20 @@ pub fn anim_sprite(a: &Anim) -> Sprite {
 }
 
 /// A building's shapes: the building, then (weapons factory only) its door.
+/// A building going up is drawn from its going-up shape, at its animation
+/// stage, and without the door.
+///
+/// Not ported yet: a building coming down plays its going-up shape
+/// backwards.
 ///
 /// port: BUILDING.CPP BuildingClass::Draw_It, BuildingClass::Remap_Table
 pub fn building_sprites(b: &Building, frame_count: u16) -> Vec<Sprite> {
     let class = b.class();
     let at = coord_pixel(b.center_coord());
     let remap = b.house.remap(false);
+    if b.bstate == Some(BSTATE_CONSTRUCTION) {
+        return vec![techno(Art::BuildUp(class.id), b.stage.stage, at, remap)];
+    }
     let mut out = vec![techno(
         Art::Building(class.id),
         building_frame(b, frame_count),
@@ -165,7 +178,8 @@ pub fn building_sprites(b: &Building, frame_count: u16) -> Vec<Sprite> {
         remap,
     )];
     if class.name == "WEAP" && b.strength > 1 {
-        let door = if b.health_ratio() < 0x0080 { 10 } else { 0 };
+        let damaged = if b.health_ratio() < 0x0080 { 10 } else { 0 };
+        let door = b.door.stage() + damaged;
         out.push(techno(Art::WarFactoryDoor, door, at, remap));
     }
     out

@@ -17,7 +17,8 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # no tools/__pycache__ from importing cpp_source
 from cpp_source import (armor, boolean, call_args, check_macros, constructor_params,
-                        enum_values, fail, weapon, ini_name, integer, objects, pointers, preprocess,
+                        enum_values, fail, weapon, ini_name, integer, objects, ownable, pointers,
+                        preprocess,
                         read_source,
                         strip_comments, text_id)
 
@@ -81,7 +82,9 @@ for param, arg in [("int risk", "risk"), ("int reward", "reward"), ("bool is_leg
                    ("unsigned short strength", "strength"), ("ArmorType armor", "armor"),
                    ("int sightrange", "sightrange"), ("MPHType maxspeed", "maxSpeed"),
                    ("bool is_crushable", "is_crushable"), ("bool is_crew", "is_crew"),
-                   ("bool is_transporter", "is_transporter"), ("bool is_immune", "is_immune")]:
+                   ("bool is_transporter", "is_transporter"), ("bool is_immune", "is_immune"),
+                   ("bool is_buildable", "is_buildable"), ("int cost", "cost"),
+                   ("int scenario", "scenario"), ("int ownable", "ownable")]:
     if passed.get(param) != arg:
         fail(f"UnitTypeClass passes {passed.get(param)} as TechnoTypeClass's {param}, expected {arg}")
 body = after[base.end():]
@@ -159,7 +162,9 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"max_speed: {mph(var, a['maxSpeed'])}, rot: {integer(var, a['rot'], 0, 255)}, "
         f"is_crushable: {boolean(var, a['is_crushable'])}, explosion: {anim(var, a['exp'])}, "
         f"is_crew: {boolean(var, a['is_crew'])}, is_transporter: {boolean(var, a['is_transporter'])}, "
-        f"is_fire_anim: {boolean(var, a['is_fire_anim'])}, is_immune: {boolean(var, a['is_immune'])} }}, "
+        f"is_fire_anim: {boolean(var, a['is_fire_anim'])}, is_immune: {boolean(var, a['is_immune'])}, "
+        f"is_buildable: {boolean(var, a['is_buildable'])}, cost: {integer(var, a['cost'], 0, 0x7FFF)}, "
+        f"scenario: {integer(var, a['scenario'], 0, 255)}, ownable: {ownable(var, a['ownable'], defines)} }}, "
         f"// {enum_name} ({var})"
     )
 

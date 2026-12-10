@@ -89,16 +89,17 @@ impl World {
                 }
             }
         }
-        // (Every building is locked down once placed, and none is in limbo.)
+        // (Every building is locked down once placed; one in limbo, waiting
+        // in its factory, never has been.)
         for (_, b) in self.buildings.iter() {
-            if counts(b.house, b.discovered) {
+            if !b.is_in_limbo && counts(b.house, b.discovered) {
                 self.new_bscan[b.house as usize] |= 1 << b.btype;
                 self.houses[b.house as usize].new_active_bscan |= 1 << b.btype;
             }
         }
         self.map_logic();
-        // Not ported yet: the teams' turns before the objects', and the
-        // factories' turns.
+        self.factories_ai();
+        // Not ported yet: the teams' turns before the objects'.
         for house in House::ALL {
             self.house_ai(house);
         }
@@ -341,13 +342,26 @@ impl World {
     /// The animation rate for a building animation: construction and idle loops
     /// follow the game speed.
     fn bstate_rate(&self, id: usize, bstate: usize) -> u8 {
-        let rate = i32::from(self.buildings[id].class().anims[bstate].rate);
+        let rate = i32::from(self.anim_control(id, bstate).rate);
         let rate = if bstate == BSTATE_CONSTRUCTION || bstate == BSTATE_IDLE {
             self.normalize_delay(rate)
         } else {
             rate
         };
         rate as u8
+    }
+
+    /// A building's animation sequence for a state; going up follows the
+    /// art.
+    ///
+    /// port: BUILDING.CPP BuildingClass::Fetch_Anim_Control
+    pub(crate) fn anim_control(&self, id: usize, bstate: usize) -> td_data::BuildingAnim {
+        let b = &self.buildings[id];
+        if bstate == BSTATE_CONSTRUCTION {
+            self.buildup_anims[b.btype as usize]
+        } else {
+            b.class().anims[bstate]
+        }
     }
 
     /// Asks a building to play an animation. It starts at once only for the
@@ -363,7 +377,7 @@ impl World {
             b.bstate = Some(bstate);
             b.queued_bstate = None;
             let class = b.class();
-            let ctrl = class.anims[bstate];
+            let ctrl = self.anim_control(id, bstate);
             let mut rate = i32::from(ctrl.rate);
             if class.is_regulated && bstate != BSTATE_CONSTRUCTION {
                 rate = self.normalize_delay(rate);
@@ -383,6 +397,7 @@ impl World {
     ///
     /// port: BUILDING.CPP BuildingClass::AI
     fn building_ai(&mut self, id: usize) {
+        let ctrl = self.buildings[id].bstate.map(|s| self.anim_control(id, s));
         let b = &mut self.buildings[id];
         let class = b.class();
         let stage_changed = b.stage.graphic_logic();
@@ -393,7 +408,6 @@ impl World {
             Some(Mission::Construction | Mission::Deconstruction)
         );
         if (!class.is_turret_equipped && class.name != "OBLI") || building_up {
-            let ctrl = b.bstate.map(|s| class.anims[s]);
             if stage_changed {
                 // Not ported: the MCV deploy special case.
                 if let Some(ctrl) = ctrl {
@@ -412,9 +426,10 @@ impl World {
         }
         if to_loop && let Some(bstate) = self.buildings[id].bstate {
             let rate = self.bstate_rate(id, bstate);
+            let start = self.anim_control(id, bstate).start;
             let b = &mut self.buildings[id];
             b.stage.set_rate(rate);
-            b.stage.stage = class.anims[bstate].start as u16;
+            b.stage.stage = start as u16;
         }
         let frame = self.frame;
         let b = &mut self.buildings[id];
@@ -426,8 +441,9 @@ impl World {
         }
 
         self.mission_ai(ObjectRef::Building(id));
-        // TechnoClass::AI: reload.
+        // TechnoClass::AI: the door, and reloading.
         let b = &mut self.buildings[id];
+        b.door.ai();
         if b.arms.arm != 0 {
             b.arms.arm -= 1;
         }
@@ -441,9 +457,10 @@ impl World {
         {
             b.bstate = Some(queued);
             let rate = self.bstate_rate(id, queued);
+            let start = self.anim_control(id, queued).start;
             let b = &mut self.buildings[id];
             b.stage.set_rate(rate);
-            b.stage.stage = class.anims[queued].start as u16;
+            b.stage.stage = start as u16;
         }
 
         // Its power output follows its strength.
@@ -491,10 +508,13 @@ impl World {
             }
         }
 
+        // A factory lets out what it has finished.
+        self.building_factory_exit(id);
+
         // The computer repairs a badly damaged building if it can afford to,
         // and otherwise, if angry, may sell it off (more likely in later
         // missions).
-        // Not ported yet: repairing, selling, and the computer's production.
+        // Not ported yet: repairing and selling.
         let b = &self.buildings[id];
         let house = b.house;
         if !self.is_human(house) && !building_up {
@@ -518,15 +538,7 @@ impl World {
             }
             // A factory, once the house is started, builds what the house
             // suggests while there is money for it.
-            let h = house as usize;
-            debug_assert!(
-                !(matches!(
-                    class.name,
-                    "FACT" | "PYLE" | "HAND" | "WEAP" | "AFLD" | "HPAD"
-                ) && self.houses[h].is_started
-                    && self.credits[h] + self.tiberium[h] > 10),
-                "the computer's production isn't ported"
-            );
+            self.building_factory_start(id);
         }
 
         let b = &mut self.buildings[id];
@@ -626,6 +638,12 @@ impl World {
             }
             Some(Mission::Enter) if let ObjectRef::Aircraft(i) = object => {
                 self.aircraft_mission_enter(i)
+            }
+            Some(Mission::Construction) if let ObjectRef::Building(i) = object => {
+                self.building_mission_construction(i)
+            }
+            Some(Mission::Unload) if let ObjectRef::Building(i) = object => {
+                self.building_mission_unload(i)
             }
             Some(Mission::Repair) if let ObjectRef::Building(i) = object => {
                 self.building_mission_repair(i)

@@ -5,7 +5,7 @@
 //!
 //! port: BUILDING.CPP BuildingClass, BDATA.CPP BuildingTypeClass (placement)
 
-use td_data::{BSTATE_IDLE, BuildingType, OverlayType, SmudgeType};
+use td_data::{BSTATE_CONSTRUCTION, BSTATE_IDLE, BuildingType, OverlayType, SmudgeType};
 use td_formats::{Profile, atoi, strtok};
 
 use crate::combat::Arms;
@@ -83,6 +83,15 @@ pub struct Building {
     pub cargo: Vec<ObjectRef>,
     /// The scenario trigger attached to it (C++ `ObjectClass::Trigger`).
     pub trigger: Option<usize>,
+    /// Off the map: made by a factory and not yet placed (C++ `IsInLimbo`).
+    pub is_in_limbo: bool,
+    /// The weapons factory's door (C++ DoorClass).
+    pub door: crate::aircraft::Door,
+    /// What it is building, as a factory (C++ `Factory`).
+    pub factory: Option<usize>,
+    /// Holds back letting out a finished item that had nowhere to go (C++
+    /// `PlacementDelay`).
+    pub placement_delay: Countdown,
 }
 
 impl Building {
@@ -120,6 +129,10 @@ impl Building {
             is_tethered: false,
             cargo: Vec::new(),
             trigger: None,
+            is_in_limbo: false,
+            door: crate::aircraft::Door::default(),
+            factory: None,
+            placement_delay: Countdown::new(frame, 0),
         }
     }
 }
@@ -280,43 +293,126 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             }
             continue;
         }
+        // (Checked before taking a slot, which comes to the same.)
         if class.name != "FACT" && !legal_placement(class, origin, &bounds) {
             continue;
         }
-        if let Some((bib, at)) = bib_and_offset(class, origin) {
-            let at = cell_coord(at as CellNumber);
-            smudge::mark_down(&mut world.cells, &bounds, bib, at, Some(house), true);
-        }
         let mut building = Building::new(class, house, coord, facing, world.frame);
+        building.is_in_limbo = true;
         building.strength =
             fixed_to_cardinal(u32::from(class.max_strength), strength as u32) as i16;
         if let Ok(id) = world.buildings.alloc(building) {
-            let object = ObjectRef::Building(id);
-            world.place_down(object);
-            world.mark_threat(object, true);
-            world.layer_add(object);
-            world.logic.push(object);
-            // Enter_Idle_Mode while the scenario loads: idle and guarding, not
-            // under construction.
-            let frame = world.frame;
-            world.begin_mode(id, BSTATE_IDLE, true);
-            world.buildings[id].missions.assign(Mission::Guard);
-            world.buildings[id].missions.commence(frame);
-            // A computer house's building is revealed to it at once; the player's
-            // only if it went up where they can see.
-            let human = world.is_human(house);
-            let seen = world.cells[usize::from(cell)].is_visible(house);
-            if human && seen && world.discovered_by(object) & house.bit() == 0 {
-                world.revealed(object, house);
-            }
-            if !human {
-                world.revealed(object, house);
-            }
+            // (The whole load runs under ScenarioInit.)
+            world.scenario_init += 1;
+            let placed = world.building_unlimbo(id, coord, facing);
+            world.scenario_init -= 1;
+            debug_assert!(
+                placed,
+                "while a scenario loads, a building that fits is placed"
+            );
             // The trigger is attached once it is placed and revealed.
             world.buildings[id].trigger = world.attach_trigger(trigger);
-            // BuildingClass::Unlimbo: the house knows it has one at once.
-            world.bscan[house as usize] |= 1 << class.id;
         }
+    }
+}
+
+impl World {
+    /// A new building for the house, in limbo: `new BuildingClass`, which
+    /// rolls for a lemon (that a building never is) and tells the house it
+    /// has one. None if every slot is taken.
+    ///
+    /// port: BDATA.CPP BuildingTypeClass::Create_One_Of, BUILDING.CPP
+    /// BuildingClass::BuildingClass, HOUSE.CPP HouseClass::Tracking_Add
+    pub(crate) fn create_building(&mut self, class: &BuildingType, house: House) -> Option<usize> {
+        let mut building = Building::new(class, house, 0xFFFF_FFFF, 0, self.frame);
+        building.is_in_limbo = true;
+        let id = self.buildings.alloc(building).ok()?;
+        let _ = self.roll_lemon(house);
+        self.bscan[house as usize] |= 1 << class.id;
+        Some(id)
+    }
+
+    /// Whether the building fits at `cell` now: its footprint and bib all on
+    /// the map and generally clear (as everything is while a scenario
+    /// loads).
+    ///
+    /// port: BDATA.CPP BuildingTypeClass::Legal_Placement
+    pub(crate) fn legal_placement(&self, class: &BuildingType, cell: CellNumber) -> bool {
+        let init = self.scenario_init > 0;
+        placement_cells(class, i32::from(cell))
+            .into_iter()
+            .all(|c| self.bounds.contains(c) && self.cells[c as usize].is_generally_clear(init))
+    }
+
+    /// Puts a building from limbo onto the map with its corner at `coord`,
+    /// facing `dir`, if it fits: its bib goes down first. While a scenario
+    /// loads it starts idle and guarding, and nothing stops it; otherwise
+    /// it starts going up. A computer house's building is revealed to it at
+    /// once; the player's only if it went up where they can see.
+    ///
+    /// Not ported: the house's factory counts and base centre, and the
+    /// sidebar.
+    ///
+    /// port: BUILDING.CPP BuildingClass::Unlimbo, TECHNO.CPP TechnoClass::Unlimbo,
+    /// OBJECT.CPP ObjectClass::Unlimbo, BUILDING.CPP BuildingClass::Mark (MARK_DOWN),
+    /// BuildingClass::Can_Enter_Cell, BuildingClass::Enter_Idle_Mode (initial)
+    pub(crate) fn building_unlimbo(&mut self, id: usize, coord: Coordinate, dir: Dir) -> bool {
+        let init = self.scenario_init > 0;
+        let b = &self.buildings[id];
+        let (class, house) = (b.class(), b.house);
+        debug_assert!(!class.is_wall, "walls are overlays");
+        if !b.is_in_limbo || (!init && !self.legal_placement(class, coord_cell(coord))) {
+            return false;
+        }
+        // BuildingTypeClass::Coord_Fixup: snap to the cell's corner.
+        let coord = coord & 0xFF00_FF00;
+        let cell = coord_cell(coord);
+        let b = &mut self.buildings[id];
+        b.is_in_limbo = false;
+        b.coord = coord;
+        // Checked again once down, which for the construction yard means
+        // only its corner cell.
+        let fits = if class.name == "FACT" {
+            self.cells[usize::from(cell)].is_generally_clear(init)
+        } else {
+            self.legal_placement(class, cell)
+        };
+        if !fits {
+            return false;
+        }
+        if let Some((bib, at)) = bib_and_offset(class, i32::from(cell)) {
+            let at = cell_coord(at as CellNumber);
+            let bounds = self.bounds;
+            smudge::mark_down(&mut self.cells, &bounds, bib, at, Some(house), init);
+        }
+        let object = ObjectRef::Building(id);
+        self.place_down(object);
+        self.mark_threat(object, true);
+        self.layer_add(object);
+        self.logic.push(object);
+        self.buildings[id].facing = Facing::new(dir);
+        let frame = self.frame;
+        if init {
+            self.begin_mode(id, BSTATE_IDLE, true);
+            self.buildings[id].missions.assign(Mission::Guard);
+        } else {
+            self.begin_mode(id, BSTATE_CONSTRUCTION, false);
+            self.buildings[id].missions.assign(Mission::Construction);
+        }
+        self.buildings[id].missions.commence(frame);
+        // The house knows it has one at once.
+        self.bscan[house as usize] |= 1 << class.id;
+        self.houses[house as usize].active_bscan |= 1 << class.id;
+        self.buildings[id].last_strength = 0;
+        let human = self.is_human(house);
+        let seen = self.cells[usize::from(cell)].is_visible(house);
+        if human && seen && self.discovered_by(object) & house.bit() == 0 {
+            self.revealed(object, house);
+        }
+        if !human {
+            self.revealed(object, house);
+        }
+        true
     }
 }
 

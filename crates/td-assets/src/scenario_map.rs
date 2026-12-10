@@ -39,6 +39,8 @@ pub struct TheaterArt {
     infantry: Vec<Option<Shp>>,
     wake: Option<Shp>,
     war_factory_door: Option<Shp>,
+    /// `NAMEMAKE.SHP`: a building going up. Not every building has one.
+    buildups: Vec<Option<Shp>>,
     anims: Vec<Option<Shp>>,
     /// Building, unit and infantry shapes whose file isn't in the archives.
     pub missing_objects: Vec<String>,
@@ -142,6 +144,14 @@ impl TheaterArt {
         let mut extras = objects(vec!["WAKE.SHP".into(), "WEAP2.SHP".into()])?.into_iter();
         let (wake, war_factory_door) = (extras.next().flatten(), extras.next().flatten());
         let anims = objects(ANIMS.iter().map(|a| format!("{}.SHP", a.name)).collect())?;
+        let mut buildups = Vec::with_capacity(BUILDINGS.len());
+        for b in &BUILDINGS {
+            let name = format!("{}MAKE.SHP", b.name);
+            buildups.push(match data.try_read(&name)? {
+                Some(bytes) => Some(Shp::from_bytes(bytes).with_context(|| name.clone())?),
+                None => None,
+            });
+        }
 
         let pal_name = format!("{}.PAL", theater.root());
         let palette = Palette::from_bytes(&data.read(&pal_name)?).context(pal_name)?;
@@ -158,6 +168,7 @@ impl TheaterArt {
             infantry,
             wake,
             war_factory_door,
+            buildups,
             anims,
             missing_objects,
             palette,
@@ -198,6 +209,7 @@ impl TheaterArt {
             Art::Infantry(id) => Self::shape(&self.infantry, id),
             Art::Wake => self.wake.as_ref(),
             Art::WarFactoryDoor => self.war_factory_door.as_ref(),
+            Art::BuildUp(id) => Self::shape(&self.buildups, id),
             Art::Anim(id) => Self::shape(&self.anims, id),
         }
     }
@@ -214,6 +226,10 @@ impl TemplateArt for TheaterArt {
 
     fn terrain_frames(&self, ttype: i8) -> Option<u16> {
         self.terrain(ttype).map(Shp::frame_count)
+    }
+
+    fn buildup_frames(&self, btype: i8) -> Option<u16> {
+        Self::shape(&self.buildups, btype).map(Shp::frame_count)
     }
 }
 

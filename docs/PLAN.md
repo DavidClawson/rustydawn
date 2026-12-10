@@ -939,3 +939,42 @@ queues, patrols, pathfinding, AI fixes, ...
   - Not ported yet: the cargo plane, and vehicles boarding transports.
     SCG09EA's gunboat reinforcement isn't reached in 3,000 ticks, so only
     the test map checks it in a team.
+- **Phase 5, fifth slice (2026-12-09): the computer's production:**
+  - Factories (`FactoryClass`): the item is made at once, in limbo, and
+    paid for in 108 steps at a rate set by its build time
+    (`Time_To_Build`: cost, the computer's buildings slower on normal
+    difficulty, Nod's vehicles a quarter quicker, longer short of power),
+    each step held back until the money is there. A factory outlives its
+    building, as in the original.
+  - What to build (`Suggest_New_Object`): soldiers and vehicles the house's
+    teams and prebuilt team types want, less the teamless ones standing
+    about, picked at random among the most wanted it can build and afford;
+    a harvester first for the computer with a refinery and none. Counts
+    against `MaxUnit`/`MaxBuilding` as the original keeps them.
+  - Letting it out (`Exit_Object`): soldiers walk from the barracks or hand
+    of Nod to the first free exit cell; vehicles start inside the weapons
+    factory, which opens its door, clears the way, drives them out on their
+    track and closes it (`Mission_Unload`, the door). A vehicle being let
+    out is listed after the factory, which draws it.
+  - The construction yard rebuilds the base: `[Base]` and
+    `Next_Buildable`; friendly units on the site are asked to move off
+    first (`Flush_For_Placement`); the building is set down mid-game
+    (`Unlimbo` now places scenario and built buildings alike), plays its
+    going-up animation (its length from each `MAKE.SHP`, drawn from that
+    shape), then opens (`Mission_Construction`, `Grand_Opening`, with the
+    refinery's free harvester) facing its `StartFace`.
+  - Found along the way: a building's `Enter_Idle_Mode` (idle animation and
+    guard), which the weapons factory needs after each vehicle. Data:
+    costs, tech levels, owners, buildability, exits and start facings,
+    checked against the source by the generators.
+  - Result: `HAND.INI`, `PYLE.INI`, `WEAP.INI` and `BASE.INI` match the
+    real game for 3,000 ticks, as do the other test maps. Campaign maps
+    matching for 300 ticks: 27, up from 17 (SCB02EA, SCB05EA, SCB07EB,
+    SCB10EA, SCG03EA, SCG04EA, SCG05EB, SCG05WB, SCG07EA, SCG12EB);
+    SCB02EB and SCB03EA match for longer.
+  - A debug build now stops on 6 of 71 campaign maps, down from 35: the
+    computer's repairs (2), calling defenders (2), the cargo plane (1) and
+    a team mission aimed at an object (1).
+  - Not ported yet: the airstrip's deliveries (the cargo plane), the base
+    defending a building site from an enemy, a building going up in radio
+    contact with its builder, and the player's production (the sidebar).

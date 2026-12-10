@@ -836,7 +836,7 @@ impl World {
         let mut best = None;
         let mut bestdist = -1;
         for (b, building) in self.buildings.iter() {
-            if building.house != a.house {
+            if building.is_in_limbo || building.house != a.house {
                 continue;
             }
             let mut dist = distance(a.coord, self.object_target_coord(ObjectRef::Building(b)));

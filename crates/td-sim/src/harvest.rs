@@ -980,7 +980,7 @@ impl World {
     /// Drives a fixed track: into or out of a refinery.
     ///
     /// port: DRIVE.CPP DriveClass::Force_Track
-    fn force_track(&mut self, id: usize, track: i32, coord: Coordinate) {
+    pub(crate) fn force_track(&mut self, id: usize, track: i32, coord: Coordinate) {
         let drive = &mut self.units[id].drive;
         drive.track_number = track;
         drive.track_index = 0;

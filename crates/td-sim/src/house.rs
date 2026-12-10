@@ -206,6 +206,11 @@ pub struct HouseState {
     pub is_started: bool,
     /// The computer sends its autocreate teams (C++ `IsAlerted`).
     pub is_alerted: bool,
+    /// The most units it may have before it stops building (C++ `MaxUnit`):
+    /// see `World::cur_units` for how they are counted.
+    pub max_unit: usize,
+    /// The most buildings it may have (C++ `MaxBuilding`).
+    pub max_building: usize,
     /// The player has found one of the house's objects, for its "house
     /// discovered" triggers (C++ `IsDiscovered`).
     pub is_discovered: bool,
@@ -262,6 +267,8 @@ impl Default for HouseState {
             blockage: 0,
             is_started: false,
             is_alerted: false,
+            max_unit: 0,
+            max_building: 0,
             is_discovered: false,
             buildings_lost: 0,
             units_lost: 0,
@@ -291,6 +298,25 @@ impl Default for HouseState {
 /// Each house's starting money: `Credits` in its section, in hundreds.
 ///
 /// port: HOUSE.CPP HouseClass::Read_INI (Credits)
+/// A house's unit limit: its `MaxUnit` (by default a quarter of `UNIT_MAX`),
+/// never under 150.
+///
+/// port: HOUSE.CPP HouseClass::Read_INI
+pub fn read_max_unit(ini: &td_formats::Profile, house: House) -> usize {
+    let each_unit_max = (crate::world::UNIT_MAX / 4) as i32;
+    ini.int(house.ini_name(), "MaxUnit", each_unit_max).max(150) as usize
+}
+
+/// How many buildings the house may have: `MaxBuilding`, a quarter of all
+/// there may be if not given, never under 150.
+///
+/// port: HOUSE.CPP HouseClass::Read_INI
+pub fn read_max_building(ini: &td_formats::Profile, house: House) -> usize {
+    let each_building_max = (crate::world::BUILDING_MAX / 4) as i32;
+    ini.int(house.ini_name(), "MaxBuilding", each_building_max)
+        .max(150) as usize
+}
+
 pub fn read_credits(ini: &td_formats::Profile) -> [i32; House::ALL.len()] {
     House::ALL.map(|house| ini.int(house.ini_name(), "Credits", 0) * 100)
 }

@@ -10,6 +10,7 @@
 
 pub mod aircraft;
 pub mod anim;
+pub mod base;
 pub mod building;
 pub mod bullet;
 pub mod cargo;
@@ -19,6 +20,7 @@ pub mod coord;
 pub mod defense;
 pub mod dir;
 pub mod drive;
+pub mod factory;
 pub mod fixed;
 pub mod fly;
 pub mod foot;

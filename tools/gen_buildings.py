@@ -22,7 +22,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # no tools/__pycache__ from importing cpp_source
 from cpp_source import (armor, boolean, call_args, check_macros, constructor_params, define,
                         enum_values, evaluate, fail, weapon, ini_name, integer, lib_consts, objects,
-                        pointers, read_source, strip_comments, text_id)
+                        ownable, pointers, read_source, strip_comments, text_id)
 
 src = Path(sys.argv[1])
 check_macros(src)
@@ -77,7 +77,8 @@ for param, arg in [("int risk", "risk"), ("int reward", "reward"), ("bool is_leg
                    ("bool is_buildable", "is_buildable"), ("unsigned short strength", "strength*2"),
                    ("int sightrange", "sightrange"),
                    ("ArmorType armor", "armor"), ("bool is_crew", "is_crew"),
-                   ("bool is_repairable", "is_repairable"), ("bool is_immune", "is_immune")]:
+                   ("bool is_repairable", "is_repairable"), ("bool is_immune", "is_immune"),
+                   ("int cost", "cost"), ("int scenario", "scenario"), ("int ownable", "ownable")]:
     if passed.get(param) != arg:
         fail(f"BuildingTypeClass passes {passed.get(param)} as TechnoTypeClass's {param}, expected {arg}")
 
@@ -155,15 +156,71 @@ MAP_CELL_W = 1 << x_bits
 REFRESH_EOL = int(define(defines, "REFRESH_EOL", "DEFINES.H"))
 arrays = dict(re.findall(r"static short const (\w+)\[\]\s*=\s*\{([^}]*)\};", code))
 
+# The exit lists are written with BDATA.CPP's own XYCELL macro, expanded here as the
+# preprocessor does: textually, with no parentheses round the arguments.
+if define(code, r"XYCELL\(x,y\)", "BDATA.CPP") != "(y*MAP_CELL_W+x)":
+    fail("BDATA.CPP's XYCELL changed")
+
+
+def xycell(text):
+    return re.sub(r"XYCELL\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*\)", r"(\2*MAP_CELL_W+\1)", text)
+
+
+# Exit points are XYP_COORD(x,y) (FUNCTION.H): a pixel offset as a COORDINATE.
+display = (src / "DISPLAY.H").read_text(encoding="latin-1")
+ICON_LEPTON_W = int(define(display, "ICON_LEPTON_W", "DISPLAY.H"))
+ICON_LEPTON_H = int(define(display, "ICON_LEPTON_H", "DISPLAY.H"))
+if define(display, "CELL_PIXEL_W", "DISPLAY.H") != "ICON_PIXEL_W" or \
+        define(display, "CELL_PIXEL_H", "DISPLAY.H") != "ICON_PIXEL_H":
+    fail("CELL_PIXEL_W/H aren't ICON_PIXEL_W/H")
+CELL_PIXEL_W = int(define(display, "ICON_PIXEL_W", "DISPLAY.H"))
+CELL_PIXEL_H = int(define(display, "ICON_PIXEL_H", "DISPLAY.H"))
+function_h = (src / "FUNCTION.H").read_text(encoding="latin-1")
+if define(function_h, r"XYP_COORD\(x,y\)", "FUNCTION.H") != (
+        "(unsigned long)(((x)*ICON_LEPTON_W)/CELL_PIXEL_W + ((((y)*ICON_LEPTON_H)/CELL_PIXEL_H)<<16))"):
+    fail("XYP_COORD's definition changed")
+PIXELS = {"CELL_PIXEL_W": CELL_PIXEL_W, "CELL_PIXEL_H": CELL_PIXEL_H}
+
+
+def exit_point(var, arg):
+    m = re.fullmatch(r"XYP_COORD\((.*)\)", arg)
+    if not m:
+        fail(f"{var}: exit point {arg} isn't XYP_COORD(x,y)")
+    x, y = (evaluate(v, PIXELS) for v in call_args("(" + m.group(1) + ")", 0))
+    if x < 0 or y < 0:
+        fail(f"{var}: negative exit point {arg}")
+    return (x * ICON_LEPTON_W) // CELL_PIXEL_W + (((y * ICON_LEPTON_H) // CELL_PIXEL_H) << 16)
+
+
+TO_BUILD = {"RTTI_NONE": "None", "RTTI_BUILDINGTYPE": "Some(BuildKind::Building)",
+            "RTTI_UNITTYPE": "Some(BuildKind::Unit)", "RTTI_INFANTRYTYPE": "Some(BuildKind::Infantry)",
+            "RTTI_AIRCRAFTTYPE": "Some(BuildKind::Aircraft)"}
+
+
+def to_build(var, arg):
+    if arg not in TO_BUILD:
+        fail(f"{var}: unknown tobuild {arg}")
+    return TO_BUILD[arg]
+
+
+def start_face(var, arg):
+    """DIR_N, or a cast number: the facing once built."""
+    if arg == "DIR_N":
+        return 0
+    m = re.fullmatch(r"\(DirType\)\s*(\d+)", arg)
+    if not m or not 0 <= int(m.group(1)) <= 255:
+        fail(f"{var}: unknown sframe {arg}")
+    return int(m.group(1))
+
 
 def offsets(var, arg):
     """A list argument: NULL (Occupy_List/Overlap_List then return just REFRESH_EOL) or an array."""
     if arg in ("NULL", "(short const *)NULL"):
         return [], "NULL"
-    m = re.fullmatch(r"\(short const \*\)\s*(\w+)", arg)
+    m = re.fullmatch(r"(?:\(short const \*\)\s*)?(\w+)", arg)
     if not m or m.group(1) not in arrays:
         fail(f"{var}: unknown list {arg}")
-    items = [v.strip() for v in arrays[m.group(1)].split(",")]
+    items = [v.strip() for v in xycell(arrays[m.group(1)]).split(",")]
     if items[-1] != "REFRESH_EOL" or "REFRESH_EOL" in items[:-1]:
         fail(f"{m.group(1)} isn't terminated by a single trailing REFRESH_EOL")
     values = [evaluate(v, {"MCW": MAP_CELL_W, "MAP_CELL_W": MAP_CELL_W}) for v in items[:-1]]
@@ -200,6 +257,7 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
     strength = integer(var, a["strength"], 0, 0xFFFF // 2)
     occ, occ_name = offsets(var, a["sizelist"])
     ovl, ovl_name = offsets(var, a["overlap"])
+    exits, _ = offsets(var, a["exitlist"])
     anims = []
     for state in states:
         anims.append(rs_anim(special.get((enum_name, state), anims_default[state])))
@@ -222,7 +280,10 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"power: {integer(var, a['power'], 0, 0x7FFF)}, drain: {integer(var, a['drain'], 0, 0x7FFF)}, "
         f"capacity: {integer(var, a['capacity'], 0, 0x7FFF)}, "
         f"is_crew: {boolean(var, a['is_crew'])}, is_repairable: {boolean(var, a['is_repairable'])}, "
-        f"is_immune: {boolean(var, a['is_immune'])}, "
+        f"is_immune: {boolean(var, a['is_immune'])}, cost: {integer(var, a['cost'], 0, 0x7FFF)}, "
+        f"scenario: {integer(var, a['scenario'], 0, 255)}, ownable: {ownable(var, a['ownable'], defines)}, "
+        f"to_build: {to_build(var, a['tobuild'])}, exit_point: {exit_point(var, a['exitpoint']):#010x}, "
+        f"exit_list: &{exits}, start_face: {start_face(var, a['sframe'])}, "
         f"occupy: &{occ}, overlap: &{ovl}, anims: [{', '.join(anims)}] }}, "
         f"// {enum_name} ({var}: {a['size']}, {occ_name}, {ovl_name})"
     )
@@ -235,7 +296,7 @@ print(f"""// @generated by tools/gen_buildings.py from EA's BDATA.CPP and DEFINE
 // port: BDATA.CPP BuildingTypeClass objects, list arrays, BuildingTypeClass::Pointers[],
 // Width()/Height() and the Anims[] set by the constructor and One_Time's _anims[]
 
-use crate::{{ArmorType, BuildingAnim, BuildingType}};
+use crate::{{ArmorType, BuildingAnim, BuildingType, BuildKind}};
 
 const fn anim(start: i16, count: i16, rate: i16) -> BuildingAnim {{
     BuildingAnim {{ start, count, rate }}

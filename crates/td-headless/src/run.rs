@@ -37,6 +37,19 @@ const BULLET: (i32, &str) = (7, "BULL");
 /// The objects on the map in draw order (ground, air and top layers), as `CNC_Get_Game_State(LAYERS)`
 /// reports them. The frame each object draws with needs the art: a damaged
 /// building's frame depends on how many frames its shape has.
+/// Whether the object is held by radio by a weapons factory letting it out.
+fn in_weapons_factory(world: &World, object: ObjectRef) -> bool {
+    let radio = match object {
+        ObjectRef::Unit(i) => world.units[i].radio,
+        ObjectRef::Infantry(i) => world.infantry[i].radio,
+        ObjectRef::Aircraft(i) => world.aircraft[i].radio,
+        ObjectRef::Building(i) => world.buildings[i].radio,
+        _ => None,
+    };
+    matches!(radio, Some(ObjectRef::Building(b))
+        if world.buildings[b].is_tethered && world.buildings[b].class().name == "WEAP")
+}
+
 fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
     world
         .objects()
@@ -58,6 +71,10 @@ fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
             }
             _ => Some(object),
         })
+        // A vehicle the weapons factory is letting out is drawn by the
+        // factory, after itself.
+        // port: DLLInterface.cpp DLLExportClass::Get_Layer_State
+        .filter(|&object| !in_weapons_factory(world, object))
         // The hovercraft draws its passengers on its deck, so they are
         // listed after it (where they are: nowhere, until put down).
         // port: UNIT.CPP UnitClass::Draw_It (UNIT_HOVER)
@@ -67,6 +84,18 @@ fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
                 && world.units[i].class().name == "LST"
             {
                 drawn.extend(world.units[i].cargo.iter().copied());
+            }
+            // port: BUILDING.CPP BuildingClass::Draw_It (STRUCT_WEAP)
+            if let ObjectRef::Building(i) = object {
+                let b = &world.buildings[i];
+                if b.class().name == "WEAP"
+                    && b.bstate != Some(td_data::BSTATE_CONSTRUCTION)
+                    && b.is_tethered
+                    && let Some(contact @ ObjectRef::Unit(u)) = b.radio
+                    && !world.units[u].is_in_limbo
+                {
+                    drawn.push(contact);
+                }
             }
             drawn
         })
@@ -89,10 +118,8 @@ fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
                 let frames = art
                     .object(Art::Building(b.btype))
                     .map_or(0, |s| s.frame_count());
-                let shape = building_sprites(b, frames)
-                    .iter()
-                    .find(|s| s.art == Art::Building(b.btype))
-                    .map_or(0, |s| s.frame);
+                // The building's own shape comes first.
+                let shape = building_sprites(b, frames).first().map_or(0, |s| s.frame);
                 Record {
                     kind: BUILDING,
                     name: b.class().name,

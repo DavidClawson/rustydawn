@@ -415,8 +415,12 @@ impl World {
             if self.scenario_init == 0 {
                 self.houses[owner as usize].just_built = Some(self.buildings[id].btype);
             }
-            // A scenario's buildings are never under construction.
-            if self.buildings[id].radio.is_none() && house == owner {
+            // One going up opens once it is up.
+            let b = &self.buildings[id];
+            if b.radio.is_none()
+                && house == owner
+                && b.missions.current != Some(crate::mission::Mission::Construction)
+            {
                 self.grand_opening(id);
             }
         }
@@ -586,21 +590,37 @@ impl World {
         DIAG_SHADOW[bits(-(W - 1), W + 1, W - 1, -(W + 1))]
     }
 
-    /// A building's opening: a helipad comes with an aircraft parked on it, an
-    /// Orca for GDI and an attack helicopter for anyone else.
-    ///
-    /// It starts using power. A refinery's free harvester doesn't come while a
-    /// scenario loads.
-    ///
-    /// Not ported: Tiberium storage.
+    /// A building's opening: it starts using power and storing Tiberium. A
+    /// refinery built during the game comes with a free harvester, by its
+    /// south-west corner or (if that's taken) the nearest clear cell, and the
+    /// money back if there's nowhere. A helipad comes with an aircraft parked
+    /// on it, an Orca for GDI and an attack helicopter for anyone else.
     ///
     /// port: BUILDING.CPP BuildingClass::Grand_Opening
-    fn grand_opening(&mut self, building: usize) {
+    pub(crate) fn grand_opening(&mut self, building: usize) {
         let b = &self.buildings[building];
         self.drain[b.house as usize] += i32::from(b.class().drain);
         let (house, capacity) = (b.house, i32::from(b.class().capacity));
         self.adjust_capacity(house, capacity, false);
-        // (A refinery's free harvester only comes once it is built.)
+        let b = &self.buildings[building];
+        if b.class().name == "PROC" && self.scenario_init == 0 {
+            debug_assert!(!self.is_human(house), "the player's refinery isn't ported");
+            let center = i32::from(coord_cell(b.center_coord()));
+            let cell = (center + crate::map::Facing::SW.cell_offset()) as CellNumber;
+            let harv = td_data::UnitType::from_name("HARV").expect("the harvester exists");
+            let Some(u) = self.create_unit(harv, house) else {
+                self.credits[house as usize] += i32::from(harv.cost);
+                return;
+            };
+            const DIR_SW: crate::dir::Dir = 160;
+            if !self.unit_unlimbo(u, crate::coord::cell_coord(cell), DIR_SW, false) {
+                let cell = self.techno_nearby_location(ObjectRef::Building(building));
+                if !self.unit_unlimbo(u, crate::coord::cell_coord(cell), DIR_SW, false) {
+                    self.credits[house as usize] += i32::from(harv.cost);
+                    self.delete_unit(u);
+                }
+            }
+        }
         let b = &self.buildings[building];
         if b.class().name != "HPAD" {
             return;

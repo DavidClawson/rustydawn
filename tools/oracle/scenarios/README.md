@@ -56,6 +56,10 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `TRANTEAM.INI` | Transport helicopters in teams: each side's moves to a waypoint (a clear landing zone near it), unloads for the team and leaves; the soldiers guard. A third, empty and alone, flies to a waypoint by the player's tank and lands. |
 | `HOVER.INI` | Hovercraft bringing reinforcements from the south onto a beach: the player's (two riflemen and a jeep, no team) lands, puts everyone down at once and stalls there with the jeep in front of it, as in the real game; the computer's (two grenadiers in a team) lands beside it, unloads and goes back off the map, and the team guards. Uses `HOVER.BIN`. |
 | `SHIP.INI` | Gunboats brought in by sea: one alone, lent, sails in from the east edge along the top row of water and on across the map; another, in a team, comes in the same way and heads for a waypoint on the water. Uses `SHIP.BIN`. |
+| `HAND.INI` | The computer's hand of Nod, started by a "Production" trigger, builds the riflemen its prebuilt team type wants, one at a time, until its 500 credits run out; they walk out to its exit cells. The team type's grenadiers are GDI-only, so aren't built. |
+| `PYLE.INI` | The same for the computer's barracks (GDI, with the player as Nod): a random mix of riflemen and grenadiers, walking out to the right of a sandbag that blocks the first exit cell. |
+| `WEAP.INI` | The computer's weapons factory builds a team type's jeeps and medium tank in turn: each starts inside, the door opens, it drives out on its track and the door closes behind it. |
+| `BASE.INI` | The computer's construction yard puts back what is missing from its `[Base]` plan: a refinery (which brings a free harvester once up) and then a hand of Nod, each playing its going-up animation. A rifleman of its own stands on each site and is told to move off first, which holds each building back. |
 
 A map can have a command log beside it with the same name ending `.CMD`
 (the format is in `td_sim::command`); `compare.py` plays it in both engines.
@@ -93,10 +97,11 @@ part, often far from where the map's subject is. Things to keep out so far:
   player's men die, the real game makes no `rand()` call where ours breaks
   a tie between the bodies. Not understood yet; each weapon on its own
   matches.
-- **Special weapons, and the computer's production.** The Airstrike,
-  Nuclear Missile and Ion Cannon trigger actions aren't ported, nor the
-  computer's production (a factory once "Production" has started it).
-  Air reinforcements need waypoint 27, the hovercraft needs water at the
+- **Special weapons, and some of the computer's production.** The
+  Airstrike, Nuclear Missile and Ion Cannon trigger actions aren't ported,
+  nor the airstrip's deliveries (the cargo plane), nor the base defending
+  a building site from an enemy standing on it. The player's production
+  (the sidebar) isn't either. Air reinforcements need waypoint 27, the hovercraft needs water at the
   bottom of the map with land above it, and the gunboat a row of water
   right across it.
 - **Teams that need what isn't ported.** Missions aimed at objects rather

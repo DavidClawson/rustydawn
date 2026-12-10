@@ -472,6 +472,12 @@ pub trait TemplateArt {
     fn terrain_frames(&self, _ttype: i8) -> Option<u16> {
         None
     }
+
+    /// How many frames a building type's going-up shape (`NAMEMAKE.SHP`)
+    /// has. `None` if it has none, or it isn't loaded.
+    fn buildup_frames(&self, _btype: i8) -> Option<u16> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

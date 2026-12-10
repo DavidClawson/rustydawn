@@ -203,7 +203,8 @@ def pointers(code, cls, count):
 
 
 def evaluate(expr, names):
-    """Evaluates an integer constant expression (+ - * / parentheses, named constants)."""
+    """Evaluates an integer constant expression (+ - * / parentheses, named constants).
+    Division truncates toward zero, as C's does."""
     def ev(node):
         if isinstance(node, ast.Expression):
             return ev(node.body)
@@ -214,6 +215,12 @@ def evaluate(expr, names):
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
             v = ev(node.operand)
             return -v if isinstance(node.op, ast.USub) else v
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            a, b = ev(node.left), ev(node.right)
+            if b == 0:
+                fail(f"division by zero in {expr!r}")
+            q = abs(a) // abs(b)
+            return q if (a < 0) == (b < 0) else -q
         if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult)):
             a, b = ev(node.left), ev(node.right)
             return a + b if isinstance(node.op, ast.Add) else a - b if isinstance(node.op, ast.Sub) else a * b
@@ -278,3 +285,28 @@ def weapon(var, v, defines):
     if v not in names:
         fail(f"{var}: unknown weapon {v}")
     return names.index(v)
+
+
+def ownable(var, v, defines):
+    """An `ownable` argument: HOUSEF_* flags or'd together, each `1 << HOUSE_*` (DEFINES.H),
+    as a house bit mask."""
+    m = re.search(r"typedef enum HousesType\s*:\s*char\s*\{(.*?)\}\s*HousesType;", defines, re.S)
+    if not m:
+        fail("no HousesType enum in DEFINES.H")
+    houses = re.findall(r"(HOUSE_\w+)\s*(?:=[^,]*)?,", m.group(1))
+    if houses[0] != "HOUSE_NONE" or "HOUSE_COUNT" not in houses or \
+            not re.search(r"HOUSE_NONE\s*=\s*-1\s*,", m.group(1)):
+        fail("HousesType no longer starts HOUSE_NONE=-1")
+    houses = houses[1:houses.index("HOUSE_COUNT")]
+    if any("=" in line for line in re.findall(r"HOUSE_(?!NONE|FIRST)\w+\s*=", m.group(1))):
+        fail("a HousesType member has an explicit value")
+    mask = 0
+    for flag in v.split("|"):
+        flag = flag.strip()
+        m = re.fullmatch(r"HOUSEF_(\w+)", flag)
+        if not m or f"HOUSE_{m.group(1)}" not in houses:
+            fail(f"{var}: unknown owner flag {flag!r} in {v!r}")
+        if not re.search(rf"^#define\s+{flag}\s+\(1<<HOUSE_{m.group(1)}\)\s*$", defines, re.M):
+            fail(f"{flag} isn't (1<<HOUSE_{m.group(1)})")
+        mask |= 1 << houses.index(f"HOUSE_{m.group(1)}")
+    return mask

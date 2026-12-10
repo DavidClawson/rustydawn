@@ -107,6 +107,11 @@ pub struct World {
     pub teams: Heap<crate::team::Team>,
     /// The scenario's triggers (C++ `Triggers`).
     pub triggers: Heap<crate::trigger::Trigger>,
+    /// What the houses are building, in the order the factories were made
+    /// (C++ `Factories`).
+    pub factories: Heap<crate::factory::Factory>,
+    /// The computer's base plan (C++ `Base`).
+    pub base: Vec<crate::base::BaseNode>,
     /// The triggers each house's turn springs, in order (C++
     /// `HouseTriggers`).
     pub house_triggers: [Vec<usize>; House::ALL.len()],
@@ -140,6 +145,10 @@ pub struct World {
     /// Each terrain type's frame count, from its art (-1 without it); a
     /// crumbling tree goes at its last.
     pub terrain_frames: Vec<i16>,
+    /// Each building type's going-up animation, which follows its art
+    /// (C++ `Anims[BSTATE_CONSTRUCTION]`, as BuildingTypeClass::One_Time
+    /// sets it).
+    pub buildup_anims: Vec<td_data::BuildingAnim>,
     /// The ground layer (C++ `Map.Layer[LAYER_GROUND]`): draw order, and the order
     /// objects are listed in the digest.
     pub layer: Layer,
@@ -207,6 +216,8 @@ impl World {
             team_types: Heap::new(crate::team::TEAMTYPE_MAX),
             teams: Heap::new(crate::team::TEAM_MAX),
             triggers: Heap::new(crate::trigger::TRIGGER_MAX),
+            factories: Heap::new(crate::factory::FACTORY_MAX),
+            base: Vec::new(),
             house_triggers: std::array::from_fn(|_| Vec::new()),
             cell_triggers: vec![None; MAP_CELL_TOTAL],
             waypoints: [-1; crate::trigger::WAYPT_COUNT],
@@ -218,6 +229,10 @@ impl World {
             special_is_scatter: false,
             anim_stages: td_data::ANIMS.iter().map(|a| a.stages).collect(),
             terrain_frames: vec![-1; td_data::TERRAINS.len()],
+            buildup_anims: td_data::BUILDINGS
+                .iter()
+                .map(|b| b.anims[td_data::BSTATE_CONSTRUCTION])
+                .collect(),
             layer: Layer::new(),
             air_layer: Vec::new(),
             top_layer: Vec::new(),
@@ -268,6 +283,10 @@ impl World {
         crate::team::read_ini(ini, &mut world);
         world.allies = crate::house::read_allies(ini);
         world.credits = crate::house::read_credits(ini);
+        for house in House::ALL {
+            world.houses[house as usize].max_unit = crate::house::read_max_unit(ini, house);
+            world.houses[house as usize].max_building = crate::house::read_max_building(ini, house);
+        }
         for (house, edge) in crate::reinf::read_edges(ini).into_iter().enumerate() {
             world.houses[house].edge = edge;
         }
@@ -283,6 +302,7 @@ impl World {
         world.scenario_init += 1;
         building::read_ini(ini, &mut world);
         world.scenario_init -= 1;
+        world.base = crate::base::read_ini(ini);
         overlay::read_ini(ini, &mut world.cells, false)?;
         // AnimTypeClass::Stages of -1 means the art's frame count.
         for (id, stages) in world.anim_stages.iter_mut().enumerate() {
@@ -292,6 +312,22 @@ impl World {
         }
         for (id, frames) in world.terrain_frames.iter_mut().enumerate() {
             *frames = art.terrain_frames(id as i8).map_or(-1, |n| n as i16);
+        }
+        // port: BDATA.CPP BuildingTypeClass::One_Time (BuildupData)
+        for (id, anim) in world.buildup_anims.iter_mut().enumerate() {
+            if let Some(count) = art.buildup_frames(id as i8) {
+                let count = count as i16;
+                let rate = if count != 0 {
+                    5 * crate::logic::TICKS_PER_SECOND as i16 / count
+                } else {
+                    1
+                };
+                *anim = td_data::BuildingAnim {
+                    start: 0,
+                    count,
+                    rate,
+                };
+            }
         }
         smudge::read_ini(ini, &world.bounds, &mut world.cells);
         overpass(&mut world.cells, &world.bounds, &mut world.rand);

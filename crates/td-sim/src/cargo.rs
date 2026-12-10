@@ -593,7 +593,12 @@ impl World {
         match object {
             ObjectRef::Infantry(i) => self.delete_limbo_infantry(i),
             ObjectRef::Unit(u) => self.delete_unit(u),
-            _ => unreachable!("only soldiers and vehicles are carried"),
+            // A building waiting in its factory.
+            ObjectRef::Building(b) => {
+                self.detach_all(object);
+                self.buildings.free(b);
+            }
+            _ => unreachable!("only soldiers, vehicles and factories' buildings are in limbo"),
         }
     }
 

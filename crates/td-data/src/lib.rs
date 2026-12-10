@@ -508,6 +508,23 @@ pub struct BuildingType {
     pub is_repairable: bool,
     /// Can't be damaged (C++ `IsImmune`).
     pub is_immune: bool,
+    /// What it costs to build, in credits (C++ `cost`, `Cost`).
+    pub cost: u16,
+    /// The first campaign mission it can be built in (C++ `scenario`, `Scenario`).
+    pub scenario: u8,
+    /// The houses that may own it, one bit per house number (C++ `ownable`, `Ownable`).
+    pub ownable: u16,
+    /// What kind of object it builds, if it is a factory (C++ `tobuild`, `ToBuild`).
+    pub to_build: Option<BuildKind>,
+    /// Where a finished object comes out, from its top left corner (C++ `exitpoint`,
+    /// `ExitPoint`, an `XYP_COORD` pixel offset).
+    pub exit_point: u32,
+    /// The cells a finished object may walk out to, as offsets from its top left cell, in the
+    /// order tried (C++ `exitlist`, `ExitList`, without the trailing `REFRESH_EOL`).
+    pub exit_list: &'static [i16],
+    /// The way it faces once built (C++ `StartFace`), to match the last
+    /// frame of its going-up animation.
+    pub start_face: u8,
     /// The cells it occupies, as offsets from its upper-left cell (`x + y*MAP_CELL_W`, with
     /// `MAP_CELL_W` = 64). C++ `sizelist` (member `OccupyList`); the trailing `REFRESH_EOL`
     /// is dropped, and a `NULL` list (which `Occupy_List` reports as just `REFRESH_EOL`) is
@@ -523,6 +540,15 @@ pub struct BuildingType {
     /// default here: at runtime One_Time replaces it, when `<name>MAKE.SHP` exists, with
     /// `{0, frames, (5*TICKS_PER_SECOND)/frames}` (rate 1 if the shape has no frames).
     pub anims: [BuildingAnim; BSTATE_COUNT],
+}
+
+/// What kind of object a factory builds (C++ `RTTIType`, as `BuildingTypeClass::ToBuild`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildKind {
+    Building,
+    Unit,
+    Infantry,
+    Aircraft,
 }
 
 /// No building.
@@ -623,6 +649,14 @@ pub struct UnitType {
     pub is_fire_anim: bool,
     /// Immune to normal combat damage (C++ `is_immune`).
     pub is_immune: bool,
+    /// Can be built at all (C++ `is_buildable`, `IsBuildable`).
+    pub is_buildable: bool,
+    /// What it costs to build, in credits (C++ `cost`, `Cost`).
+    pub cost: u16,
+    /// The first campaign mission it can be built in (C++ `scenario`, `Scenario`).
+    pub scenario: u8,
+    /// The houses that may own it, one bit per house number (C++ `ownable`, `Ownable`).
+    pub ownable: u16,
 }
 
 /// How an object gets about.
@@ -707,6 +741,8 @@ pub struct AircraftType {
     pub max_speed: u8,
     /// How fast it turns, in 256ths of a circle a tick (C++ `ROT`).
     pub rot: u8,
+    /// What it costs to build (C++ `Cost`).
+    pub cost: u16,
 }
 
 /// C++ `WEAPON_NONE`: no weapon.
@@ -953,6 +989,12 @@ pub struct InfantryType {
     /// The constructor copies them all from its `do_table` argument (the `*Dos` arrays);
     /// the per-sequence overrides after that loop are compiled out (`#ifdef cuts`).
     pub do_controls: &'static [DoInfo],
+    /// What it costs to build, in credits (C++ `cost`, `Cost`).
+    pub cost: u16,
+    /// The first campaign mission it can be built in (C++ `scenario`, `Scenario`).
+    pub scenario: u8,
+    /// The houses that may own it, one bit per house number (C++ `ownable`, `Ownable`).
+    pub ownable: u16,
 }
 
 /// No infantry.

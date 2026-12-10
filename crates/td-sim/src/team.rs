@@ -648,7 +648,10 @@ impl World {
                 let first = team.member.expect("a team with members has a first");
                 for b in self.buildings.ids().to_vec() {
                     let building = &self.buildings[b];
-                    if building.house != house || building.class().primary != WEAPON_NONE {
+                    if building.is_in_limbo
+                        || building.house != house
+                        || building.class().primary != WEAPON_NONE
+                    {
                         continue;
                     }
                     let cell = coord_cell(self.center_coord_of(ObjectRef::Building(b)));
