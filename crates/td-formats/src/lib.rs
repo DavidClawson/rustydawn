@@ -7,21 +7,25 @@
 pub mod codec;
 pub mod crc;
 pub mod fading;
+pub mod font;
 pub mod icon_set;
 pub mod mix;
 pub mod pal;
 pub mod profile;
 pub mod shape_block;
 pub mod shp;
+pub mod strings;
 
 pub use codec::{CodecError, apply_xor_delta, lcw_uncompress};
 pub use crc::{calculate_crc, filename_id};
 pub use fading::{
     TranslucentColor, TranslucentTable, conquer_build_fading_table, shroud_shadow, unit_shadow,
 };
+pub use font::{Font, FontError};
 pub use icon_set::{IconSet, IconSetError, Stamp};
 pub use mix::{MixArchive, MixEntry, MixError, MixFormat, MixIndex, write_mix};
 pub use pal::{Palette, PaletteError};
 pub use profile::{Profile, atoi, strtok};
 pub use shape_block::{BlockShape, ShapeBlockError, parse_shape_block};
 pub use shp::{Shp, ShpError, ShpHeader};
+pub use strings::StringTable;

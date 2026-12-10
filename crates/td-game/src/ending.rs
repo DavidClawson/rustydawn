@@ -1,0 +1,333 @@
+//! The end of a mission: "Mission Accomplished" or "Mission Failed" across
+//! the middle of the battlefield, in the original's VCR font, for three
+//! seconds (the original also waits for the announcer to finish). After a
+//! loss, the original's message box asks "Would you like to replay this
+//! mission?": Yes starts it again, No quits. Left and right move between
+//! the buttons and Enter picks one, as in the original.
+//!
+//! Not yet: the announcer (sound); the movies; after a win, the score
+//! screen and the next mission.
+//!
+//! port: SCENARIO.CPP Do_Win, Do_Lose; DIALOG.CPP Fancy_Text_Print
+//! (TPF_VCR); MSGBOX.CPP CCMessageBox::Process (the input)
+
+use bevy::asset::RenderAssetUsages;
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::window::PrimaryWindow;
+use td_assets::ui::{Canvas, UiArt, message_box};
+use td_data::text::{
+    TXT_MISSION, TXT_NO, TXT_SCENARIO_LOST, TXT_SCENARIO_WON, TXT_TO_REPLAY, TXT_YES,
+};
+use td_formats::Palette;
+
+use crate::live::{Game, cursor_world};
+
+/// What the ending needs from the game's data.
+#[derive(Resource)]
+pub struct EndingArt {
+    pub ui: UiArt,
+    pub palette: Palette,
+}
+
+/// Where the ending has got to.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq)]
+pub enum Ending {
+    #[default]
+    Playing,
+    /// The banner is up, for this many more seconds.
+    Banner { won: bool, left: f32 },
+    /// The banner has had its time.
+    Over { won: bool },
+    /// Asking whether to play again: which button is lit, and which (if
+    /// any) the mouse is holding down.
+    Replay {
+        current: usize,
+        pressed: Option<usize>,
+    },
+}
+
+/// The banner's sprite.
+#[derive(Component)]
+struct Banner;
+
+/// The message box's sprite, and its buttons on it.
+#[derive(Component)]
+struct Dialog {
+    buttons: Vec<(i32, i32, i32, i32)>,
+    size: Vec2,
+    /// Where its middle is, in the world.
+    centre: Vec2,
+    shown: (usize, Option<usize>),
+}
+
+pub struct EndingPlugin;
+
+impl Plugin for EndingPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Ending>().add_systems(
+            Update,
+            (
+                start_banner,
+                keep_banner_centred,
+                replay,
+                keep_dialog_centred,
+            )
+                .chain(),
+        );
+    }
+}
+
+/// The colours the VCR font prints in: white with a black edge, and a run
+/// of greys.
+///
+/// port: DIALOG.CPP Fancy_Text_Print (fontpalette for TPF_VCR, fore WHITE,
+/// back TBLACK)
+const VCR_COLORS: [u8; 16] = [
+    0, 15, 0, 12, 0, 0, 0, 0, 0, 15, 200, 201, 202, 203, 204, 205,
+];
+
+/// The banner's two lines as palette indices, each centred, the second 30
+/// pixels below the first; and its size.
+fn banner(art: &EndingArt, won: bool) -> (usize, usize, Vec<u8>) {
+    let ui = &art.ui;
+    let lines = [
+        ui.strings.get(TXT_MISSION),
+        ui.strings.get(if won {
+            TXT_SCENARIO_WON
+        } else {
+            TXT_SCENARIO_LOST
+        }),
+    ];
+    // Fancy_Text_Print's spacing for the VCR font.
+    let spacing = 1;
+    let width = lines
+        .iter()
+        .map(|l| ui.vcr.text_width(l, spacing))
+        .max()
+        .unwrap_or(0)
+        .max(1) as usize;
+    let height = 30 + usize::from(ui.vcr.height);
+    let mut page = vec![0; width * height];
+    for (i, line) in lines.iter().enumerate() {
+        // Centred: the left edge is half the width left of the middle.
+        let x = width as i32 / 2 - (ui.vcr.text_width(line, spacing) >> 1);
+        ui.vcr.print(
+            &mut page,
+            width,
+            line,
+            (x, 30 * i as i32),
+            spacing,
+            &VCR_COLORS,
+        );
+    }
+    (width, height, page)
+}
+
+fn start_banner(
+    mut commands: Commands,
+    game: Res<Game>,
+    art: Res<EndingArt>,
+    time: Res<Time>,
+    mut ending: ResMut<Ending>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    match *ending {
+        Ending::Playing => {
+            let Some(won) = game.world.game_over else {
+                return;
+            };
+            info!("mission {}", if won { "accomplished" } else { "failed" });
+            let (width, height, page) = banner(&art, won);
+            let image = picture(&art.palette, width, height, &page);
+            commands.spawn((
+                Sprite::from_image(images.add(image)),
+                bevy::sprite::Anchor::TOP_CENTER,
+                // Above the map, below the cursor.
+                Transform::from_xyz(0.0, 0.0, 9.0),
+                Banner,
+            ));
+            // CountDownTimer.Set(TIMER_SECOND * 3)
+            *ending = Ending::Banner { won, left: 3.0 };
+        }
+        Ending::Banner { won, left } => {
+            let left = left - time.delta_secs();
+            *ending = if left > 0.0 {
+                Ending::Banner { won, left }
+            } else if won {
+                Ending::Over { won }
+            } else {
+                // CCMessageBox lights its first button.
+                Ending::Replay {
+                    current: 0,
+                    pressed: None,
+                }
+            };
+        }
+        Ending::Over { .. } | Ending::Replay { .. } => {}
+    }
+}
+
+/// A picture of palette indices as an image, colour 0 see-through.
+fn picture(palette: &Palette, width: usize, height: usize, pixels: &[u8]) -> Image {
+    Image::new(
+        Extent3d {
+            width: width as u32,
+            height: height as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        palette.to_rgba(pixels, true),
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+/// The replay question: draws the box (again, when a button lights up or
+/// is pushed), and takes the answer. Yes plays the mission again from the
+/// start; No quits.
+///
+/// port: SCENARIO.CPP Do_Lose (`CCMessageBox().Process(TXT_TO_REPLAY,
+/// TXT_YES, TXT_NO)`), MSGBOX.CPP CCMessageBox::Process
+#[allow(clippy::too_many_arguments)]
+fn replay(
+    mut commands: Commands,
+    art: Res<EndingArt>,
+    mut ending: ResMut<Ending>,
+    mut game: ResMut<Game>,
+    mut images: ResMut<Assets<Image>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    cameras: Query<(&Camera, &GlobalTransform)>,
+    mut dialogs: Query<(Entity, &mut Dialog, &mut Sprite)>,
+    banners: Query<Entity, With<Banner>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let Ending::Replay {
+        mut current,
+        mut pressed,
+    } = *ending
+    else {
+        return;
+    };
+    let draw = |current: usize, pressed: Option<usize>| {
+        let ui = &art.ui;
+        let labels = [ui.strings.get(TXT_YES), ui.strings.get(TXT_NO)];
+        message_box(ui, ui.strings.get(TXT_TO_REPLAY), &labels, current, pressed)
+    };
+    let image = |images: &mut Assets<Image>, canvas: &Canvas| {
+        let (w, h) = (canvas.width as usize, canvas.height as usize);
+        images.add(picture(&art.palette, w, h, &canvas.pixels))
+    };
+    let Ok((entity, mut dialog, mut sprite)) = dialogs.single_mut() else {
+        let drawn = draw(current, pressed);
+        commands.spawn((
+            Sprite::from_image(image(&mut images, &drawn.canvas)),
+            Transform::from_xyz(0.0, 0.0, 9.5),
+            Dialog {
+                buttons: drawn.buttons,
+                size: Vec2::new(drawn.canvas.width as f32, drawn.canvas.height as f32),
+                centre: Vec2::ZERO,
+                shown: (current, pressed),
+            },
+        ));
+        return;
+    };
+
+    // The mouse, on the box's own pixels.
+    let on_box = windows
+        .single()
+        .ok()
+        .zip(cameras.single().ok())
+        .and_then(|(window, (camera, transform))| cursor_world(window, camera, transform))
+        .map(|world| {
+            let centre = dialog.centre;
+            Vec2::new(
+                world.x - (centre.x - dialog.size.x / 2.0),
+                (centre.y + dialog.size.y / 2.0) - world.y,
+            )
+        });
+    let under = on_box.and_then(|p| {
+        dialog.buttons.iter().position(|&(x, y, w, h)| {
+            p.x >= x as f32 && p.x < (x + w) as f32 && p.y >= y as f32 && p.y < (y + h) as f32
+        })
+    });
+
+    let mut answer = None;
+    if keys.just_pressed(KeyCode::ArrowLeft) {
+        current = (current + 1) % 2;
+    }
+    if keys.just_pressed(KeyCode::ArrowRight) {
+        current = (current + 1) % 2;
+    }
+    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+        answer = Some(current);
+    }
+    if mouse.just_pressed(MouseButton::Left) {
+        pressed = under;
+    }
+    if mouse.just_released(MouseButton::Left) {
+        if pressed.is_some() && pressed == under {
+            answer = pressed;
+        }
+        pressed = None;
+    }
+
+    match answer {
+        Some(0) => {
+            info!("replaying the mission");
+            game.restart();
+            commands.entity(entity).despawn();
+            for banner in &banners {
+                commands.entity(banner).despawn();
+            }
+            *ending = Ending::Playing;
+        }
+        Some(_) => {
+            exit.write(AppExit::Success);
+        }
+        None => {
+            if dialog.shown != (current, pressed) {
+                let drawn = draw(current, pressed);
+                sprite.image = image(&mut images, &drawn.canvas);
+                dialog.shown = (current, pressed);
+            }
+            *ending = Ending::Replay { current, pressed };
+        }
+    }
+}
+
+/// The box sits in the middle of the view (the original centres it on the
+/// screen).
+fn keep_dialog_centred(
+    cameras: Query<&Transform, (With<Camera2d>, Without<Dialog>)>,
+    mut dialogs: Query<(&mut Transform, &mut Dialog)>,
+) {
+    let Ok(camera) = cameras.single() else {
+        return;
+    };
+    for (mut transform, mut dialog) in &mut dialogs {
+        dialog.centre = camera.translation.truncate();
+        transform.translation.x = camera.translation.x;
+        transform.translation.y = camera.translation.y;
+    }
+}
+
+/// The banner stays in the middle of the view, its top 32 pixels above the
+/// middle (in map pixels, which the view zooms).
+///
+/// port: SCENARIO.CPP Do_Win (`y = ... TacLeptonHeight/2 - 32`)
+fn keep_banner_centred(
+    cameras: Query<&Transform, (With<Camera2d>, Without<Banner>)>,
+    mut banners: Query<&mut Transform, With<Banner>>,
+) {
+    let Ok(camera) = cameras.single() else {
+        return;
+    };
+    for mut transform in &mut banners {
+        transform.translation.x = camera.translation.x;
+        // World y points up.
+        transform.translation.y = camera.translation.y + 32.0;
+    }
+}

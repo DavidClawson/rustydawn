@@ -6,7 +6,9 @@
     tools/oracle/compare.py --ticks 30 SCG01EA # the first 30 ticks of one
 
 A test map (a path ending .INI) with a command log beside it (the same name
-ending .CMD) is played with those commands in both engines.
+ending .CMD) is played with those commands in both engines. With --play, a
+campaign mission is played with its log from playthroughs/ (see
+playthrough.py).
 
 A tick matches when its line (object count, both random generators and the
 object digest) and its object listing are identical. Exits non-zero if any
@@ -37,11 +39,16 @@ def ticks_of(text):
     return ticks
 
 
-def compare(name, ticks, every):
+def compare(name, ticks, every, play=False):
     args = [name, str(ticks), "--objects", "--every", str(every)]
     # A test map's command log, if it has one, sits beside it as NAME.CMD.
     log = Path(name).with_suffix(".CMD")
     if name.upper().endswith(".INI") and log.exists():
+        args += ["--commands", str(log)]
+    elif play:
+        log = HERE / "playthroughs" / f"{name.upper()}.CMD"
+        if not log.exists():
+            return f"no play-through log {log}"
         args += ["--commands", str(log)]
     ours = subprocess.run([str(HEADLESS), "run", *args], capture_output=True, text=True)
     real = subprocess.run([str(HERE / "run.sh"), *args], capture_output=True, text=True)
@@ -74,6 +81,8 @@ def main():
                              "scenario and every test scenario in tools/oracle/scenarios")
     parser.add_argument("--ticks", type=int, default=0)
     parser.add_argument("--every", type=int, default=1)
+    parser.add_argument("--play", action="store_true",
+                        help="play campaign missions with their logs from playthroughs/")
     args = parser.parse_args()
     if "RUSTYDAWN_TD_DATA" not in os.environ:
         sys.exit("set RUSTYDAWN_TD_DATA to .../CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN")
@@ -89,7 +98,7 @@ def main():
     for name in scenarios:
         if not name.upper().endswith(".INI"):
             name = name.upper()
-        problem = compare(name, args.ticks, args.every)
+        problem = compare(name, args.ticks, args.every, args.play)
         if problem:
             differing += 1
             print(f"== {name}: {problem}")

@@ -1198,3 +1198,31 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - `td-headless run ... --png FILE [--scale N] [--unshroud]` saves the
     player's view after the last tick, through the same renderer as the
     game, for checking drawing without a window.
+- **The playable game: the end of a mission (2026-12-10):**
+  - Winning or losing shows the original's banner, "Mission accomplished"
+    or "Mission failed" in `VCR.FNT`, centred on the battlefield for three
+    seconds with the mouse hidden (`Do_Win`, `Do_Lose`,
+    `Fancy_Text_Print` with `TPF_VCR`). The text comes from the game's
+    own string table, `CONQUER.ENG` (numbered as in `CONQUER.H`).
+  - After a loss, the original's message box asks "Would you like to replay
+    this mission?" (`CCMessageBox::Process`): `BTEXTURE.SHP` filling, the
+    `OPTIONS.SHP` corner pieces, green text in `GRAD6FNT.FNT` through the
+    gradient palette, and raised Yes/No buttons, laid out for the 640×400
+    screen. Left and right pick a button and Enter chooses it, or a click.
+    Yes starts the mission again from the world as loaded; No quits.
+  - New: `td_formats::Font` (the `.FNT` bitmap fonts) and `StringTable`,
+    `td_data::text` (string numbers) and `td_assets::ui` (dialog boxes,
+    buttons and text on a palette canvas, for the sidebar and menus
+    later). `td-game` also takes a path to a scenario `.INI`.
+  - Not yet: the announcer, the movies, and after a win the score screen
+    and the next mission.
+  - `tools/oracle/playthrough.py` writes a command log that plays a
+    mission with ordinary clicks (it waits for reinforcements, then sends
+    everything armed at the nearest enemy). Its SCG01EA log wins in
+    rustydawn at tick 2,802; `compare.py --play SCG01EA` plays it in both
+    engines. The real game parts at tick 1,724: a jeep, stopped behind
+    the other jeep on the same move order, gives up its move there and
+    fires at a nearby soldier, while ours waits and drives on. Two jeeps
+    alone reproduce it (the other soldiers don't matter); the cause isn't
+    found yet. `Start_Of_Move`, `Can_Enter_Cell`, `Basic_Path`,
+    `Per_Cell_Process` and the click path were checked against ours.

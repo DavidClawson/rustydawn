@@ -11,8 +11,7 @@
 //!   yard; a loaded transport unloads.
 //! - `P` pauses and resumes; `+` and `-` change the game speed.
 //!
-//! Not yet: the shroud, the cursors, aircraft and projectiles, and the
-//! sidebar.
+//! Not yet: sound and the sidebar.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -53,9 +52,21 @@ pub struct Game {
     pub speed: u8,
     /// The world changed since the picture was last drawn.
     pub dirty: bool,
+    /// The world as loaded, to start again from.
+    pub initial: World,
 }
 
 impl Game {
+    /// Starts the mission again from the beginning.
+    ///
+    /// port: SCENARIO.CPP Do_Lose (`Start_Scenario(ScenarioName, false)`)
+    pub fn restart(&mut self) {
+        self.world = self.initial.clone();
+        self.pending.clear();
+        self.ticks = 0;
+        self.dirty = true;
+    }
+
     /// The point under a pixel of the map picture.
     pub fn map_coord(&self, pixel: Vec2) -> td_sim::coord::Coordinate {
         let bounds = self.world.bounds;
@@ -181,6 +192,10 @@ fn click(
     mut drag: ResMut<Drag>,
     mut game: ResMut<Game>,
 ) {
+    // Once the mission is over, orders mean nothing.
+    if game.world.game_over.is_some() {
+        return;
+    }
     let (Ok(window), Ok((camera, camera_transform, projection))) =
         (windows.single(), cameras.single())
     else {

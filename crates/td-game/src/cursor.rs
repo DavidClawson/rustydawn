@@ -12,6 +12,7 @@ use bevy::window::{CursorOptions, PrimaryWindow};
 use td_formats::shape_block::BlockShape;
 use td_sim::click::Cursor;
 
+use crate::ending::Ending;
 use crate::live::{Game, MapImage, cursor_world, map_pixel};
 
 /// One cursor: its first frame in `MOUSE.SHP`, how many frames it cycles
@@ -123,6 +124,7 @@ fn update_cursor(
     time: Res<Time>,
     mut shown: ResMut<Shown>,
     mut game: ResMut<Game>,
+    ending: Res<Ending>,
     mut sprite: Query<(&mut Sprite, &mut Transform, &mut Visibility), With<CursorSprite>>,
 ) {
     let (Ok((window, mut options)), Ok((camera, camera_transform))) =
@@ -147,7 +149,15 @@ fn update_cursor(
     options.visible = false;
     *visibility = Visibility::Visible;
 
-    let cursor = game.hover(pixel);
+    let cursor = match *ending {
+        Ending::Playing => game.hover(pixel),
+        // The original hides the mouse while the banner is up.
+        Ending::Banner { .. } => {
+            *visibility = Visibility::Hidden;
+            return;
+        }
+        Ending::Over { .. } | Ending::Replay { .. } => Cursor::Normal,
+    };
     if cursor != shown.cursor {
         *shown = Shown {
             cursor,

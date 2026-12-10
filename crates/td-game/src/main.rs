@@ -18,6 +18,7 @@ use td_assets::GameData;
 use td_assets::scenario_map::{load_map, playable_rgba, render_view};
 
 mod cursor;
+mod ending;
 mod live;
 mod map_camera;
 
@@ -26,7 +27,8 @@ mod map_camera;
     about = "rustydawn: plays a scenario (left click selects and moves; P pauses; pan with the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-)"
 )]
 struct Cli {
-    /// Scenario to show, e.g. SCG01EA (GDI mission 1) or SCB05EA.
+    /// Scenario to play, e.g. SCG01EA (GDI mission 1) or SCB05EA, or a path to
+    /// a scenario .INI file.
     #[arg(default_value = "SCG01EA")]
     scenario: String,
     /// The game's classic data folder: `.../CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN`.
@@ -64,12 +66,24 @@ struct MapPicture {
 #[derive(Resource)]
 struct ScreenshotTo(PathBuf, f32);
 
-fn load(cli: &Cli) -> Result<(MapPicture, live::Game, cursor::CursorPlugin)> {
+fn load(
+    cli: &Cli,
+) -> Result<(
+    MapPicture,
+    live::Game,
+    cursor::CursorPlugin,
+    ending::EndingArt,
+)> {
     let dir = td_assets::locate_data(cli.data.as_deref())?;
     let mut data = anyhow::Context::with_context(GameData::open(&dir), || {
         format!("opening game data in {}", dir.display())
     })?;
-    let scenario = cli.scenario.to_ascii_uppercase();
+    // A campaign name, or a path to a scenario's .INI file.
+    let scenario = if cli.scenario.to_ascii_uppercase().ends_with(".INI") {
+        cli.scenario.clone()
+    } else {
+        cli.scenario.to_ascii_uppercase()
+    };
     let (map, art) = load_map(&mut data, &scenario, cli.seed)?;
     let log = match &cli.commands {
         Some(path) => {
@@ -85,6 +99,10 @@ fn load(cli: &Cli) -> Result<(MapPicture, live::Game, cursor::CursorPlugin)> {
         shapes: td_formats::shape_block::parse_shape_block(&mouse)?,
         palette: art.palette.clone(),
     };
+    let ending = ending::EndingArt {
+        ui: td_assets::ui::UiArt::load(&mut data)?,
+        palette: art.palette.clone(),
+    };
     let page = render_view(&map, &art, Some(map.scenario.player));
     let (width, height, rgba) = playable_rgba(&page, &map.bounds, &art.palette);
     let picture = MapPicture {
@@ -93,6 +111,7 @@ fn load(cli: &Cli) -> Result<(MapPicture, live::Game, cursor::CursorPlugin)> {
         rgba,
     };
     let game = live::Game {
+        initial: map.clone(),
         world: map,
         art,
         pending: Vec::new(),
@@ -102,13 +121,13 @@ fn load(cli: &Cli) -> Result<(MapPicture, live::Game, cursor::CursorPlugin)> {
         speed: cli.speed,
         dirty: false,
     };
-    Ok((picture, game, cursors))
+    Ok((picture, game, cursors, ending))
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
     // Load before opening a window, so a bad path or scenario is a plain error.
-    let (picture, game, cursors) = load(&cli)?;
+    let (picture, game, cursors, ending) = load(&cli)?;
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -127,6 +146,8 @@ fn main() -> Result<()> {
     })
     .add_plugins(live::LivePlugin)
     .add_plugins(cursors)
+    .add_plugins(ending::EndingPlugin)
+    .insert_resource(ending)
     .insert_resource(ClearColor(Color::BLACK))
     .insert_resource(picture)
     .insert_resource(game)

@@ -27,6 +27,8 @@ mod tracks;
 mod units;
 #[rustfmt::skip] // generated; see tools/gen_weapons.py
 mod weapons;
+/// The numbers of the game's strings.
+pub mod text;
 
 pub use aircraft::AIRCRAFT;
 pub use anims::ANIMS;
