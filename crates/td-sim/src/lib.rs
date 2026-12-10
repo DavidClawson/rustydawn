@@ -14,6 +14,7 @@ pub mod base;
 pub mod building;
 pub mod bullet;
 pub mod cargo;
+pub mod click;
 pub mod cloak;
 pub mod combat;
 pub mod command;

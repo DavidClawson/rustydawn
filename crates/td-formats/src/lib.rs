@@ -11,6 +11,7 @@ pub mod icon_set;
 pub mod mix;
 pub mod pal;
 pub mod profile;
+pub mod shape_block;
 pub mod shp;
 
 pub use codec::{CodecError, apply_xor_delta, lcw_uncompress};
@@ -20,4 +21,5 @@ pub use icon_set::{IconSet, IconSetError, Stamp};
 pub use mix::{MixArchive, MixEntry, MixError, MixFormat, MixIndex, write_mix};
 pub use pal::{Palette, PaletteError};
 pub use profile::{Profile, atoi, strtok};
+pub use shape_block::{BlockShape, ShapeBlockError, parse_shape_block};
 pub use shp::{Shp, ShpError, ShpHeader};

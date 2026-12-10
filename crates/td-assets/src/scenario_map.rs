@@ -9,7 +9,6 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use td_data::{ANIMS, BUILDINGS, INFANTRY, OVERLAYS, SMUDGES, TEMPLATES, TERRAINS, Theater, UNITS};
 use td_formats::{IconSet, Palette, Profile, Shp, TranslucentTable, unit_shadow};
-use td_sim::coord::lepton_to_pixel;
 use td_sim::fixed::{cardinal_to_fixed, fixed_to_cardinal};
 use td_sim::house::Remap;
 use td_sim::layer::ObjectRef;
@@ -523,7 +522,7 @@ fn draw_selected(page: &mut Page, map: &World, art: &TheaterArt, object: ObjectR
         }
         ObjectRef::Aircraft(i) => {
             let a = &map.aircraft[i];
-            y -= lepton_to_pixel(a.altitude);
+            y -= a.altitude;
             (21, 20, a.class().strength, a.strength)
         }
         _ => return,

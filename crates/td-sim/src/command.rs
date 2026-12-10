@@ -31,6 +31,7 @@ use std::fmt;
 use td_data::WEAPON_NONE;
 
 use crate::anim::ANIM_MOVE_FLASH;
+use crate::click::Action;
 use crate::coord::{Coordinate, cell_coord, coord_cell};
 use crate::house::House;
 use crate::layer::ObjectRef;
@@ -55,14 +56,13 @@ pub enum Command {
     Stop,
     /// The selection scatters (`INPUT_UNIT_SCATTER`).
     Scatter,
-    /// A left click on the middle of a cell, which sends the selection there
-    /// (`INPUT_REQUEST_COMMAND_AT_POSITION`). Clicking on an object, to select
-    /// or attack it, isn't ported.
+    /// A left click on the middle of a cell, which sends the selection there,
+    /// or acts on an object there (`INPUT_REQUEST_COMMAND_AT_POSITION`).
     Move(CellNumber),
-    /// A left click on the one selected object itself: an MCV unfolds into
-    /// a construction yard, a loaded transport lets its passengers out
-    /// (`INPUT_REQUEST_COMMAND_AT_POSITION` on the object, `ACTION_SELF`).
-    Deploy,
+    /// A left click on an object, where it is drawn: with things selected,
+    /// an attack order on an enemy; on the only selected object, an MCV
+    /// unfolds or a transport unloads (`INPUT_REQUEST_COMMAND_AT_POSITION`).
+    Click(ObjectRef),
 }
 
 /// An order on its way to an object.
@@ -88,33 +88,6 @@ pub enum Event {
         owner: House,
         coord: Coordinate,
     },
-}
-
-/// What a click would have a selected object do.
-///
-/// port: DEFINES.H ActionType (the ones ported)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Action {
-    None,
-    /// Go there.
-    Move,
-    /// Go as near as it can: the cell itself is blocked.
-    NoMove,
-    /// Harvest the Tiberium there.
-    Harvest,
-}
-
-impl Action {
-    /// Lower is preferred when choosing which selected object's action the
-    /// click means.
-    ///
-    /// port: DISPLAY.CPP _priority_actions, get_action_priority
-    fn priority(self) -> usize {
-        match self {
-            Action::Move => 5,
-            Action::None | Action::NoMove | Action::Harvest => usize::MAX,
-        }
-    }
 }
 
 impl World {
@@ -162,94 +135,18 @@ impl World {
                     }
                 }
             }
-            Command::Move(cell) => self.click_cell(cell),
-            Command::Deploy => self.click_self(),
-        }
-    }
-
-    /// A left click on open ground: if the selection can do something there,
-    /// each selected object does what it can, and the first to act answers.
-    ///
-    /// port: DISPLAY.CPP TacticalClass::Action (no object under the cursor),
-    /// Best_Object_With_Action, DisplayClass::Mouse_Left_Release
-    fn click_cell(&mut self, cell: CellNumber) {
-        let Some(&first) = self.selection.first() else {
-            return;
-        };
-        // The best action among the selected kinds of object, each kind asked
-        // once, in selection order.
-        let mut best = first;
-        let mut best_priority = usize::MAX;
-        let mut checked = Vec::new();
-        for &object in &self.selection {
-            let kind = self.type_key(object);
-            if checked.contains(&kind) {
-                continue;
-            }
-            checked.push(kind);
-            let priority = self.what_action(object, cell).priority();
-            if priority < best_priority {
-                best_priority = priority;
-                best = object;
-                if priority == 0 {
-                    break;
+            Command::Move(cell) => self.click(cell_coord(cell)),
+            Command::Click(object) => {
+                if self.exists(object) {
+                    let coord = self.click_coord(object);
+                    self.click(coord);
                 }
             }
         }
-        if self.what_action(best, cell) == Action::None {
-            return;
-        }
-        // The click is on the cell's middle pixel, which is its centre.
-        let coord = cell_coord(cell);
-        self.allow_voice = true;
-        for object in self.selection.clone() {
-            let action = self.what_action(object, cell);
-            self.active_click_with(object, action, cell, coord);
-            if action != Action::None {
-                self.allow_voice = false;
-            }
-        }
-        self.allow_voice = true;
-    }
-
-    /// A left click on the only selected object: if it is one of the
-    /// player's vehicles that can unload (an MCV with room to unfold, or a
-    /// transport with passengers), it is told to.
-    ///
-    /// Not ported: the "can't deploy here" voice, and a landed transport
-    /// helicopter unloading.
-    ///
-    /// port: TECHNO.CPP TechnoClass::What_Action (OBJECT, ACTION_SELF),
-    /// UNIT.CPP UnitClass::What_Action (OBJECT), UnitClass::Active_Click_With
-    /// (OBJECT), FOOT.CPP FootClass::Active_Click_With (OBJECT)
-    fn click_self(&mut self) {
-        let [object] = self.selection[..] else {
-            return;
-        };
-        let ObjectRef::Unit(i) = object else {
-            return;
-        };
-        if self.units[i].house != self.scenario.player {
-            return;
-        }
-        // ACTION_SELF, or ACTION_NO_DEPLOY for an MCV without room.
-        let class = self.units[i].class();
-        let can = if class.name == "MCV" {
-            self.can_deploy(i)
-        } else if class.is_transporter && !self.units[i].cargo.is_empty() {
-            true
-        } else {
-            return;
-        };
-        self.allow_voice = true;
-        if can {
-            self.player_assign_mission(object, Mission::Unload, None, None);
-        }
-        self.allow_voice = true;
     }
 
     /// Which kind of object this is, for asking each kind once.
-    fn type_key(&self, object: ObjectRef) -> (u8, i8) {
+    pub(crate) fn type_key(&self, object: ObjectRef) -> (u8, i8) {
         match object {
             ObjectRef::Infantry(i) => (0, self.infantry[i].itype),
             ObjectRef::Unit(i) => (1, self.units[i].utype),
@@ -267,7 +164,7 @@ impl World {
     /// port: TECHNO.CPP TechnoClass::What_Action (CELL), INFANTRY.CPP
     /// InfantryClass::What_Action (CELL), UNIT.CPP UnitClass::What_Action
     /// (CELL), AIRCRAFT.CPP AircraftClass::What_Action (CELL)
-    fn what_action(&self, object: ObjectRef, cell: CellNumber) -> Action {
+    pub(crate) fn what_action(&self, object: ObjectRef, cell: CellNumber) -> Action {
         if !matches!(
             object,
             ObjectRef::Infantry(_) | ObjectRef::Unit(_) | ObjectRef::Aircraft(_)
@@ -299,7 +196,7 @@ impl World {
     /// where it lands if this object answers for the selection.
     ///
     /// port: FOOT.CPP FootClass::Active_Click_With (CELL)
-    fn active_click_with(
+    pub(crate) fn active_click_with(
         &mut self,
         object: ObjectRef,
         action: Action,
@@ -335,7 +232,7 @@ impl World {
     ///
     /// port: TECHNO.CPP TechnoClass::Player_Assign_Mission, UNIT.CPP
     /// UnitClass::Player_Assign_Mission
-    fn player_assign_mission(
+    pub(crate) fn player_assign_mission(
         &mut self,
         object: ObjectRef,
         mission: Mission,
@@ -348,8 +245,11 @@ impl World {
             self.units[i].archive_target = None;
         }
         if self.allow_voice {
-            debug_assert!(mission != Mission::Attack, "attack orders come with combat");
-            self.response_move(object);
+            if mission == Mission::Attack {
+                self.response_attack(object);
+            } else {
+                self.response_move(object);
+            }
         }
         self.queue_event(Event::MegaMission {
             whom: object,
@@ -357,6 +257,42 @@ impl World {
             target,
             destination,
         });
+    }
+
+    /// The object acknowledges an attack order. Only the choice of words is
+    /// ported: it uses up sound random numbers.
+    ///
+    /// port: INFANTRY.CPP InfantryClass::Response_Attack, UNIT.CPP
+    /// UnitClass::Response_Attack, AIRCRAFT.CPP AircraftClass::Response_Attack
+    fn response_attack(&mut self, object: ObjectRef) {
+        let replies = match object {
+            ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => 5,
+            ObjectRef::Infantry(i) => {
+                let class = self.infantry[i].class();
+                match class.name {
+                    "RMBO" => 4,
+                    _ if class.is_civilian => 0,
+                    _ => 8,
+                }
+            }
+            _ => 0,
+        };
+        if replies > 0 {
+            self.sim_random.irandom(0, replies - 1);
+        }
+    }
+
+    /// Where a click on the object lands: its centre, or for an aircraft in
+    /// the air, where it is drawn.
+    pub(crate) fn click_coord(&self, object: ObjectRef) -> Coordinate {
+        let center = self.center_coord_of(object);
+        match object {
+            ObjectRef::Aircraft(i) => {
+                let lift = crate::coord::pixel_to_lepton(self.aircraft[i].altitude) as u16;
+                crate::coord::coord_add(center, crate::coord::xy_coord(0, 0u16.wrapping_sub(lift)))
+            }
+            _ => center,
+        }
     }
 
     /// The object acknowledges a move order. Only the choice of words is
@@ -458,7 +394,7 @@ impl World {
     /// house's and armed.
     ///
     /// port: TECHNO.CPP TechnoClass::Can_Player_Fire
-    fn can_player_fire(&self, object: ObjectRef) -> bool {
+    pub(crate) fn can_player_fire(&self, object: ObjectRef) -> bool {
         let primary = match object {
             ObjectRef::Unit(i) => self.units[i].class().primary,
             ObjectRef::Infantry(i) => self.infantry[i].class().primary,
@@ -477,7 +413,7 @@ impl World {
     ///
     /// port: TECHNO.CPP TechnoClass::Can_Player_Move, UNIT.CPP
     /// UnitClass::Can_Player_Move, BUILDING.CPP BuildingClass::Can_Player_Move
-    fn can_player_move(&self, object: ObjectRef) -> bool {
+    pub(crate) fn can_player_move(&self, object: ObjectRef) -> bool {
         match object {
             ObjectRef::Unit(i) => {
                 let unit = &self.units[i];
@@ -708,7 +644,7 @@ impl CommandLog {
             }
             let verb = words.next().ok_or_else(|| fail("expected a command"))?;
             let command = match verb {
-                "select" => {
+                "select" | "click" => {
                     let kind = words
                         .next()
                         .ok_or_else(|| fail("expected an object kind"))?;
@@ -721,15 +657,19 @@ impl CommandLog {
                         "unit" => ObjectRef::Unit(id),
                         "aircraft" => ObjectRef::Aircraft(id),
                         "building" => ObjectRef::Building(id),
+                        "terrain" if verb == "click" => ObjectRef::Terrain(id),
                         _ => return Err(fail("unknown object kind")),
                     };
-                    Command::Select(object)
+                    if verb == "click" {
+                        Command::Click(object)
+                    } else {
+                        Command::Select(object)
+                    }
                 }
                 "clear" => Command::ClearSelection,
                 "guard" => Command::Guard,
                 "stop" => Command::Stop,
                 "scatter" => Command::Scatter,
-                "deploy" => Command::Deploy,
                 "move" => {
                     let cell = words
                         .next()
@@ -761,7 +701,12 @@ impl CommandLog {
 impl fmt::Display for Command {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Command::Select(object) => {
+            Command::Select(object) | Command::Click(object) => {
+                let verb = if matches!(self, Command::Click(_)) {
+                    "click"
+                } else {
+                    "select"
+                };
                 let (kind, id) = match object {
                     ObjectRef::Infantry(i) => ("infantry", i),
                     ObjectRef::Unit(i) => ("unit", i),
@@ -771,14 +716,13 @@ impl fmt::Display for Command {
                     ObjectRef::Anim(i) => ("anim", i),
                     ObjectRef::Bullet(i) => ("bullet", i),
                 };
-                write!(f, "select {kind} {id}")
+                write!(f, "{verb} {kind} {id}")
             }
             Command::ClearSelection => f.write_str("clear"),
             Command::Guard => f.write_str("guard"),
             Command::Stop => f.write_str("stop"),
             Command::Scatter => f.write_str("scatter"),
             Command::Move(cell) => write!(f, "move {cell}"),
-            Command::Deploy => f.write_str("deploy"),
         }
     }
 }

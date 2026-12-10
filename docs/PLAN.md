@@ -71,6 +71,15 @@ modern cursors and the modern sidebar are always safe, even under Original
 advantage. It gets a "classic viewport" option so purists can keep 1995 sight
 lines.
 
+Classic art comes first, because it can be checked against the original's
+drawing code; Remastered HD art has no source to check against, so it is an
+opt-in layer. To keep that door open, the renderer draws each object as its
+own sprite (decided 2026-12-09, for the move away from repainting the map
+picture each tick): what to draw and where comes from the sim and the
+original's drawing rules, and which art set supplies the pixels is a separate,
+swappable choice. The same split makes room for bigger presentation work
+later (large screens, new animations, effects), none of which touches the sim.
+
 **Layer 3: enhancements.** Each enhancement is a named, documented `Feature`
 (rally points, patrols, queued waypoints, smarter pathfinding, AI anti-exploit
 fixes, veterancy, ...). The rules for features:
@@ -1129,3 +1138,34 @@ queues, patrols, pathfinding, AI fixes, ...
     oracle run still fails), DEPLOY among them. Campaign maps matching for
     300 ticks: still 66 of 70. Run for 1,000 ticks, four more part later:
     SCG04EA (345), SCG15EB (346), SCB11EA (756) and SCG12EA (905).
+- **The playable game: attack orders and the cursors (2026-12-09):**
+  - A left click is now the original's: the object under the pointer
+    (`Close_Object`: the nearest in the 3×3 cells round it, only in a cell
+    the player can see, a building measured from each of its cells, an
+    aircraft from where it is drawn), then each kind of selected object
+    says what it would do (`What_Action`, with the unit, soldier, aircraft
+    and building versions), the one with the most urgent action is chosen
+    (`Best_Object_Action`: attack before move), and every selected object
+    acts on its own answer (`Active_Click_With`). So clicking an enemy
+    attacks it, an unarmed vehicle drives at soldiers to crush them, a
+    building in range attacks, and clicking a friendly object selects it.
+    The attack voice reply's `Sim_Random` draw is kept. Not yet: entering
+    transports and buildings, capturing, sabotage, the keyboard modifiers.
+  - The `deploy` command became `click KIND ID`: the oracle driver finds the
+    object in the DLL's layers and clicks where it is drawn. The ATTACK
+    test map checks the cases above.
+  - The cursors: `MOUSE.SHP` is an older shape-block format
+    (`td_formats::shape_block`; the Remaster's decoder is assembly missing
+    from its source, so Vanilla Conquer's C version is the guide), and
+    `td-headless shp png` renders it. The game draws the original's
+    animated cursors in place of the system's (`MouseControl`'s frames,
+    rates and hotspots), picked by what a click there would do
+    (`World::hover`, from `Mouse_Left_Up`): the move reticle, the crossed
+    out one, the attack ring with its moving red triangles, the selection
+    brackets and the deploy arrows. Not yet: the screen-edge scroll arrows.
+  - Rendering decision: classic art first; the coming drawing work (the
+    shroud, aircraft, projectiles) moves to a sprite per object, keeping
+    the art set swappable (see layer 2 above).
+  - Left: a vehicle whose move ends beside an enemy fires one tick after
+    the original (found while building ATTACK, with a plain move; not
+    caused by clicking).

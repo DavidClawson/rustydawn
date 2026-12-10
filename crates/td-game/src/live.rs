@@ -6,17 +6,19 @@
 //!   the selection).
 //! - Left drag: select your units and soldiers inside the box (shift adds).
 //! - Left click on the ground with something selected: move there.
+//! - Left click on an enemy with something selected: attack it.
 //! - Left click on the only selected unit: an MCV unfolds into a construction
 //!   yard; a loaded transport unloads.
 //! - `P` pauses and resumes; `+` and `-` change the game speed.
 //!
-//! Not yet: the shroud, attacking by clicking an enemy, aircraft and
-//! projectiles, and the sidebar.
+//! Not yet: the shroud, the cursors, aircraft and projectiles, and the
+//! sidebar.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use td_assets::scenario_map::{TheaterArt, playable_rgba, render_map};
 use td_sim::command::{Command, CommandLog};
+use td_sim::coord::xy_coord;
 use td_sim::layer::ObjectRef;
 use td_sim::map::CellNumber;
 use td_sim::sprites::coord_pixel;
@@ -51,6 +53,24 @@ pub struct Game {
     pub speed: u8,
     /// The world changed since the picture was last drawn.
     pub dirty: bool,
+}
+
+impl Game {
+    /// The point under a pixel of the map picture.
+    pub fn map_coord(&self, pixel: Vec2) -> td_sim::coord::Coordinate {
+        let bounds = self.world.bounds;
+        let lepton = |p: f32, origin: i32| ((origin * 24) as f32 + p) * 256.0 / 24.0;
+        xy_coord(
+            lepton(pixel.x, bounds.x) as u16,
+            lepton(pixel.y, bounds.y) as u16,
+        )
+    }
+
+    /// The cursor for a pointer over a pixel of the map picture.
+    pub fn hover(&mut self, pixel: Vec2) -> td_sim::click::Cursor {
+        let coord = self.map_coord(pixel);
+        self.world.hover(coord)
+    }
 }
 
 /// The map picture's image.
@@ -126,7 +146,7 @@ impl Drag {
 }
 
 /// The cursor in world space.
-fn cursor_world(
+pub(crate) fn cursor_world(
     window: &Window,
     camera: &Camera,
     camera_transform: &GlobalTransform,
@@ -136,7 +156,7 @@ fn cursor_world(
 }
 
 /// A world-space point's pixel in the map picture of size `size`, if on it.
-fn map_pixel(world: Vec2, size: Vec2) -> Option<Vec2> {
+pub(crate) fn map_pixel(world: Vec2, size: Vec2) -> Option<Vec2> {
     // The picture is centred on the origin, with y up.
     let pixel = Vec2::new(world.x + size.x / 2.0, size.y / 2.0 - world.y);
     (pixel.x >= 0.0 && pixel.y >= 0.0 && pixel.x < size.x && pixel.y < size.y).then_some(pixel)
@@ -202,24 +222,25 @@ fn click(
     let y = bounds.y + (pixel.y as i32) / 24;
     let cell = (y * 64 + x) as CellNumber;
 
-    let player = game.world.scenario.player;
-    let mine = game
-        .world
-        .cell_techno(cell)
-        .filter(|&o| game.world.owner_of(o) == Some(player))
-        .filter(|o| !matches!(o, ObjectRef::Terrain(_)));
-    match mine {
-        // Clicking the only selected object deploys it.
-        Some(object) if !shift && game.world.selection == [object] => {
-            game.pending.push(Command::Deploy);
-        }
-        Some(object) => {
+    let coord = game.map_coord(pixel);
+    let world = &game.world;
+    let player = world.scenario.player;
+    let object = world.cells[usize::from(cell)]
+        .is_visible(player)
+        .then(|| world.close_object(coord))
+        .flatten();
+    let mine = object.filter(|&o| world.owner_of(o) == Some(player));
+    match (object, mine) {
+        // The interface selects the player's objects itself, except that a
+        // click on the only selected object is an order (deploy, unload).
+        (_, Some(o)) if shift || world.selection != [o] => {
             if !shift {
                 game.pending.push(Command::ClearSelection);
             }
-            game.pending.push(Command::Select(object));
+            game.pending.push(Command::Select(o));
         }
-        None => {
+        (Some(o), _) => game.pending.push(Command::Click(o)),
+        (None, _) => {
             if !game.world.selection.is_empty() {
                 game.pending.push(Command::Move(cell));
             }

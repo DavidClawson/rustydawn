@@ -17,6 +17,7 @@ use clap::Parser;
 use td_assets::GameData;
 use td_assets::scenario_map::{load_map, playable_rgba, render_map};
 
+mod cursor;
 mod live;
 mod map_camera;
 
@@ -63,7 +64,7 @@ struct MapPicture {
 #[derive(Resource)]
 struct ScreenshotTo(PathBuf, f32);
 
-fn load(cli: &Cli) -> Result<(MapPicture, live::Game)> {
+fn load(cli: &Cli) -> Result<(MapPicture, live::Game, cursor::CursorPlugin)> {
     let dir = td_assets::locate_data(cli.data.as_deref())?;
     let mut data = anyhow::Context::with_context(GameData::open(&dir), || {
         format!("opening game data in {}", dir.display())
@@ -78,6 +79,11 @@ fn load(cli: &Cli) -> Result<(MapPicture, live::Game)> {
             Some(td_sim::command::CommandLog::parse(&text).map_err(anyhow::Error::msg)?)
         }
         None => None,
+    };
+    let mouse = data.read("MOUSE.SHP")?;
+    let cursors = cursor::CursorPlugin {
+        shapes: td_formats::shape_block::parse_shape_block(&mouse)?,
+        palette: art.palette.clone(),
     };
     let page = render_map(&map, &art);
     let (width, height, rgba) = playable_rgba(&page, &map.bounds, &art.palette);
@@ -96,13 +102,13 @@ fn load(cli: &Cli) -> Result<(MapPicture, live::Game)> {
         speed: cli.speed,
         dirty: false,
     };
-    Ok((picture, game))
+    Ok((picture, game, cursors))
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
     // Load before opening a window, so a bad path or scenario is a plain error.
-    let (picture, game) = load(&cli)?;
+    let (picture, game, cursors) = load(&cli)?;
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -120,6 +126,7 @@ fn main() -> Result<()> {
         map_size: Vec2::new(picture.width as f32, picture.height as f32),
     })
     .add_plugins(live::LivePlugin)
+    .add_plugins(cursors)
     .insert_resource(ClearColor(Color::BLACK))
     .insert_resource(picture)
     .insert_resource(game)

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use td_formats::{Palette, Shp, ShpError};
+use td_formats::{Palette, Shp, ShpError, parse_shape_block};
 
 use td_assets::GameData;
 
@@ -41,24 +41,45 @@ pub fn png(
     scale: u32,
     out: &Path,
 ) -> Result<()> {
-    let shp = Shp::from_bytes(data.read(name)?)?;
+    let bytes = data.read(name)?;
     let pal = Palette::from_bytes(&data.read(palette)?)?;
-    let (first, last) = frames.unwrap_or((0, shp.frame_count().saturating_sub(1)));
-    let last = last.min(shp.frame_count() - 1);
+    // Each frame's size and palette indices. MOUSE.SHP is the older shape-block
+    // format, without a keyframe header, and its shapes vary in size.
+    let shapes: Vec<(u32, u32, Vec<u8>)> = match Shp::from_bytes(bytes.clone()) {
+        Ok(shp) => {
+            let (fw, fh) = (u32::from(shp.width()), u32::from(shp.height()));
+            (0..shp.frame_count())
+                .map(|f| {
+                    let pixels = shp.frame(f).with_context(|| format!("{name} frame {f}"))?;
+                    Ok((fw, fh, pixels))
+                })
+                .collect::<Result<_>>()?
+        }
+        Err(ShpError::EmptySize { .. }) => parse_shape_block(&bytes)?
+            .into_iter()
+            .map(|s| (s.width as u32, s.height as u32, s.pixels))
+            .collect(),
+        Err(e) => return Err(e.into()),
+    };
+    anyhow::ensure!(!shapes.is_empty(), "{name} has no frames");
+    let total = u16::try_from(shapes.len()).unwrap_or(u16::MAX);
+    let (first, last) = frames.unwrap_or((0, total - 1));
+    let last = last.min(total - 1);
     let count = u32::from(last - first + 1);
     let cols = u32::from(cols).min(count).max(1);
     let rows = count.div_ceil(cols);
-    let (fw, fh) = (u32::from(shp.width()), u32::from(shp.height()));
+    let shown = &shapes[usize::from(first)..=usize::from(last)];
+    let fw = shown.iter().map(|s| s.0).max().unwrap_or(1);
+    let fh = shown.iter().map(|s| s.1).max().unwrap_or(1);
     let (cell_w, cell_h) = (fw + 1, fh + 1);
     let (w, h) = (cols * cell_w - 1, rows * cell_h - 1);
 
     let mut rgba = vec![0u8; (w * h * 4) as usize];
-    for (i, f) in (first..=last).enumerate() {
-        let pixels = shp.frame(f).with_context(|| format!("{name} frame {f}"))?;
-        let colours = pal.to_rgba(&pixels, true);
+    for (i, (sw, sh, pixels)) in shown.iter().enumerate() {
+        let colours = pal.to_rgba(pixels, true);
         let (cx, cy) = ((i as u32 % cols) * cell_w, (i as u32 / cols) * cell_h);
-        for y in 0..fh {
-            let src = (y * fw * 4) as usize..((y + 1) * fw * 4) as usize;
+        for y in 0..*sh {
+            let src = (y * sw * 4) as usize..((y + 1) * sw * 4) as usize;
             let dst = (((cy + y) * w + cx) * 4) as usize;
             rgba[dst..dst + src.len()].copy_from_slice(&colours[src]);
         }

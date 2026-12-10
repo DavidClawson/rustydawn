@@ -609,7 +609,7 @@ impl World {
     }
 
     /// Whether the object's type may be picked as a target at all.
-    fn is_legal_target(&self, object: ObjectRef) -> bool {
+    pub(crate) fn is_legal_target(&self, object: ObjectRef) -> bool {
         match object {
             ObjectRef::Infantry(_) => true,
             ObjectRef::Unit(i) => self.units[i].class().is_legal_target,
@@ -622,7 +622,7 @@ impl World {
     /// Whether the object is cloaked from `house`.
     ///
     /// port: TECHNO.CPP TechnoClass::Is_Cloaked
-    fn is_cloaked(&self, object: ObjectRef, from: House) -> bool {
+    pub(crate) fn is_cloaked(&self, object: ObjectRef, from: House) -> bool {
         // Only vehicles cloak.
         let cloaked = match object {
             ObjectRef::Unit(i) => self.units[i].cloak == crate::cloak::Cloak::Cloaked,

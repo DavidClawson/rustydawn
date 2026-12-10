@@ -1,0 +1,474 @@
+//! A left click on the map with objects selected: which object is under the
+//! cursor, what each selected object would do about it, and the orders that
+//! follow.
+//!
+//! port: DISPLAY.CPP TacticalClass::Command_Object, Best_Object_Action,
+//! DisplayClass::Mouse_Left_Release; MAP.CPP MapClass::Close_Object; each
+//! type's What_Action and Active_Click_With (OBJECT)
+
+use crate::coord::{Coordinate, coord_add, coord_cell, distance, pixel_to_lepton, xy_coord};
+use crate::layer::ObjectRef;
+use crate::map::CellNumber;
+use crate::mission::Mission;
+use crate::target::Target;
+use crate::world::World;
+
+/// What a click would have a selected object do.
+///
+/// port: DEFINES.H ActionType (the ones ported)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Action {
+    None,
+    /// Go there.
+    Move,
+    /// Go as near as it can: the cell itself is blocked.
+    NoMove,
+    /// Harvest the Tiberium there.
+    Harvest,
+    /// Attack the object.
+    Attack,
+    /// The click would select the object instead (the interface does that).
+    Select,
+    /// Clicked on itself: an MCV unfolds, a transport unloads.
+    SelfClick,
+    /// An MCV clicked on itself without room to unfold.
+    NoDeploy,
+}
+
+impl Action {
+    /// Lower is preferred when choosing which selected object's action the
+    /// click means.
+    ///
+    /// port: DISPLAY.CPP _priority_actions, get_action_priority
+    pub(crate) fn priority(self) -> usize {
+        match self {
+            Action::Attack => 0,
+            Action::Move => 5,
+            _ => usize::MAX,
+        }
+    }
+}
+
+/// The mouse cursors over the map.
+///
+/// port: DEFINES.H MouseType (the ones ported)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cursor {
+    /// The plain arrow.
+    Normal,
+    /// The move reticle, crossed out: somewhere the selection can't go.
+    NoMove,
+    /// The move reticle.
+    CanMove,
+    /// Unfold (an MCV clicked on itself).
+    Deploy,
+    /// The selection brackets.
+    CanSelect,
+    /// The targeting ring.
+    CanAttack,
+}
+
+/// What was clicked on: a cell, or an object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Subject {
+    Cell(CellNumber),
+    Object(ObjectRef),
+}
+
+impl World {
+    /// A left click on the map at `coord`. The object nearest the click, if
+    /// the player can see the cell, is what was clicked on; otherwise the
+    /// cell. With nothing selected, a click on one of the player's objects
+    /// selects it.
+    ///
+    /// Not ported yet: selecting another house's object by clicking it,
+    /// and the keyboard modifiers.
+    ///
+    /// port: DISPLAY.CPP TacticalClass::Command_Object, DisplayClass::Mouse_Left_Release
+    pub(crate) fn click(&mut self, coord: Coordinate) {
+        let (_, object, subject) = self.under(coord);
+        let action = if self.selection.is_empty() {
+            Action::None
+        } else {
+            self.best_object_action(subject)
+        };
+        // The interface selects objects itself.
+        if action == Action::Select {
+            return;
+        }
+        if action == Action::None {
+            if let Some(object) = object
+                && self.is_selectable(object)
+                && !self.selection.contains(&object)
+                && self.owner_of(object) == Some(self.scenario.player)
+            {
+                // Selected, and the rest unselected.
+                if self.select_object(object) {
+                    let others: Vec<ObjectRef> = self
+                        .selection
+                        .iter()
+                        .copied()
+                        .filter(|&o| o != object)
+                        .collect();
+                    self.selection.retain(|&o| o == object);
+                    for other in others {
+                        self.mark_overlap_down(other);
+                    }
+                }
+            }
+            return;
+        }
+        self.allow_voice = true;
+        for me in self.selection.clone() {
+            let action = self.what_action_on(me, subject);
+            match subject {
+                Subject::Cell(cell) => self.active_click_with(me, action, cell, coord),
+                Subject::Object(object) => self.active_click_with_object(me, action, object),
+            }
+            if action != Action::None {
+                self.allow_voice = false;
+            }
+        }
+        self.allow_voice = true;
+    }
+
+    /// What a click at `coord` would be on: whether the cell is hidden
+    /// from the player, the object picked (only in a cell the player can
+    /// see), and the object or else the cell.
+    ///
+    /// port: DISPLAY.CPP TacticalClass::Command_Object, Action
+    fn under(&self, coord: Coordinate) -> (bool, Option<ObjectRef>, Subject) {
+        let cell = coord_cell(coord);
+        let shadow = !self.cells[usize::from(cell)].is_visible(self.scenario.player);
+        let object = if shadow {
+            None
+        } else {
+            self.close_object(coord)
+        };
+        (
+            shadow,
+            object,
+            object.map_or(Subject::Cell(cell), Subject::Object),
+        )
+    }
+
+    /// The cursor over the map at `coord`: what a click there would do.
+    ///
+    /// Like the original, the question can briefly lift an MCV off the map
+    /// to see whether it has room to unfold.
+    ///
+    /// Not ported: the sell, repair and special weapon modes, and placing
+    /// a building.
+    ///
+    /// port: DISPLAY.CPP TacticalClass::Action (hovering), DisplayClass::Mouse_Left_Up
+    pub fn hover(&mut self, coord: Coordinate) -> Cursor {
+        let (shadow, object, subject) = self.under(coord);
+        let action = if !self.selection.is_empty() {
+            self.best_object_action(subject)
+        } else if object.is_some_and(|o| self.is_selectable(o)) {
+            Action::Select
+        } else {
+            Action::None
+        };
+        if shadow {
+            return match action {
+                Action::None => Cursor::Normal,
+                // Somewhere unseen might be open ground: the reticle unless
+                // only aircraft are selected.
+                Action::NoMove => {
+                    if !self.selection.is_empty()
+                        && self
+                            .selection
+                            .iter()
+                            .all(|o| matches!(o, ObjectRef::Aircraft(_)))
+                    {
+                        Cursor::NoMove
+                    } else {
+                        Cursor::CanMove
+                    }
+                }
+                _ => Cursor::CanMove,
+            };
+        }
+        match action {
+            Action::Select => Cursor::CanSelect,
+            Action::Move => Cursor::CanMove,
+            Action::Harvest | Action::Attack => Cursor::CanAttack,
+            Action::NoMove => Cursor::NoMove,
+            Action::SelfClick => Cursor::Deploy,
+            Action::None | Action::NoDeploy => Cursor::Normal,
+        }
+    }
+
+    /// The object a click at `coord` picks: of those in its cell and the
+    /// eight around it (not cloaked from the player), the nearest, and of
+    /// the aircraft in the air, any nearer, measured to where it is drawn.
+    /// A building counts from the middle of each of its cells, and only
+    /// within three quarters of a cell. Nothing if the nearest is further
+    /// than that.
+    ///
+    /// port: MAP.CPP MapClass::Close_Object
+    pub fn close_object(&self, coord: Coordinate) -> Option<ObjectRef> {
+        const OFFSETS: [i32; 9] = [0, -1, 1, -64, 64, 63, 65, -63, -65];
+        let player = self.scenario.player;
+        let cell = i32::from(coord_cell(coord));
+        let mut best: Option<(ObjectRef, i32)> = None;
+        for offset in OFFSETS {
+            let newcell = cell + offset;
+            if !self.bounds.contains(newcell) {
+                continue;
+            }
+            let newcell = newcell as CellNumber;
+            for o in self.occupiers(newcell) {
+                if self.is_cloaked(o, player) {
+                    continue;
+                }
+                let d = if let ObjectRef::Building(_) = o {
+                    let d = distance(coord, crate::coord::cell_coord(newcell));
+                    if d > 0x00C0 {
+                        continue;
+                    }
+                    d
+                } else {
+                    distance(coord, self.center_coord_of(o))
+                };
+                if best.is_none_or(|(_, bd)| d < bd) {
+                    best = Some((o, d));
+                }
+            }
+        }
+        for (id, aircraft) in self.aircraft.iter() {
+            let object = ObjectRef::Aircraft(id);
+            if !self.top_layer.contains(&object) || self.is_cloaked(object, player) {
+                continue;
+            }
+            let lift = pixel_to_lepton(aircraft.altitude) as u16;
+            let drawn = coord_add(aircraft.coord, xy_coord(0, 0u16.wrapping_sub(lift)));
+            let d = distance(coord, drawn);
+            if best.is_none_or(|(_, bd)| d < bd) {
+                best = Some((object, d));
+            }
+        }
+        best.filter(|&(_, d)| d <= 0xC0).map(|(o, _)| o)
+    }
+
+    /// The action of the selected object best placed to act, each kind of
+    /// object asked once, in selection order.
+    ///
+    /// port: DISPLAY.CPP Best_Object_With_Action, Best_Object_Action
+    fn best_object_action(&mut self, subject: Subject) -> Action {
+        let Some(&first) = self.selection.first() else {
+            return Action::None;
+        };
+        let mut best = first;
+        let mut best_priority = usize::MAX;
+        let mut checked = Vec::new();
+        for object in self.selection.clone() {
+            let kind = self.type_key(object);
+            if checked.contains(&kind) {
+                continue;
+            }
+            checked.push(kind);
+            let priority = self.what_action_on(object, subject).priority();
+            if priority < best_priority {
+                best_priority = priority;
+                best = object;
+                if priority == 0 {
+                    break;
+                }
+            }
+        }
+        self.what_action_on(best, subject)
+    }
+
+    fn what_action_on(&mut self, me: ObjectRef, subject: Subject) -> Action {
+        match subject {
+            Subject::Cell(cell) => self.what_action(me, cell),
+            Subject::Object(object) => self.what_action_object(me, object),
+        }
+    }
+
+    /// Whether the player can select the object.
+    fn is_selectable(&self, object: ObjectRef) -> bool {
+        match object {
+            ObjectRef::Unit(i) => self.units[i].class().is_selectable,
+            ObjectRef::Aircraft(i) => self.aircraft[i].class().is_selectable,
+            ObjectRef::Building(i) => self.buildings[i].class().is_selectable,
+            ObjectRef::Terrain(i) => self.terrains[i].class().is_selectable,
+            ObjectRef::Infantry(_) => true,
+            ObjectRef::Anim(_) | ObjectRef::Bullet(_) => false,
+        }
+    }
+
+    fn is_a_loaner(&self, object: ObjectRef) -> bool {
+        match object {
+            ObjectRef::Unit(i) => self.units[i].is_a_loaner,
+            ObjectRef::Aircraft(i) => self.aircraft[i].is_a_loaner,
+            _ => false,
+        }
+    }
+
+    /// The weapons the object carries.
+    fn weapons(&self, object: ObjectRef) -> [i8; 2] {
+        match object {
+            ObjectRef::Unit(i) => [
+                self.units[i].class().primary,
+                self.units[i].class().secondary,
+            ],
+            ObjectRef::Infantry(i) => {
+                let c = self.infantry[i].class();
+                [c.primary, c.secondary]
+            }
+            ObjectRef::Aircraft(i) => {
+                let c = self.aircraft[i].class();
+                [c.primary, c.secondary]
+            }
+            ObjectRef::Building(i) => {
+                let c = self.buildings[i].class();
+                [c.primary, c.secondary]
+            }
+            _ => [td_data::WEAPON_NONE; 2],
+        }
+    }
+
+    /// What clicking `object` would have the selected object `me` do.
+    ///
+    /// Not ported yet: entering (a harvester into a refinery, soldiers into
+    /// an APC, a vehicle onto the repair bay, a helicopter onto its pad),
+    /// Rambo's sabotage, an engineer's capture, toggling a primary factory,
+    /// and the keyboard modifiers (force move, force fire, guard area,
+    /// toggling the selection).
+    ///
+    /// port: TECHNO.CPP TechnoClass::What_Action (OBJECT), UNIT.CPP
+    /// UnitClass::What_Action (OBJECT), INFANTRY.CPP InfantryClass::What_Action
+    /// (OBJECT), AIRCRAFT.CPP AircraftClass::What_Action (OBJECT), BUILDING.CPP
+    /// BuildingClass::What_Action (OBJECT)
+    pub(crate) fn what_action_object(&mut self, me: ObjectRef, object: ObjectRef) -> Action {
+        let action = self.techno_what_action(me, object);
+        match me {
+            ObjectRef::Unit(i) => {
+                let class = self.units[i].class();
+                if action == Action::Attack && !self.can_player_fire(me) {
+                    return if class.is_crusher && self.is_crushable(object) {
+                        Action::Move
+                    } else {
+                        Action::Select
+                    };
+                }
+                if action == Action::SelfClick {
+                    if class.name == "MCV" {
+                        // Lifted off the map to check, as the original does.
+                        if !self.can_deploy(i) {
+                            return Action::NoDeploy;
+                        }
+                    } else if !class.is_transporter || self.units[i].cargo.is_empty() {
+                        return Action::None;
+                    }
+                }
+                action
+            }
+            ObjectRef::Infantry(i) => {
+                let class = self.infantry[i].class();
+                if action == Action::SelfClick {
+                    return Action::None;
+                }
+                // An engineer can't attack (capturing isn't ported).
+                if class.is_capture
+                    && action == Action::Attack
+                    && class.primary == td_data::WEAPON_NONE
+                {
+                    return Action::None;
+                }
+                action
+            }
+            ObjectRef::Aircraft(i) => {
+                let a = &self.aircraft[i];
+                if action == Action::SelfClick
+                    && (a.cargo.is_empty() || a.altitude > 0 || self.is_tethered(me))
+                {
+                    return Action::None;
+                }
+                if action == Action::Attack && a.class().primary == td_data::WEAPON_NONE {
+                    return Action::None;
+                }
+                action
+            }
+            ObjectRef::Building(i) => match action {
+                Action::SelfClick | Action::Move => Action::None,
+                Action::Attack if self.buildings[i].class().name == "SAM" => Action::None,
+                _ => action,
+            },
+            _ => Action::None,
+        }
+    }
+
+    /// port: TECHNO.CPP TechnoClass::What_Action (OBJECT), without the
+    /// keyboard modifiers
+    fn techno_what_action(&self, me: ObjectRef, object: ObjectRef) -> Action {
+        let player = self.scenario.player;
+        let mine = self.owner_of(me) == Some(player);
+        if object == me && self.selection.len() == 1 && mine {
+            return Action::SelfClick;
+        }
+        let owner = self.owner_of(me).expect("a selected object has a house");
+        if mine
+            && !self.is_ally(owner, self.owner_of(object))
+            && self.is_legal_target(object)
+            && (self.can_player_move(me) || self.in_range_object(me, object, 0, true))
+        {
+            let ObjectRef::Aircraft(a) = object else {
+                return Action::Attack;
+            };
+            let aircraft = &self.aircraft[a];
+            let antiaircraft = self
+                .weapons(me)
+                .into_iter()
+                .any(|w| td_data::WeaponType::get(w).is_some_and(|w| w.bullet().is_antiaircraft));
+            if aircraft.class().name != "C17" && (antiaircraft || aircraft.altitude == 0) {
+                return Action::Attack;
+            }
+        }
+        let armed = self.weapons(me)[0] != td_data::WEAPON_NONE;
+        if !armed || !mine || self.owner_of(object) == Some(owner) {
+            if (!self.is_a_loaner(object) || !mine)
+                && self.is_selectable(object)
+                && (!self.selection.contains(&object) || !self.selection.is_empty())
+            {
+                return Action::Select;
+            }
+            return Action::None;
+        }
+        Action::None
+    }
+
+    /// Carries out a click on an object for one selected object.
+    ///
+    /// port: FOOT.CPP FootClass::Active_Click_With (OBJECT), AIRCRAFT.CPP
+    /// AircraftClass::Active_Click_With (OBJECT), BUILDING.CPP
+    /// BuildingClass::Active_Click_With (OBJECT)
+    fn active_click_with_object(&mut self, me: ObjectRef, action: Action, object: ObjectRef) {
+        let target = Some(Target::Object(object));
+        if let ObjectRef::Building(_) = me {
+            if action == Action::Attack {
+                self.player_assign_mission(me, Mission::Attack, target, None);
+            }
+            return;
+        }
+        // AircraftClass::Active_Click_With: unloading, then the same again
+        // below.
+        if matches!(me, ObjectRef::Aircraft(_)) && action == Action::SelfClick {
+            self.player_assign_mission(me, Mission::Unload, None, None);
+        }
+        match action {
+            Action::SelfClick => self.player_assign_mission(me, Mission::Unload, None, None),
+            Action::Attack if self.can_player_fire(me) => {
+                self.player_assign_mission(me, Mission::Attack, target, None);
+            }
+            Action::Move | Action::NoMove if self.can_player_move(me) => {
+                self.player_assign_mission(me, Mission::Move, None, target);
+            }
+            // The "can't deploy here" voice isn't ported.
+            _ => {}
+        }
+    }
+}
