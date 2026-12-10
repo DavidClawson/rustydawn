@@ -64,6 +64,7 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `TIBWALK.INI` | Three riflemen and a chem warrior, brought in from the north, walk across a band of Tiberium: each step that ends on it costs a rifleman 2 points; the chem warrior is unhurt. |
 | `REPAIR.INI` | The computer repairs its badly damaged buildings (a quarter strength or less, in early missions) while it has 1,000 credits: 5 points every 15 frames, each step paid for, until whole or out of money. A silo above the threshold is left alone; the turret repairs while trading shots with the player's HQ and its survivor. |
 | `DEFEND.INI` | The player's riflemen shoot a computer harvester harvesting beside them: it calls for help, and the computer's grenadier, buggy, tank and one rifleman come (the sticky rifleman stays), while the harvester drives at the riflemen and runs them down. |
+| `BLOSSOM.INI` | 49 blossom trees with the player's riflemen among them: each turn each tree has a 1 in 5,000 chance (`rand()`) to grow its pod; grown, it starts puffing spores on a 1 in 256 chance from the Westwood library's own generator (`Random()`), hurting the riflemen beside it. |
 
 A map can have a command log beside it with the same name ending `.CMD`
 (the format is in `td_sim::command`); `compare.py` plays it in both engines.

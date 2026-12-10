@@ -1,7 +1,7 @@
 //! Terrain objects: the trees and rocks a scenario's `[TERRAIN]` section places,
 //! which can be damaged, set alight, and crumble away.
 //!
-//! port: TERRAIN.CPP TerrainClass (not yet the blossom tree's spores)
+//! port: TERRAIN.CPP TerrainClass
 
 use td_data::TerrainType;
 use td_formats::{Profile, atoi, strtok};
@@ -29,6 +29,12 @@ pub struct TerrainObject {
     pub is_on_fire: bool,
     /// Destroyed and falling apart (C++ `IsCrumbling`).
     pub is_crumbling: bool,
+    /// A blossom tree that has started to grow its pod (C++ `IsBlossoming`).
+    pub is_blossoming: bool,
+    /// Its pod grown (C++ `IsBarnacled`).
+    pub is_barnacled: bool,
+    /// Puffing spores (C++ `IsSporing`).
+    pub is_sporing: bool,
     /// The scenario trigger attached to it (C++ `ObjectClass::Trigger`).
     pub trigger: Option<usize>,
 }
@@ -150,16 +156,58 @@ impl World {
     /// A tree's turn: a crumbling one falls apart frame by frame and goes at
     /// its last.
     ///
-    /// Not ported yet: the blossom tree.
+    /// A blossom tree, each turn, has a 1 in 5,000 chance to start growing
+    /// its pod. Once grown, each turn it has a 1 in 256 chance to start
+    /// puffing spores, which hurt what is around it; after each puff it
+    /// may stop again.
     ///
     /// port: TERRAIN.CPP TerrainClass::AI
     pub(crate) fn terrain_ai(&mut self, id: usize) {
+        const BARNACLE_STAGE: u16 = 22;
+        const FIRST_SPORE_STAGE: u16 = 30;
+        let frames = i32::from(self.terrain_frames[self.terrains[id].ttype as usize]);
         let t = &mut self.terrains[id];
-        if t.stage.graphic_logic() {
-            let frames = self.terrain_frames[t.ttype as usize];
-            if t.is_crumbling && i32::from(t.stage.stage) == i32::from(frames) - 1 {
-                self.delete_terrain(id);
+        if t.stage.graphic_logic() && t.is_crumbling && i32::from(t.stage.stage) == frames - 1 {
+            self.delete_terrain(id);
+            return;
+        }
+        if !self.terrains[id].class().is_transformable {
+            return;
+        }
+        let t = &self.terrains[id];
+        if t.is_blossoming {
+            if !t.is_barnacled {
+                if t.stage.stage == BARNACLE_STAGE {
+                    let t = &mut self.terrains[id];
+                    t.is_barnacled = true;
+                    t.stage.set_rate(0);
+                }
+            } else if t.is_sporing {
+                if i32::from(t.stage.stage) >= frames - 1 {
+                    let at = t.sort_y();
+                    self.explosion_damage(at, 5, None, crate::combat::WARHEAD_SPORE);
+                    if self.terrains.get(id).is_none() {
+                        return;
+                    }
+                    self.terrains[id].stage.stage = FIRST_SPORE_STAGE;
+                    if self.ww_random.random() & 1 != 0 {
+                        let t = &mut self.terrains[id];
+                        t.is_sporing = false;
+                        t.stage.set_rate(0);
+                    }
+                }
+            } else if self.ww_random.random() == 255 {
+                let rate = self.normalize_delay(1) as u8;
+                let t = &mut self.terrains[id];
+                t.is_sporing = true;
+                t.stage.set_rate(rate);
             }
+        } else if self.rand.irandom(1, 5000) == 1 {
+            let rate = self.normalize_delay(1) as u8;
+            let t = &mut self.terrains[id];
+            t.is_blossoming = true;
+            t.stage.stage = 1;
+            t.stage.set_rate(rate);
         }
     }
 
@@ -204,6 +252,9 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             stage: Stage::default(),
             is_on_fire: false,
             is_crumbling: false,
+            is_blossoming: false,
+            is_barnacled: false,
+            is_sporing: false,
             trigger: None,
         };
         // `new TerrainClass` takes a heap slot, then its constructor unlimbos it.

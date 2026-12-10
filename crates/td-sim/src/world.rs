@@ -172,6 +172,8 @@ pub struct World {
     pub rand: CrtRand,
     /// The `Sim_Random` table, behind `Sim_Random_Pick`.
     pub sim_random: SimRandom,
+    /// The Westwood library's `Random()` (the blossom tree's spores).
+    pub ww_random: crate::random::WwRandom,
     /// Game ticks completed (C++ `Frame`).
     pub frame: u32,
     /// The game speed option, 0 (fastest) to 7: it paces some animations (C++
@@ -242,6 +244,7 @@ impl World {
             out_list: Vec::new(),
             rand: CrtRand::new(seed),
             sim_random: SimRandom::new(),
+            ww_random: crate::random::WwRandom::default(),
             frame: 0,
             game_speed: 3,
             first_update: true,

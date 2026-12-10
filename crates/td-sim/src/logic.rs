@@ -328,8 +328,8 @@ impl World {
 
     /// One object's turn.
     ///
-    /// Not ported yet: the blossom tree, and everything in each class's AI
-    /// besides the mission machine.
+    /// Not ported yet: everything in each class's AI besides the mission
+    /// machine.
     ///
     /// port: TERRAIN.CPP TerrainClass::AI, TECHNO.CPP TechnoClass::AI (its call
     /// to MissionClass::AI), UNIT.CPP UnitClass::AI and AIRCRAFT.CPP

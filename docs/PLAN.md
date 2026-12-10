@@ -1027,3 +1027,20 @@ queues, patrols, pathfinding, AI fixes, ...
     ticks: 31, up from 30 (SCB37EA, which also matches for 3,000).
   - A debug build now stops on 2 of 71 campaign maps: cloaking (SCG36EA)
     and technicians leaving buildings (SCG40EA).
+- **Phase 5, eighth slice (2026-12-09): the blossom tree:**
+  - Most campaign maps parted from the real game at tick 2, its first
+    logic pass, with a few `rand()` calls missing. The oracle's trace gave
+    their return address; disassembling the DLL there showed an
+    `IRandom(1, 5000)` in an object's AI with an animation stage, rate and
+    flags: `TerrainClass::AI`, the blossom tree.
+  - Ported: each turn a blossom tree has a 1 in 5,000 chance to grow its
+    pod; grown, a 1 in 256 chance a turn to start puffing spores, which
+    hurt what is around it, and after each puff an even chance to stop.
+    The spores' odds come from the Westwood library's own `Random()`, a
+    shift register over `RandNumb`, which the single-player game never
+    seeds (it starts at `0x12349876`).
+  - Result: `BLOSSOM.INI` matches the real game for 3,000 ticks, as do the
+    other 52 test maps. Campaign maps matching for 300 ticks: 59, up from
+    31; SCG22EA, SCB30EA and SCG40EA match for 3,000. Of the 11 left, 6
+    part on stealth tanks (cloaking), 2 on engineers, 1 on a dinosaur, and
+    SCB01EA and SCB03EA as before.

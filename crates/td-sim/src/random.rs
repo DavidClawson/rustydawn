@@ -124,6 +124,47 @@ impl SimRandom {
     }
 }
 
+/// The Westwood library's own byte generator (`Random()`), a shift register
+/// over `RandNumb`. The single-player game never seeds it, so it starts at
+/// the library's constant. Only the blossom tree's spores use it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WwRandom {
+    state: u32,
+}
+
+impl Default for WwRandom {
+    fn default() -> Self {
+        Self { state: 0x1234_9876 }
+    }
+}
+
+impl WwRandom {
+    /// The next byte.
+    ///
+    /// port: WIN32LIB/IRANDOM.CPP Random (the assembly, step by step)
+    pub fn random(&mut self) -> u8 {
+        let mut b = self.state.to_le_bytes();
+        let al = b[0] >> 2;
+        // shr al,1 twice: the carry is bit 1 of byte 0.
+        let mut carry = (b[0] >> 1) & 1;
+        // rcl byte 2, then byte 1.
+        let c2 = b[2] >> 7;
+        b[2] = (b[2] << 1) | carry;
+        carry = c2;
+        let c1 = b[1] >> 7;
+        b[1] = (b[1] << 1) | carry;
+        carry = c1;
+        // cmc; sbb al,[byte 0]; shr al,1 (the carry is bit 0).
+        carry ^= 1;
+        let al = al.wrapping_sub(b[0]).wrapping_sub(carry);
+        carry = al & 1;
+        // rcr byte 0.
+        b[0] = (b[0] >> 1) | (carry << 7);
+        self.state = u32::from_le_bytes(b);
+        b[0] ^ b[1]
+    }
+}
+
 /// All ones up to and including the highest set bit of `max`; 1 when `max` is 0.
 ///
 /// port: WIN32LIB/IRANDOM.CPP Get_Random_Mask
