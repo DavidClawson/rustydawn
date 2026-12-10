@@ -565,7 +565,7 @@ impl World {
                 // building, not the harvester, let go of everything.)
                 while let Some(&inside) = self.buildings[id].cargo.first() {
                     self.buildings[id].cargo.remove(0);
-                    self.detach_all(object);
+                    self.detach_all(object, true);
                     if let ObjectRef::Unit(u) = inside {
                         self.delete_unit(u);
                     }
@@ -721,7 +721,7 @@ impl World {
         // RadioClass::Limbo: goodbye to its contact.
         self.transmit(object, crate::harvest::Radio::OverOut, None);
         // ObjectClass::Limbo.
-        self.detach_all(object);
+        self.detach_all(object, true);
         self.mark_threat(object, false);
         self.pick_up(object);
         // BuildingClass::Mark (MARK_UP): its concrete goes too, except under

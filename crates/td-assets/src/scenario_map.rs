@@ -407,6 +407,12 @@ pub fn render_map(map: &World, art: &TheaterArt) -> Page {
                     page.draw_sprite(art, &sprite);
                 }
             }
+            // A hidden vehicle isn't drawn, except for its owner, who sees
+            // it shadowy (drawn plain here).
+            // port: UNIT.CPP UnitClass::Draw_It (not WINDOW_VIRTUAL)
+            ObjectRef::Unit(i)
+                if map.units[i].visual_character() == td_sim::cloak::Visual::Hidden
+                    && map.units[i].house != map.scenario.player => {}
             ObjectRef::Unit(i) => {
                 for sprite in unit_sprites(&map.units[i]) {
                     page.draw_sprite(art, &sprite);

@@ -463,6 +463,9 @@ pub struct BuildingType {
     pub is_theater: bool,
     /// Has a rotating turret (C++ `is_turret_equipped`).
     pub is_turret_equipped: bool,
+    /// Makes an enemy's cloaked vehicle next to it shimmer (C++
+    /// `is_scanner`).
+    pub is_scanner: bool,
     /// Animation rate is regulated for constant speed (C++ `is_regulated`).
     pub is_regulated: bool,
     /// A factory type building (C++ `is_factory`).

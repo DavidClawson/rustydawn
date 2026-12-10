@@ -34,7 +34,8 @@ impl World {
     /// parts of `TechnoClass::AI` ported so far), then its own logic: fear,
     /// firing, the end of its animation (and of a dying soldier), and walking.
     ///
-    /// Not ported yet: unloading, boxing, and cloaking.
+    /// Not ported yet: unloading, and boxing. (Soldiers only cloak with a
+    /// multiplayer crate.)
     ///
     /// port: INFANTRY.CPP InfantryClass::AI, TECHNO.CPP TechnoClass::AI
     pub(crate) fn infantry_ai(&mut self, id: usize) {
@@ -541,7 +542,7 @@ impl World {
         self.infantry_stop_driver(id);
         let coord = self.infantry[id].coord;
         self.clear_occupy_bit(coord);
-        self.detach_all(object);
+        self.detach_all(object, true);
         if self.infantry[id].foot.is_down {
             self.infantry[id].foot.is_down = false;
             self.mark_threat(object, false);

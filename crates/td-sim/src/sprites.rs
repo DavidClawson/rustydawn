@@ -249,16 +249,13 @@ pub fn turret_adjust(dir: Dir) -> (i32, i32) {
 }
 
 /// A vehicle's shapes: the gunboat's wake, the body, a radar dish, then the
-/// turret. A cloaked unit draws nothing (the viewer treats every house as not the
-/// player's).
+/// turret. A cloaked unit draws the same shapes, faded or not at all; the
+/// Remastered renderer (`WINDOW_VIRTUAL`) draws even a hidden one, shadowy.
 ///
 /// port: UNIT.CPP UnitClass::Draw_It, UnitClass::Remap_Table, TECHNO.CPP
 /// TechnoClass::Visual_Character
 pub fn unit_sprites(u: &Unit) -> Vec<Sprite> {
     let class = u.class();
-    if u.cloaked {
-        return Vec::new();
-    }
     let (x, y) = coord_pixel(u.coord);
     // The MCV and harvester use building colours: Nod's are red, not blue-grey.
     let remap = u.house.remap(!matches!(class.name, "MCV" | "HARV"));

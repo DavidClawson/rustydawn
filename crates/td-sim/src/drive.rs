@@ -80,10 +80,8 @@ impl World {
     /// Whether a vehicle may drive into `cell`, and if not, what's in the way.
     ///
     /// Not ported yet: radio contact (a vehicle docking with a building or
-    /// carrying another), crushing soldiers and the stealth tank's cloak
-    /// (nothing an enemy vehicle meets is crushable or cloaked yet), walls a
-    /// computer's vehicle could shoot through, and trees a flame tank could
-    /// burn (both taken as blocking).
+    /// carrying another), walls a computer's vehicle could shoot through, and
+    /// trees a flame tank could burn (both taken as blocking).
     ///
     /// port: UNIT.CPP UnitClass::Can_Enter_Cell
     pub fn unit_can_enter_cell(&self, id: usize, cell: i32) -> MoveType {
@@ -142,7 +140,7 @@ impl World {
                     retval = retval.max(MoveType::Temp);
                 }
             } else if let ObjectRef::Unit(u) = object
-                && self.units[u].cloaked
+                && self.units[u].cloak == crate::cloak::Cloak::Cloaked
             {
                 retval = retval.max(MoveType::Cloak);
             } else if !class.is_crusher || !self.is_crushable(object) {
@@ -395,8 +393,11 @@ impl World {
             {
                 self.drive_assign_destination(id, None);
             }
-            // (A friend in the way would be asked to move, and a cloaked
-            // enemy would shimmer.)
+            // (A friend in the way would be asked to move.) A cloaked enemy
+            // in the way shimmers.
+            if cando == MoveType::Cloak {
+                self.cell_shimmer(destcell);
+            }
             self.unit_stop_driver(id);
             let unit = &mut self.units[id];
             if cando != MoveType::MovingBlock {
@@ -445,10 +446,13 @@ impl World {
             dest = adjacent_cell_coord(dest, nextface);
             destcell = coord_cell(dest);
             let cando = self.unit_can_enter_cell(id, i32::from(destcell));
-            let unit = &mut self.units[id];
             if cando != MoveType::Ok {
-                // (A friend in the way would be asked to move, and a cloaked
-                // enemy would shimmer.)
+                // (A friend in the way would be asked to move.) A cloaked
+                // enemy in the way shimmers.
+                if cando == MoveType::Cloak {
+                    self.cell_shimmer(destcell);
+                }
+                let unit = &mut self.units[id];
                 unit.foot.path[0] = END;
                 unit.drive.track_number = -1;
                 dest = 0;
@@ -459,6 +463,7 @@ impl World {
                     return true;
                 }
             } else {
+                let unit = &mut self.units[id];
                 unit.foot.path.copy_within(2.., 0);
                 unit.foot.path[CONQUER_PATH_MAX - 2] = END;
                 unit.drive.is_planning_to_look = true;
@@ -564,12 +569,13 @@ impl World {
                         {
                             let c = adjacent_cell_coord(unit.foot.head_to, nextface);
                             let oldspeed = unit.foot.speed;
-                            // (Were the cell blocked, a cloaked enemy would
-                            // shimmer, and a harvester or a computer's
-                            // vehicle would ask a friend in the way to move.)
-                            if self.unit_can_enter_cell(id, i32::from(coord_cell(c)))
-                                == MoveType::Ok
-                            {
+                            // (Were a friend in the way, a harvester or a
+                            // computer's vehicle would ask it to move.)
+                            let cando = self.unit_can_enter_cell(id, i32::from(coord_cell(c)));
+                            if cando == MoveType::Cloak {
+                                self.cell_shimmer(coord_cell(c));
+                            }
+                            if cando == MoveType::Ok {
                                 let unit = &mut self.units[id];
                                 unit.drive.is_on_short_track = false;
                                 unit.drive.track_number = tnum;
@@ -822,7 +828,7 @@ impl World {
                     && distance(center, self.center_coord_of(o)) < 0x80
             })
             .collect();
-        for object in crushed {
+        for &object in &crushed {
             let ObjectRef::Infantry(i) = object else {
                 unreachable!("only soldiers can be crushed");
             };
@@ -831,7 +837,10 @@ impl World {
             self.record_the_kill(object, Some(ObjectRef::Unit(id)));
             self.delete_infantry(i);
         }
-        debug_assert!(!self.units[id].cloaked, "uncloaking isn't ported");
+        // Crushing someone gives a stealth tank away.
+        if !crushed.is_empty() {
+            self.do_uncloak(ObjectRef::Unit(id));
+        }
     }
 
     /// The vehicle's own part of its turn, after its mission: carry on along
@@ -910,7 +919,7 @@ impl World {
     /// turret (or a turretless tracked vehicle, standing still, its body)
     /// towards it.
     ///
-    /// Not ported yet: uncloaking to fire.
+    /// A cloaked one uncloaks first.
     ///
     /// port: TARCOM.CPP TarComClass::AI (after TurretClass::AI)
     pub(crate) fn tarcom_ai(&mut self, id: usize) {
@@ -957,7 +966,7 @@ impl World {
                 }
                 FireError::Cloaked => {
                     self.units[id].is_firing = false;
-                    debug_assert!(false, "uncloaking isn't ported");
+                    self.do_uncloak(object);
                 }
                 _ => {}
             }

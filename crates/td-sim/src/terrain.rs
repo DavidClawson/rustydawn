@@ -94,7 +94,7 @@ impl World {
             self.terrain_catch_fire(id);
         }
         if res == DamageResult::Destroyed {
-            self.detach_all(object);
+            self.detach_all(object, true);
             if self.terrains[id].is_on_fire {
                 self.shorten_attached_anims(object);
             } else {
@@ -135,7 +135,7 @@ impl World {
         }
         t.is_on_fire = false;
         if !t.is_crumbling && t.strength == 0 {
-            self.detach_all(ObjectRef::Terrain(id));
+            self.detach_all(ObjectRef::Terrain(id), true);
             self.terrain_start_to_crumble(id);
             let t = &self.terrains[id];
             let at = coord_add(t.coord, t.class().center_base);
@@ -216,7 +216,7 @@ impl World {
     /// port: TERRAIN.CPP TerrainClass::~TerrainClass, TerrainClass::Limbo
     fn delete_terrain(&mut self, id: usize) {
         let object = ObjectRef::Terrain(id);
-        self.detach_all(object);
+        self.detach_all(object, true);
         self.pick_up(object);
         self.layer.remove(object);
         if let Some(at) = self.logic.iter().position(|&o| o == object) {

@@ -292,8 +292,8 @@ impl World {
     /// Whether a soldier may walk into `cell`, and if not, what's in the way.
     ///
     /// Not ported yet: entering, capturing and sabotage (which let a soldier
-    /// into the building or transport it is after), cloaked enemies, and a
-    /// flame thrower burning through trees.
+    /// into the building or transport it is after), and a flame thrower
+    /// burning through trees.
     ///
     /// port: INFANTRY.CPP InfantryClass::Can_Enter_Cell
     pub fn infantry_can_enter_cell(&self, id: usize, cell: i32) -> MoveType {
@@ -336,8 +336,11 @@ impl World {
                     }
                     ObjectRef::Infantry(_) | ObjectRef::Anim(_) | ObjectRef::Bullet(_) => {}
                 }
+            } else if matches!(object, ObjectRef::Unit(u)
+                if self.units[u].cloak == crate::cloak::Cloak::Cloaked)
+            {
+                retval = retval.max(MoveType::Cloak);
             } else {
-                // Nothing cloaks yet.
                 if !armed {
                     return MoveType::No;
                 }
@@ -1041,13 +1044,15 @@ impl World {
     /// A house moving into a cell springs the cell's trigger, if it is the
     /// trigger's house.
     ///
-    /// Not ported yet: a stealth tank shimmering next to an enemy that can
-    /// detect it, and crates.
+    /// A cloaked vehicle shimmers next to an enemy that can detect it.
+    ///
+    /// Not ported yet: crates.
     ///
     /// port: FOOT.CPP FootClass::Per_Cell_Process, TECHNO.CPP
     /// TechnoClass::Per_Cell_Process
     pub(crate) fn foot_per_cell_process(&mut self, object: ObjectRef) {
         self.foot_mut(object).is_unloading = false;
+        self.shimmer_near_scanner(object);
         // FootClass's part first: stop short of a target now in range.
         let gunboat = matches!(object, ObjectRef::Unit(i) if self.units[i].class().name == "BOAT");
         if !gunboat {
@@ -1096,7 +1101,8 @@ impl World {
         // trigger's house (unless cloaked).
         let cell = coord_cell(self.coord_of(object));
         let house = self.owner_of(object).expect("movers have owners");
-        let cloaked = matches!(object, ObjectRef::Unit(i) if self.units[i].cloaked);
+        let cloaked = matches!(object,
+            ObjectRef::Unit(i) if self.units[i].cloak == crate::cloak::Cloak::Cloaked);
         if !cloaked {
             self.spring_cell_trigger(cell, house);
         }

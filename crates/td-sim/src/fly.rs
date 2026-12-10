@@ -1387,7 +1387,7 @@ impl World {
         }
         let object = ObjectRef::Aircraft(id);
         self.transmit(object, Radio::OverOut, None);
-        self.detach_all(object);
+        self.detach_all(object, true);
         self.layer.remove(object);
         self.top_layer.retain(|&o| o != object);
         if let Some(at) = self.logic.iter().position(|&o| o == object) {

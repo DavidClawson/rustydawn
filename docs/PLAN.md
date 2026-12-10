@@ -1044,3 +1044,30 @@ queues, patrols, pathfinding, AI fixes, ...
     31; SCG22EA, SCB30EA and SCG40EA match for 3,000. Of the 11 left, 6
     part on stealth tanks (cloaking), 2 on engineers, 1 on a dinosaur, and
     SCB01EA and SCB03EA as before.
+- **Phase 5, ninth slice (2026-12-09): cloaking:**
+  - Ported the stealth tank's cloaking device (`TechnoClass` cloaking, new
+    `cloak.rs`): a stealth tank that hasn't fired for a second fades out
+    over 38 ticks, badly damaged ones only now and then and sometimes
+    giving up halfway. Starting to cloak and vanishing both take it out of
+    its team and make everyone after it let go of it (`Detach_All(false)`,
+    which leaves bullets in flight and its owner's selection alone); once
+    hidden, the computer's drives off somewhere. Enemies can't target it or
+    see it in their way. It fades back in to fire and after crushing
+    someone, and shimmers (half visible again) when hit, when a vehicle
+    bumps into it, and when it arrives next to an enemy scanner: any
+    soldier, or a guard tower, advanced guard tower, obelisk, gun turret,
+    HQ or prison (`is_scanner`, now in the building table).
+  - The oracle's listing draws hidden vehicles too (the Remastered
+    renderer's virtual window shows them shadowy), so their shapes are
+    listed as normal; the still renderer hides an enemy's.
+  - Result: `STEALTH.INI` matches for 3,000 ticks (cloaking, giving up,
+    uncloaking to fire, and every kind of shimmer), as do the other 53 test
+    maps. Campaign maps matching for 300 ticks: 64, up from 59. Of the 6
+    left: SCG15EB parts at tick 223, where a computer flame tank's
+    "discovered" trigger springs a tick early in the real game: a vehicle
+    is revealed when its sprite overlaps a visible cell
+    (`Overlap_List`/`Coord_Spillage_List`), which is only ported for
+    buildings. The others: engineers (SCG36EA, SCG41EA), a dinosaur
+    (SCJ01EA), and SCB01EA and SCB03EA as before.
+  - A debug build now stops on 1 of 71 campaign maps: technicians from
+    buildings (SCG40EA).

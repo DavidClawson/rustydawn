@@ -7,9 +7,8 @@
 //! fighting (in [`crate::defense`]); soldiers' and vehicles' fighting (in
 //! [`crate::infantry`], [`crate::drive`] and [`crate::combat`]); their move,
 //! attack and hunt missions (walking is in [`crate::foot`]); and the houses'
-//! turns, as far as damage from low power. Every other mission, and the rest
-//! of each class's AI (aircraft's movement, cloaking, factories, ...), isn't
-//! ported yet, and its objects just sleep.
+//! turns. Each class's AI and mission notes what of it isn't ported yet; a
+//! mission that isn't ported leaves its object asleep.
 //!
 //! port: LOGIC.CPP LogicClass::AI, MISSION.CPP MissionClass::AI, each class's
 //! Mission_Guard and Enter_Idle_Mode, FOOT.CPP FootClass::Mission_Move,
@@ -425,8 +424,8 @@ impl World {
     /// output following its strength, the obelisk's charge, and a turret
     /// turning. A destroyed building crumbles once its countdown runs out.
     ///
-    /// Not ported yet: factories, repair, selling, explosives going off, and
-    /// the computer repairing, selling and building.
+    /// Not ported yet: selling, explosives going off, and the computer
+    /// selling.
     ///
     /// port: BUILDING.CPP BuildingClass::AI
     fn building_ai(&mut self, id: usize) {
@@ -967,8 +966,9 @@ impl World {
             self.commence(object);
         }
         self.mission_ai(object);
-        // TechnoClass::AI: the door.
+        // TechnoClass::AI: the door, and the cloaking device.
         self.units[id].door.ai();
+        self.cloak_ai(id);
         let unit = &mut self.units[id];
         if unit.arms.arm != 0 {
             unit.arms.arm -= 1;

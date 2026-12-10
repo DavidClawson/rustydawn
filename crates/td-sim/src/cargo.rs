@@ -718,7 +718,7 @@ impl World {
             ObjectRef::Unit(u) => self.delete_unit(u),
             // A building waiting in its factory.
             ObjectRef::Building(b) => {
-                self.detach_all(object);
+                self.detach_all(object, true);
                 self.buildings.free(b);
             }
             _ => unreachable!("only soldiers, vehicles and factories' buildings are in limbo"),
@@ -728,7 +728,7 @@ impl World {
     /// Deletes a soldier that isn't on the map (carried, or never placed).
     pub(crate) fn delete_limbo_infantry(&mut self, id: usize) {
         self.leave_team(ObjectRef::Infantry(id));
-        self.detach_all(ObjectRef::Infantry(id));
+        self.detach_all(ObjectRef::Infantry(id), true);
         self.infantry.free(id);
     }
 }

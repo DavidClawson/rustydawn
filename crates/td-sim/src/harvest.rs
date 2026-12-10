@@ -1005,7 +1005,7 @@ impl World {
         let object = ObjectRef::Unit(id);
         self.unit_stop_driver(id);
         self.transmit(object, Radio::OverOut, None);
-        self.detach_all(object);
+        self.detach_all(object, true);
         if self.units[id].foot.is_down {
             self.foot_mark(object, false);
         }
@@ -1061,7 +1061,10 @@ impl World {
         let unit = &mut self.units[id];
         unit.turret_facing.set(dir);
         let (utype, house) = (unit.utype, unit.house);
-        debug_assert!(!unit.class().is_cloakable, "cloaking isn't ported");
+        // Placed outside the playable area, it starts cloaked.
+        if unit.is_cloakable && !unit.foot.is_locked {
+            unit.cloak = crate::cloak::Cloak::Cloaked;
+        }
         unit.stage.set_rate(0);
         unit.stage.stage = 0;
         if matches!(unit.class().name, "BOAT" | "LST") {

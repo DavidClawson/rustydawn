@@ -7,6 +7,7 @@
 use td_data::{ANIM_NONE, InfantryType, UnitType, WEAPON_NONE, WeaponType};
 
 use crate::anim::{ANIM_NAPALM3, ANIM_ON_FIRE_MED, ANIM_SMOKE_M};
+use crate::cloak::Cloak;
 use crate::combat::{Arms, DamageResult, WARHEAD_FIRE, WARHEAD_LASER};
 use crate::coord::xyp_coord;
 use crate::dir::DIR_N;
@@ -42,8 +43,13 @@ pub struct Unit {
     pub arms: Arms,
     /// Playing its firing animation, for those with one (C++ `IsFiring`).
     pub is_firing: bool,
-    /// A cloaking unit placed outside the playable area starts cloaked.
-    pub cloaked: bool,
+    /// Can cloak: the stealth tank (C++ `IsCloakable`).
+    pub is_cloakable: bool,
+    /// Where it is in cloaking or uncloaking (C++ `Cloak`).
+    pub cloak: Cloak,
+    /// Counts the steps of cloaking and uncloaking, and the wait before
+    /// cloaking again (C++ `CloakingDevice`).
+    pub cloaking_device: Stage,
     pub missions: Missions,
     /// What it means to attack (C++ `TarCom`).
     pub tar_com: Option<Target>,
@@ -113,7 +119,9 @@ impl Unit {
             strength: class.strength as i16,
             arms: Arms::new(class.ammo, class.is_two_shooter),
             is_firing: false,
-            cloaked: false,
+            is_cloakable: class.is_cloakable,
+            cloak: Cloak::Uncloaked,
+            cloaking_device: Stage::at(1),
             missions: Missions::new(frame),
             tar_com: None,
             nav_com: None,
@@ -187,7 +195,11 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         let dir = facing_dir(dir_facing(dir));
         let mut unit = Unit::new(class, house, cell_coord(cell), dir, world.frame);
         unit.strength = fixed_to_cardinal(u32::from(class.strength), strength as u32) as i16;
-        unit.cloaked = class.is_cloakable && !world.bounds.contains(i32::from(cell));
+        // UnitClass::Unlimbo: placed outside the playable area, it starts
+        // cloaked.
+        if unit.is_cloakable && !world.bounds.contains(i32::from(cell)) {
+            unit.cloak = Cloak::Cloaked;
+        }
         unit.is_a_loaner = matches!(class.name, "BOAT" | "LST");
         // TechnoClass::Unlimbo: locked inside the map once placed there.
         unit.foot.is_locked = world.bounds.contains(i32::from(cell));
@@ -425,7 +437,7 @@ mod tests {
         assert_eq!((u.facing.current, u.turret_facing.current), (64, 64));
         assert_eq!(i32::from(u.strength), i32::from(u.class().strength) / 2);
         assert_eq!(u.missions.current, Some(Mission::Guard));
-        assert!(!u.cloaked);
+        assert_eq!(u.cloak, Cloak::Uncloaked);
         assert_eq!(layer.len(), 1);
     }
 
@@ -447,6 +459,6 @@ mod tests {
             load(b"[UNITS]\r\n0=GoodGuy,BOAT,256,2000,0,Guard\r\n1=BadGuy,STNK,256,0,0,Guard\r\n");
         assert_eq!(units[0].facing.current, DIR_W);
         assert_eq!(units[0].turret_facing.current, 0);
-        assert!(units[1].cloaked);
+        assert_eq!(units[1].cloak, Cloak::Cloaked);
     }
 }

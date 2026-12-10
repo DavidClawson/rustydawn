@@ -65,6 +65,7 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `REPAIR.INI` | The computer repairs its badly damaged buildings (a quarter strength or less, in early missions) while it has 1,000 credits: 5 points every 15 frames, each step paid for, until whole or out of money. A silo above the threshold is left alone; the turret repairs while trading shots with the player's HQ and its survivor. |
 | `DEFEND.INI` | The player's riflemen shoot a computer harvester harvesting beside them: it calls for help, and the computer's grenadier, buggy, tank and one rifleman come (the sticky rifleman stays), while the harvester drives at the riflemen and runs them down. |
 | `BLOSSOM.INI` | 49 blossom trees with the player's riflemen among them: each turn each tree has a 1 in 5,000 chance (`rand()`) to grow its pod; grown, it starts puffing spores on a 1 in 256 chance from the Westwood library's own generator (`Random()`), hurting the riflemen beside it. |
+| `STEALTH.INI` | Stealth tanks cloaking: the computer's fade out, drive off once hidden and fade back in to fire; a badly damaged one keeps giving up halfway. From `STEALTH.CMD`: the player's tank, cloaked in the only way out of a walled pen, shimmers each time the computer's harvester bumps into it, then drives back and forth past a computer grenadier, shimmering beside it, and again when its grenades land after it has vanished. |
 
 A map can have a command log beside it with the same name ending `.CMD`
 (the format is in `td_sim::command`); `compare.py` plays it in both engines.
@@ -85,10 +86,9 @@ part, often far from where the map's subject is. Things to keep out so far:
 - **Aircraft, and SAM sites.** Aircraft don't fly or fight yet, so a SAM site
   has nothing to do. The computer's armed helicopter finds the player's units
   across the whole map, so it gets a map of its own.
-- **The computer's unarmed buildings under attack.** The computer calls its
-  soldiers and vehicles to defend them (`Base_Is_Attacked`), which isn't
-  ported; nor are its repairs (it needs 1,000 credits) or selling off a
-  building (from the third mission on). Test maps have no money.
+- **The computer selling a building under attack.** It may sell off a
+  damaged building (from the third mission on), which isn't ported. Its
+  defenders and repairs are (`DEFEND.INI`, `REPAIR.INI`).
 - **Civilians from a destroyed building.** An unarmed building sometimes
   leaves a civilian, who may be a technician; which buildings make
   technicians isn't known yet.

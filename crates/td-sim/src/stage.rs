@@ -14,6 +14,14 @@ pub struct Stage {
 }
 
 impl Stage {
+    /// Stopped at `stage`.
+    pub fn at(stage: u16) -> Self {
+        Self {
+            stage,
+            ..Self::default()
+        }
+    }
+
     pub fn rate(&self) -> u8 {
         self.rate
     }

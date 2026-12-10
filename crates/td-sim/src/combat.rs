@@ -623,8 +623,9 @@ impl World {
     ///
     /// port: TECHNO.CPP TechnoClass::Is_Cloaked
     fn is_cloaked(&self, object: ObjectRef, from: House) -> bool {
+        // Only vehicles cloak.
         let cloaked = match object {
-            ObjectRef::Unit(i) => self.units[i].cloaked,
+            ObjectRef::Unit(i) => self.units[i].cloak == crate::cloak::Cloak::Cloaked,
             _ => false,
         };
         cloaked && !self.is_ally(from, self.owner_of(object))
@@ -1037,7 +1038,12 @@ impl World {
         if arms.ammo == 0 {
             return FireError::Ammo;
         }
-        // (A cloaked shooter must uncloak first.)
+        // A cloaked shooter must uncloak first.
+        if let ObjectRef::Unit(i) = object
+            && self.units[i].cloak != crate::cloak::Cloak::Uncloaked
+        {
+            return FireError::Cloaked;
+        }
         FireError::Ok
     }
 
@@ -1563,7 +1569,7 @@ impl World {
             0 => {
                 self.record_the_kill(object, source);
                 result = DamageResult::Destroyed;
-                self.detach_all(object);
+                self.detach_all(object, true);
             }
             1 => result = DamageResult::Major,
             _ => {}
@@ -1576,7 +1582,8 @@ impl World {
     }
 
     /// Damage to a soldier, vehicle, building or aircraft: once destroyed it
-    /// drops everything it was doing; otherwise an enemy's hit annoys it.
+    /// drops everything it was doing; otherwise an enemy's hit annoys it,
+    /// and a cloaked vehicle shimmers.
     ///
     /// port: TECHNO.CPP TechnoClass::Take_Damage
     pub(crate) fn techno_take_damage(
@@ -1600,6 +1607,7 @@ impl World {
                 {
                     arms.is_ticked_off = true;
                 }
+                self.do_shimmer(object);
             }
         }
         result
@@ -1749,19 +1757,24 @@ impl World {
         self.assign_target(object, None);
         self.assign_destination(object, None);
         self.transmit(object, crate::harvest::Radio::OverOut, None);
-        self.detach_all(object);
+        self.detach_all(object, true);
     }
 
-    /// Unselects the object, and makes every other object let go of it.
-    ///
-    /// Not ported yet: teams.
+    /// Takes the object out of its team, unselects it, and makes every other
+    /// object let go of it. Not `all` (a stealth tank vanishing): it stays
+    /// selected by its owner, and bullets, animations and radio contact keep
+    /// hold of it.
     ///
     /// port: OBJECT.CPP ObjectClass::Detach_All, FOOT.CPP FootClass::Detach_All
-    pub(crate) fn detach_all(&mut self, object: ObjectRef) {
+    pub(crate) fn detach_all(&mut self, object: ObjectRef, all: bool) {
         // FootClass::Detach_All.
         self.leave_team(object);
-        self.selection.retain(|&o| o != object);
-        self.detach_this_from_all(Target::Object(object), true);
+        // Only the player's own objects are ever selected, so the owner's
+        // selection is the only one there is.
+        if all {
+            self.selection.retain(|&o| o != object);
+        }
+        self.detach_this_from_all(Target::Object(object), all);
     }
 
     /// Every object lets go of `target`, heap by heap.
