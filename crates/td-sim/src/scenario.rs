@@ -17,7 +17,8 @@ pub struct ScenarioInfo {
     /// 0 for A, 1 for B, and so on.
     pub variant: u8,
     /// How far up the build tree the scenario reaches: its number, up to
-    /// 15; past that `[Basic] BuildLevel` (C++ `BuildLevel`).
+    /// 15; past that `[Basic] BuildLevel`; for a custom map (loaded from a
+    /// file) `[Basic] BuildLevel`, or 98 (C++ `BuildLevel`).
     pub build_level: u32,
     /// The scenario's file name, up to eight characters, for the
     /// Remaster's fixes to single scenarios (C++ `ScenarioName`).
@@ -25,6 +26,16 @@ pub struct ScenarioInfo {
 }
 
 impl ScenarioInfo {
+    /// A custom map's: the same, but its build level is `[Basic]
+    /// BuildLevel`, or 98 without one.
+    ///
+    /// port: INI.CPP Read_Scenario_Ini_File (`BuildLevel`)
+    pub fn new_custom(name: &str, ini: &Profile) -> Self {
+        let mut info = Self::new(name, ini);
+        info.build_level = ini.int("Basic", "BuildLevel", 98) as u32;
+        info
+    }
+
     /// port: INI.CPP Read_Scenario_Ini (the `Player` key, `BuildLevel`),
     /// SCENARIO.CPP Set_Scenario_Name (the name pattern)
     pub fn new(name: &str, ini: &Profile) -> Self {

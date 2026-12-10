@@ -48,6 +48,169 @@ const ANIM_ON_FIRE_SMALL: i8 = 39;
 const ANIM_ON_FIRE_BIG: i8 = 41;
 
 impl World {
+    /// The computer's panic when an unarmed building or vehicle of its own
+    /// is attacked by an enemy soldier or vehicle (not a boat or the
+    /// hovercraft): low-priority teams are broken up for two minutes, and
+    /// the house's soldiers and vehicles best placed to help (by
+    /// [`World::rescue_mission`]) are sent after the enemy, strongest first,
+    /// until they outweigh twice its risk. Once that many are sent it isn't
+    /// panicked over again for 15 seconds.
+    ///
+    /// port: TECHNO.CPP TechnoClass::Base_Is_Attacked
+    pub(crate) fn base_is_attacked(&mut self, object: ObjectRef, enemy: ObjectRef) {
+        let house = self.owner_of(object).expect("technos have owners");
+        let mut desired = self.risk_of(enemy) * 2;
+        if self.is_ally(house, self.owner_of(enemy)) || self.is_human(house) {
+            return;
+        }
+        if self.primary_of(object) != WEAPON_NONE {
+            return;
+        }
+        match enemy {
+            ObjectRef::Infantry(_) => {}
+            ObjectRef::Unit(u) if !matches!(self.units[u].class().name, "BOAT" | "LST") => {}
+            _ => return,
+        }
+        let frame = self.frame;
+        if !self.foot(enemy).base_attack_timer.expired(frame) {
+            return;
+        }
+        self.suspend_teams(20);
+
+        // The six best placed to help, and how well.
+        let mut defender: Vec<ObjectRef> = Vec::with_capacity(6);
+        let mut value: Vec<i32> = Vec::with_capacity(6);
+        let target = Target::Object(enemy);
+        let candidates: Vec<ObjectRef> = self
+            .infantry
+            .iter()
+            .map(|(i, _)| ObjectRef::Infantry(i))
+            .chain(self.units.iter().map(|(u, _)| ObjectRef::Unit(u)))
+            .collect();
+        for candidate in candidates {
+            // Soldiers first, then vehicles, until enough are found. (The
+            // original has a loop for each, but `desired` only falls.)
+            if desired <= 0 {
+                break;
+            }
+            if self.owner_of(candidate) != Some(house) {
+                continue;
+            }
+            let mission = self.missions(candidate).and_then(|m| m.current);
+            if matches!(mission, Some(Mission::Sticky | Mission::Sleep)) {
+                continue;
+            }
+            let threat = self.rescue_mission(candidate, Some(target));
+            if threat == 0 {
+                continue;
+            }
+            if threat < 0 {
+                desired += threat;
+                continue;
+            }
+            if defender.len() < 6 {
+                defender.push(candidate);
+                value.push(threat);
+                continue;
+            }
+            // The original then swaps out its weakest, but reads past the
+            // end of its list doing so.
+            debug_assert!(false, "a seventh defender to choose from isn't ported");
+        }
+
+        if desired > 0 {
+            // Strongest first (the original's exchange sort).
+            let count = defender.len();
+            for lp in 0..count.saturating_sub(1) {
+                for lp2 in lp + 1..count {
+                    if value[lp] < value[lp2] {
+                        value.swap(lp, lp2);
+                        defender.swap(lp, lp2);
+                    }
+                }
+            }
+            let mut risktotal = 0;
+            for d in defender {
+                self.assign_mission(d, Mission::Rescue);
+                self.assign_target(d, Some(target));
+                risktotal += self.risk_of(d);
+                if risktotal > desired {
+                    break;
+                }
+            }
+            if risktotal > desired {
+                self.foot_mut(enemy).base_attack_timer = Countdown::new(frame, 15 * 15);
+            }
+        }
+    }
+
+    /// How well a soldier or vehicle could help against a target: 0 if it
+    /// can't (no weapon, in a team, harvesting, or already busy with an
+    /// armed foe), less than 0 (its risk) if already on it, otherwise its
+    /// risk scaled down by how long it would take to get in range.
+    ///
+    /// port: FOOT.CPP FootClass::Rescue_Mission
+    pub(crate) fn rescue_mission(&self, object: ObjectRef, tarcom: Option<Target>) -> i32 {
+        if !self.target_legal(tarcom) {
+            return 0;
+        }
+        let ours = self.tar_com_of(object);
+        if ours == tarcom {
+            return -self.risk_of(object);
+        }
+        if self.target_legal(ours)
+            && let Some(Target::Object(t)) = ours
+            && matches!(
+                t,
+                ObjectRef::Infantry(_)
+                    | ObjectRef::Unit(_)
+                    | ObjectRef::Building(_)
+                    | ObjectRef::Aircraft(_)
+            )
+            && self.primary_of(t) != WEAPON_NONE
+        {
+            return 0;
+        }
+        let harvesting = self.missions(object).and_then(|m| m.current) == Some(Mission::Harvest);
+        if self.foot(object).team.is_some() || harvesting || self.risk_of(object) == 0 {
+            return 0;
+        }
+        let Some(target) = tarcom else { return 0 };
+        let dist = self.distance_to(object, target) - self.weapon_range(object, 0);
+        let mut threat = self.risk_of(object) * 256;
+        if dist > 0 {
+            let max_speed = match object {
+                ObjectRef::Infantry(i) => self.infantry[i].class().max_speed,
+                ObjectRef::Unit(u) => self.units[u].class().max_speed,
+                _ => 0,
+            };
+            let speed = i32::from(max_speed).max(1);
+            let ratio = (dist / speed).max(1);
+            threat = (threat / ratio).max(1);
+        }
+        threat
+    }
+
+    /// Breaks up the teams below a recruiting priority for two minutes.
+    ///
+    /// port: TEAM.CPP TeamClass::Suspend_Teams
+    pub(crate) fn suspend_teams(&mut self, priority: i32) {
+        let frame = self.frame;
+        let ids: Vec<usize> = self.teams.ids().to_vec();
+        for id in ids {
+            if self.team_class(id).recruit_priority >= priority {
+                continue;
+            }
+            while let Some(member) = self.teams[id].member {
+                self.team_remove(id, member, None);
+            }
+            let team = &mut self.teams[id];
+            team.is_altered = true;
+            team.suspend_timer = Countdown::new(frame, TICKS_PER_SECOND * 60);
+            team.suspended = true;
+        }
+    }
+
     /// What a building would fire at: soldiers, vehicles and boats in range
     /// (a computer's buildings fire at buildings too), and aircraft for an
     /// anti-aircraft weapon. The SAM site looks twice as far, for aircraft
@@ -363,9 +526,11 @@ impl World {
     /// A hit on one of the player's buildings springs the player's
     /// "attacked" triggers, at most once every 70 seconds.
     ///
-    /// Not ported yet: the temple's weakness to
-    /// the ion cannon, the oil pump's fire, and the computer calling
-    /// defenders to an unarmed building.
+    /// The computer calls defenders to an unarmed building that is hit (see
+    /// [`World::base_is_attacked`]).
+    ///
+    /// Not ported yet: the temple's weakness to the ion cannon, and the oil
+    /// pump's fire.
     ///
     /// port: BUILDING.CPP BuildingClass::Take_Damage
     pub(crate) fn building_take_damage(
@@ -380,20 +545,11 @@ impl World {
         if source == Some(object) {
             return DamageResult::None;
         }
+        if let Some(source) = source {
+            self.base_is_attacked(object, source);
+        }
         let class = self.buildings[id].class();
         let house = self.buildings[id].house;
-        // TechnoClass::Base_Is_Attacked.
-        debug_assert!(
-            class.primary != WEAPON_NONE
-                || self.is_human(house)
-                || !source.is_some_and(|s| {
-                    matches!(s, ObjectRef::Infantry(_) | ObjectRef::Unit(_))
-                        && !self.is_ally(house, self.owner_of(s))
-                })
-                || (self.infantry.iter().all(|(_, s)| s.house != house)
-                    && self.units.iter().all(|(_, u)| u.house != house)),
-            "the computer calling defenders to its base isn't ported"
-        );
         // Underground, the SAM site takes half (and a point).
         if class.name == "SAM" && self.buildings[id].missions.status == SAM_UNDERGROUND {
             *damage = *damage / 2 + 1;

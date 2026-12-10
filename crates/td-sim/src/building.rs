@@ -92,6 +92,12 @@ pub struct Building {
     /// Holds back letting out a finished item that had nowhere to go (C++
     /// `PlacementDelay`).
     pub placement_delay: Countdown,
+    /// Being repaired, a step every 15 frames while the money lasts (C++
+    /// `IsRepairing`).
+    pub is_repairing: bool,
+    /// The repair wrench, blinking on and off with each step (C++
+    /// `IsWrenchVisible`).
+    pub is_wrench_visible: bool,
 }
 
 impl Building {
@@ -133,6 +139,8 @@ impl Building {
             door: crate::aircraft::Door::default(),
             factory: None,
             placement_delay: Countdown::new(frame, 0),
+            is_repairing: false,
+            is_wrench_visible: false,
         }
     }
 }

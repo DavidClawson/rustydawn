@@ -983,14 +983,15 @@ impl World {
         }
     }
 
-    /// The move mission for a vehicle.
-    ///
-    /// The gunboat hunts instead.
-    ///
-    /// Not ported yet: a transport closing its door.
+    /// The move mission for a vehicle: a harvester stops harvesting, and a
+    /// transport closes its door. The gunboat hunts instead.
     ///
     /// port: UNIT.CPP UnitClass::Mission_Move
     pub(crate) fn unit_mission_move(&mut self, id: usize) -> i32 {
+        self.units[id].is_harvesting = false;
+        if !self.units[id].door.is_closed() {
+            self.apc_close_door(id);
+        }
         if self.units[id].class().name == "BOAT" {
             self.assign_mission(ObjectRef::Unit(id), Mission::Hunt);
             return crate::logic::TICKS_PER_SECOND;

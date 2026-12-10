@@ -1000,3 +1000,30 @@ queues, patrols, pathfinding, AI fixes, ...
   - A debug build now stops on 5 of 71 campaign maps: the computer's
     repairs (2), calling defenders (2), and cloaking (SCG36EA, now past
     its airstrip).
+- **Phase 5, seventh slice (2026-12-09): the computer repairs and defends
+  its base:**
+  - Repairs (`BuildingClass::Repair`, the repair step in
+    `BuildingClass::AI`): a computer building at a quarter strength or less
+    (half after mission 6, three quarters after 10) is repaired while the
+    house has 1,000 credits: 5 points every 15 frames, each step costing
+    its share of the price, halved and scaled to 40%, until whole or out of
+    money.
+  - Defenders (`TechnoClass::Base_Is_Attacked`, `FootClass::Rescue_Mission`,
+    `TeamClass::Suspend_Teams`): an unarmed computer building or harvester
+    hit by an enemy soldier or vehicle breaks up its low-priority teams for
+    two minutes and sends the soldiers and vehicles best placed to help,
+    strongest first, until they outweigh twice the enemy's risk; an enemy
+    on a building site does the same. They hunt it (`MISSION_RESCUE`).
+    The original's pick of a seventh candidate reads past the end of its
+    list; not ported, and no campaign map gets there.
+  - A computer harvester hit while laden and below half strength heads for
+    a refinery; one hit by a soldier runs it down from build level 9.
+  - Found along the way: a custom map's build level is `[Basic]
+    BuildLevel`, or 98, not its scenario number (every test map is one);
+    a vehicle sent to move stops harvesting and closes its door
+    (`UnitClass::Mission_Move`).
+  - Result: `REPAIR.INI` and `DEFEND.INI` match the real game for 3,000
+    ticks, as do the other 50 test maps. Campaign maps matching for 300
+    ticks: 31, up from 30 (SCB37EA, which also matches for 3,000).
+  - A debug build now stops on 2 of 71 campaign maps: cloaking (SCG36EA)
+    and technicians leaving buildings (SCG40EA).

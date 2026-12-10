@@ -69,6 +69,9 @@ pub struct Foot {
     pub is_down: bool,
     /// Has been inside the map, and may not leave it (C++ `IsLocked`).
     pub is_locked: bool,
+    /// Holds back the computer calling defenders against this one again,
+    /// once it has sent enough (C++ `BaseAttackTimer`).
+    pub base_attack_timer: Countdown,
     /// The target and destination put aside with the mission, while it deals
     /// with something in the way (C++ `SuspendedTarCom`, `SuspendedNavCom`).
     pub suspended_tar_com: Option<Target>,
@@ -90,6 +93,7 @@ impl Foot {
     /// starts inside the map.
     pub fn new(frame: u32, is_locked: bool) -> Self {
         Self {
+            base_attack_timer: Countdown::new(frame, 0),
             path: [END; CONQUER_PATH_MAX],
             head_to: 0,
             is_driving: false,

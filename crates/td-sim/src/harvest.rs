@@ -1223,7 +1223,7 @@ impl World {
     }
 
     /// The object's weapon.
-    fn primary_of(&self, object: ObjectRef) -> i8 {
+    pub(crate) fn primary_of(&self, object: ObjectRef) -> i8 {
         match object {
             ObjectRef::Unit(i) => self.units[i].class().primary,
             ObjectRef::Infantry(i) => self.infantry[i].class().primary,

@@ -250,7 +250,8 @@ impl World {
 
     /// Loads scenario `name` from its INI and map (`.BIN`) files. `art` answers
     /// which template icons exist in the theater. Without a map file the ground is
-    /// all clear, as for the purpose-made test scenarios.
+    /// all clear, as for the purpose-made test scenarios. `custom` for a map
+    /// loaded from a file rather than the campaign (it sets the build level).
     ///
     /// Not ported yet: the base list and the `[AIRCRAFT]` section (no
     /// campaign scenario has one).
@@ -262,8 +263,13 @@ impl World {
         bin: Option<&[u8]>,
         art: &impl TemplateArt,
         seed: u32,
+        custom: bool,
     ) -> Result<Self, LoadError> {
-        let scenario = ScenarioInfo::new(name, ini);
+        let scenario = if custom {
+            ScenarioInfo::new_custom(name, ini)
+        } else {
+            ScenarioInfo::new(name, ini)
+        };
         let mut world = Self::new(
             scenario,
             MapBounds::from_ini(ini),

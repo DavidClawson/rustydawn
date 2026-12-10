@@ -245,7 +245,7 @@ pub fn load_map(data: &mut GameData, scenario: &str, seed: u32) -> Result<(World
     let ini = Profile::new(&data.read(&format!("{scenario}.INI"))?);
     let art = TheaterArt::load(data, theater_from_ini(&ini))?;
     let bin = data.read(&format!("{scenario}.BIN"))?;
-    let world = World::load(scenario, &ini, Some(&bin), &art, seed)
+    let world = World::load(scenario, &ini, Some(&bin), &art, seed, false)
         .with_context(|| scenario.to_string())?;
     Ok((world, art))
 }
@@ -266,7 +266,7 @@ pub fn load_map_file(data: &mut GameData, path: &Path, seed: u32) -> Result<(Wor
         .find(|p| p.is_file())
         .map(fs::read)
         .transpose()?;
-    let world = World::load(&name, &ini, bin.as_deref(), &art, seed)
+    let world = World::load(&name, &ini, bin.as_deref(), &art, seed, true)
         .with_context(|| path.display().to_string())?;
     Ok((world, art))
 }

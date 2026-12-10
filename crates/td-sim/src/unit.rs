@@ -342,7 +342,9 @@ impl World {
         }
         // Smart defense is off in a campaign. A computer's unarmed vehicle, or
         // its crusher hit by a soldier close by (not with a flamethrower), runs
-        // the soldier down. (The oracle plays on normal difficulty.)
+        // the soldier down; a harvester only from build level 9 on. (The
+        // oracle plays on normal difficulty.) Otherwise a harvester with a
+        // load, at half strength or less, heads for a refinery.
         if let Some(source) = source
             && self.units[id].foot.team.is_none()
             && !self.units[id].is_tethered
@@ -354,23 +356,33 @@ impl World {
                     && w.bullet().warhead != WARHEAD_FIRE
             });
             if (class.primary == WEAPON_NONE || close)
-                && !class.is_harvester
+                && (!class.is_harvester || self.scenario.build_level > 8)
                 && class.is_crusher
                 && self.is_crushable(source)
             {
                 self.assign_destination(object, Some(Target::Object(source)));
                 self.assign_mission(object, Mission::Move);
-            } else {
-                debug_assert!(
-                    !class.is_harvester,
-                    "the harvester running home isn't ported"
-                );
+            } else if class.is_harvester && health < 0x0080 {
+                let pips = crate::fixed::fixed_to_cardinal(7, self.tiberium_load(id));
+                if pips != 0
+                    && let Some(b) = self.find_docking_bay(object, "PROC")
+                    && self.transmit(
+                        object,
+                        crate::harvest::Radio::Hello,
+                        Some(ObjectRef::Building(b)),
+                    ) == crate::harvest::Radio::Roger
+                {
+                    self.assign_mission(object, Mission::Enter);
+                }
             }
         }
-        debug_assert!(
-            !(class.is_harvester && !self.is_human(house) && source.is_some()),
-            "a computer's harvester calling for help isn't ported"
-        );
+        // A computer's harvester calls for help.
+        if class.is_harvester
+            && !self.is_human(house)
+            && let Some(source) = source
+        {
+            self.base_is_attacked(object, source);
+        }
         res
     }
 

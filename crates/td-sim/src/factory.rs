@@ -81,7 +81,7 @@ impl Product {
     ///
     /// port: TECHNO.CPP TechnoTypeClass::Raw_Cost, BDATA.CPP
     /// BuildingTypeClass::Raw_Cost
-    fn raw_cost(self) -> i32 {
+    pub(crate) fn raw_cost(self) -> i32 {
         let mut cost = self.cost();
         if let Product::Building(c) = self {
             let with = |name| match name {
@@ -688,9 +688,9 @@ impl World {
         }
     }
 
-    /// Asks whatever stands where the building is to go to move off (and
-    /// would have the base defend itself against an enemy there). True if
-    /// anything was in the way.
+    /// Asks whatever friendly stands where the building is to go to move
+    /// off, and calls defenders against an enemy there. True if anything
+    /// was in the way.
     ///
     /// port: BUILDING.CPP BuildingClass::Flush_For_Placement
     fn flush_for_placement(&mut self, id: usize, building: usize, cell: CellNumber) -> bool {
@@ -711,7 +711,7 @@ impl World {
                 if self.is_ally(owner, Some(house)) {
                     self.incoming(c, 0, true, false);
                 } else {
-                    debug_assert!(false, "the base defending its building site isn't ported");
+                    self.base_is_attacked(ObjectRef::Building(id), occupier);
                 }
             }
         }

@@ -552,7 +552,7 @@ impl World {
         crate::shroud::cell_distance(coord_cell(self.center_coord_of(object)), cell)
     }
 
-    fn team_class(&self, id: usize) -> &TeamType {
+    pub(crate) fn team_class(&self, id: usize) -> &TeamType {
         &self.team_types[self.teams[id].class]
     }
 

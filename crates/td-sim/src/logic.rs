@@ -19,6 +19,23 @@
 const DAMAGE_DELAY: i32 = TICKS_PER_SECOND * 60;
 /// The money the computer keeps back before it repairs a building.
 const REPAIR_THRESHHOLD: i32 = 1000;
+
+/// Strength a building regains per repair step.
+///
+/// port: BDATA.CPP BuildingTypeClass::Repair_Step (REPAIR_STEP)
+const REPAIR_STEP: i16 = 5;
+
+/// What one repair step costs: the building's share of its price for those
+/// points, halved and scaled to 40% (`REPAIR_PERCENT`), at least 1.
+///
+/// port: BDATA.CPP BuildingTypeClass::Repair_Cost
+fn repair_cost(class: &'static td_data::BuildingType) -> i32 {
+    const REPAIR_PERCENT: u32 = 102;
+    let raw = crate::factory::Product::Building(class).raw_cost();
+    let cost = (raw * i32::from(REPAIR_STEP) / i32::from(class.max_strength) / 2).max(1);
+    let cost = crate::fixed::fixed_to_cardinal(cost as u32, REPAIR_PERCENT) as i32;
+    cost.max(1)
+}
 /// Frames between the obelisk's charging frames.
 const OBELISK_ANIMATION_RATE: u8 = 15;
 
@@ -39,6 +56,22 @@ use crate::world::World;
 pub const TICKS_PER_SECOND: i32 = 15;
 
 impl World {
+    /// Starts a building's repair, if it isn't already under way (the
+    /// player would hear a click, or a scolding for one already whole).
+    ///
+    /// port: BUILDING.CPP BuildingClass::Repair (1)
+    pub(crate) fn building_start_repair(&mut self, id: usize) {
+        let b = &mut self.buildings[id];
+        if b.is_repairing {
+            return;
+        }
+        b.is_repairing = true;
+        if b.strength != b.class().max_strength as i16 {
+            // (It flashes for the player.)
+            b.is_wrench_visible = true;
+        }
+    }
+
     /// Every thinking object's turn, in placement order. An object that removes
     /// others makes the walk step back so none is skipped.
     ///
@@ -508,13 +541,33 @@ impl World {
             }
         }
 
+        // A building being repaired gets a step every 15 frames, paid for
+        // as it goes; it stops when whole or when the money runs out.
+        if self.buildings[id].is_repairing && frame.is_multiple_of(15) {
+            let house = self.buildings[id].house;
+            let b = &mut self.buildings[id];
+            b.is_wrench_visible = !b.is_wrench_visible;
+            let cost = repair_cost(class);
+            if self.available_money(house) >= cost {
+                self.spend_money(house, cost);
+                let b = &mut self.buildings[id];
+                b.strength += REPAIR_STEP;
+                if b.strength >= class.max_strength as i16 {
+                    b.strength = class.max_strength as i16;
+                    b.is_repairing = false;
+                }
+            } else {
+                self.buildings[id].is_repairing = false;
+            }
+        }
+
         // A factory lets out what it has finished.
         self.building_factory_exit(id);
 
         // The computer repairs a badly damaged building if it can afford to,
         // and otherwise, if angry, may sell it off (more likely in later
         // missions).
-        // Not ported yet: repairing and selling.
+        // Not ported yet: selling.
         let b = &self.buildings[id];
         let house = b.house;
         if !self.is_human(house) && !building_up {
@@ -526,8 +579,8 @@ impl World {
             };
             if class.is_repairable && b.health_ratio() <= ratio {
                 let ticked_off = b.arms.is_ticked_off;
-                if self.credits[house as usize] >= REPAIR_THRESHHOLD {
-                    debug_assert!(false, "the computer repairing its buildings isn't ported");
+                if self.available_money(house) >= REPAIR_THRESHHOLD {
+                    self.building_start_repair(id);
                 } else if ticked_off
                     && number > 2
                     && self.rand.irandom(0, 50) < number
@@ -621,10 +674,13 @@ impl World {
             Some(Mission::Attack) if let ObjectRef::Building(i) = object => {
                 self.building_mission_attack(i)
             }
-            Some(Mission::Hunt) if matches!(object, ObjectRef::Infantry(_)) => {
+            // A defender called to the base hunts.
+            Some(Mission::Hunt | Mission::Rescue) if matches!(object, ObjectRef::Infantry(_)) => {
                 self.foot_mission_hunt(object)
             }
-            Some(Mission::Hunt) if let ObjectRef::Unit(i) = object => self.unit_mission_hunt(i),
+            Some(Mission::Hunt | Mission::Rescue) if let ObjectRef::Unit(i) = object => {
+                self.unit_mission_hunt(i)
+            }
             Some(Mission::Harvest) if let ObjectRef::Unit(i) = object => {
                 self.unit_mission_harvest(i)
             }
