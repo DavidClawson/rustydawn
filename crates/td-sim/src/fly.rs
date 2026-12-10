@@ -304,6 +304,20 @@ impl World {
                         || self.infantry[i].is_technician)),
                 "evacuating civilians isn't ported"
             );
+            // The cargo plane's house gets back what it couldn't deliver.
+            if self.aircraft[id].class().name == "C17" {
+                let house = self.aircraft[id].house;
+                let cost: i32 = self.aircraft[id]
+                    .cargo
+                    .iter()
+                    .map(|&p| match p {
+                        ObjectRef::Unit(u) => i32::from(self.units[u].class().cost),
+                        ObjectRef::Infantry(i) => i32::from(self.infantry[i].class().cost),
+                        _ => 0,
+                    })
+                    .sum();
+                self.credits[house as usize] += cost;
+            }
             self.stun(object);
             self.delete_aircraft(id);
         }
@@ -481,11 +495,8 @@ impl World {
     pub(crate) fn aircraft_mission_move(&mut self, id: usize) -> i32 {
         let object = ObjectRef::Aircraft(id);
         if self.aircraft[id].class().is_fixed_wing {
-            // An A10 has nowhere to land, so it leaves.
-            debug_assert!(
-                self.aircraft[id].class().name == "A10",
-                "the cargo plane flying to an airstrip isn't ported"
-            );
+            // A fixed-wing plane has nowhere to land, so it leaves. (The
+            // cargo plane is sent to its airstrip with an unload mission.)
             self.assign_mission(object, Mission::Retreat);
             self.commence(object);
             return 1;
@@ -698,16 +709,18 @@ impl World {
         distance
     }
 
-    /// Where an aircraft lands on a building: the helipad's pad.
+    /// Where an aircraft comes to on a building: the helipad's pad, the
+    /// airstrip's runway.
     ///
     /// port: BUILDING.CPP BuildingClass::Docking_Coord
     pub(crate) fn docking_coord(&self, id: usize) -> Coordinate {
         let b = &self.buildings[id];
-        debug_assert!(
-            b.class().name == "HPAD",
-            "landing anywhere but a helipad isn't ported"
-        );
-        coord_add(b.coord, xyp_coord(24, 18))
+        match b.class().name {
+            "HPAD" => coord_add(b.coord, xyp_coord(24, 18)),
+            "AFLD" => coord_add(b.coord, xyp_coord(18, 30)),
+            // port: OBJECT.CPP ObjectClass::Docking_Coord
+            _ => b.center_coord(),
+        }
     }
 
     /// One step of taking off: the door shut, then climbing (in the AI),
@@ -1393,8 +1406,8 @@ impl World {
     /// port: AIRCRAFT.CPP AircraftClass::~AircraftClass, AircraftClass::operator
     /// delete
     pub(crate) fn delete_aircraft(&mut self, id: usize) {
-        while let Some(ObjectRef::Infantry(p)) = self.aircraft_detach_object(id) {
-            self.delete_limbo_infantry(p);
+        while let Some(passenger) = self.aircraft_detach_object(id) {
+            self.delete_limbo_object(passenger);
         }
         self.leave_team(ObjectRef::Aircraft(id));
         self.aircraft_limbo(id);

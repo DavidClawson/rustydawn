@@ -986,8 +986,9 @@ impl World {
     /// One held by the transport it got out of tells it it's clear, and
     /// gestures (and those in a full cell scatter).
     ///
-    /// Not ported yet: capturing, entering, sabotage, crates, and Tiberium
-    /// hurting soldiers.
+    /// Standing on Tiberium hurts (except the chemical warrior).
+    ///
+    /// Not ported yet: capturing, entering, sabotage and crates.
     ///
     /// port: INFANTRY.CPP InfantryClass::Per_Cell_Process, FOOT.CPP
     /// FootClass::Per_Cell_Process, TECHNO.CPP TechnoClass::Per_Cell_Process
@@ -1012,6 +1013,17 @@ impl World {
         }
         self.look(object, true);
         self.foot_per_cell_process(object);
+        // (Still here: nothing ported yet takes a soldier off the map as it
+        // reaches a cell.)
+        if center && self.exists(object) {
+            let soldier = &self.infantry[id];
+            let cell = usize::from(coord_cell(soldier.coord));
+            if self.cells[cell].land == td_data::LandType::Tiberium && soldier.class().name != "E5"
+            {
+                let mut damage = 2;
+                self.take_damage(object, &mut damage, 0, crate::combat::WARHEAD_FIRE, None);
+            }
+        }
     }
 
     /// The part of reaching a cell that soldiers and vehicles share: once in

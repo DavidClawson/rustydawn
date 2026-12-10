@@ -61,9 +61,11 @@ impl World {
     /// port: CARGO.CPP CargoClass::Attach
     pub(crate) fn aircraft_attach(&mut self, carrier: usize, passengers: &[ObjectRef]) {
         debug_assert!(
-            passengers
-                .iter()
-                .all(|&p| matches!(p, ObjectRef::Infantry(i) if !self.infantry[i].foot.is_down)),
+            passengers.iter().all(|&p| match p {
+                ObjectRef::Infantry(i) => !self.infantry[i].foot.is_down,
+                ObjectRef::Unit(u) => self.units[u].is_in_limbo,
+                _ => false,
+            }),
             "boarding an aircraft isn't ported"
         );
         self.aircraft[carrier]
@@ -325,26 +327,147 @@ impl World {
         true
     }
 
+    /// The cargo plane's unload: pick an airstrip (the one it was sent to,
+    /// or the nearest that will take it) and call it up, then fly at it at
+    /// full speed, coming down as it closes in; over the runway it drops its
+    /// vehicle at the airstrip's first free exit cell (keeping it if there
+    /// is none), lets the airstrip go, and leaves. With no airstrip to take
+    /// it, it circles, trying again every three seconds, unless the house
+    /// has none at all, when it leaves.
+    ///
+    /// port: AIRCRAFT.CPP AircraftClass::Mission_Unload (fixed-wing)
+    pub(crate) fn cargo_plane_unload(&mut self, id: usize) -> i32 {
+        const PICK_AIRSTRIP: i32 = 0;
+        const FLY_TO_AIRSTRIP: i32 = 1;
+        const BUG_OUT: i32 = 2;
+        let object = ObjectRef::Aircraft(id);
+        let a = &self.aircraft[id];
+        let nav_com = a.nav_com;
+        let in_contact = a.radio.is_some();
+        match a.missions.status {
+            PICK_AIRSTRIP => {
+                if self.target_legal(nav_com) && in_contact {
+                    self.aircraft[id].missions.status = FLY_TO_AIRSTRIP;
+                    return 10;
+                }
+                let sent_to = match nav_com {
+                    Some(Target::Object(ObjectRef::Building(b)))
+                        if self.buildings[b].class().name == "AFLD" =>
+                    {
+                        Some(b)
+                    }
+                    _ => None,
+                };
+                let building = sent_to.or_else(|| self.find_docking_bay(object, "AFLD"));
+                if let Some(b) = building
+                    && self.transmit(object, Radio::Hello, Some(ObjectRef::Building(b)))
+                        == Radio::Roger
+                {
+                    self.aircraft_set_speed(id, 0xFF);
+                    self.assign_destination(object, Some(Target::Object(ObjectRef::Building(b))));
+                    if let Some(team) = self.aircraft[id].foot.team {
+                        self.teams[team].target = self.aircraft[id].nav_com;
+                    }
+                    self.aircraft[id].missions.status = FLY_TO_AIRSTRIP;
+                }
+                if self.aircraft[id].missions.status == PICK_AIRSTRIP {
+                    let house = self.aircraft[id].house;
+                    let afld =
+                        td_data::BuildingType::from_name("AFLD").expect("the airstrip exists");
+                    if self.houses[house as usize].active_bscan & (1 << afld.id) == 0 {
+                        self.assign_mission(object, Mission::Retreat);
+                    }
+                    let dir = self.rand.irandom(0, 254) as u8;
+                    let a = &mut self.aircraft[id];
+                    a.facing.desired = dir;
+                    a.body_facing.desired = dir;
+                    return TICKS_PER_SECOND * 3;
+                }
+            }
+            FLY_TO_AIRSTRIP => {
+                let Some(contact) = self.aircraft[id]
+                    .radio
+                    .filter(|_| self.target_legal(nav_com))
+                else {
+                    self.aircraft[id].missions.status = PICK_AIRSTRIP;
+                    return 1;
+                };
+                if self.aircraft[id].cargo.is_empty() {
+                    self.aircraft[id].missions.status = BUG_OUT;
+                    return 1;
+                }
+                let dock = self.movement_coord(nav_com);
+                let here = self.center_coord_of(object);
+                let a = &mut self.aircraft[id];
+                if !a.facing.is_rotating() {
+                    a.facing.desired = crate::coord::direction(here, dock);
+                }
+                a.body_facing.desired = a.facing.desired;
+                let navdist = crate::coord::distance(here, dock);
+                a.altitude = FLIGHT_LEVEL;
+                if navdist < 0x0600 {
+                    let fixed = crate::fixed::cardinal_to_fixed(0x0600, navdist as u32);
+                    a.altitude = crate::fixed::fixed_to_cardinal(FLIGHT_LEVEL as u32, fixed) as i32;
+                }
+                if navdist < 0x0080 {
+                    if let Some(cargo) = self.aircraft_detach_object(id) {
+                        let ObjectRef::Building(airstrip) = contact else {
+                            unreachable!("the cargo plane talks to its airstrip")
+                        };
+                        if let Some(cell) = self.find_exit_cell(airstrip, cargo) {
+                            self.scenario_init += 1;
+                            let ObjectRef::Unit(u) = cargo else {
+                                unreachable!("the cargo plane carries vehicles")
+                            };
+                            let at = crate::coord::cell_coord(cell as CellNumber);
+                            if !self.unit_unlimbo(u, at, 0, true) {
+                                self.aircraft_attach(id, &[cargo]);
+                            } else {
+                                // (The player hears "reinforcements".)
+                                self.units[u].is_a_loaner = false;
+                                self.units[u].foot.is_locked = true;
+                                self.scatter(cargo, 0, true, false);
+                            }
+                            self.scenario_init -= 1;
+                            self.transmit(object, Radio::OverOut, None);
+                            self.assign_target(object, None);
+                        } else {
+                            self.aircraft_attach(id, &[cargo]);
+                        }
+                    }
+                    self.aircraft[id].missions.status = BUG_OUT;
+                }
+                return 1;
+            }
+            BUG_OUT => {
+                self.assign_mission(object, Mission::Retreat);
+                return 1;
+            }
+            _ => {}
+        }
+        10
+    }
+
     /// A transport helicopter's unload: find a clear landing zone (near the
     /// reinforcement waypoint if its own isn't), fly there, land, let the
     /// passengers out one at a time (each waiting for the last to get
     /// clear), then fall back on its idle mission. Taken off with
     /// passengers still aboard, it looks for a landing zone again.
     ///
-    /// Not ported: the cargo plane's (fixed-wing) unload.
+    /// The cargo plane flies in to its airstrip instead (see
+    /// [`World::cargo_plane_unload`]).
     ///
     /// port: AIRCRAFT.CPP AircraftClass::Mission_Unload
     pub(crate) fn aircraft_mission_unload(&mut self, id: usize) -> i32 {
+        if self.aircraft[id].class().is_fixed_wing {
+            return self.cargo_plane_unload(id);
+        }
         const SEARCH_FOR_LZ: i32 = 0;
         const FLY_TO_LZ: i32 = 1;
         const LAND_ON_LZ: i32 = 2;
         const UNLOAD_PASSENGERS: i32 = 3;
         const TAKE_OFF: i32 = 4;
         let object = ObjectRef::Aircraft(id);
-        debug_assert!(
-            !self.aircraft[id].class().is_fixed_wing,
-            "the cargo plane's unload isn't ported"
-        );
         let a = &self.aircraft[id];
         match a.missions.status {
             SEARCH_FOR_LZ => {

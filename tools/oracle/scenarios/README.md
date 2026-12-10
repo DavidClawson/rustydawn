@@ -60,6 +60,8 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `PYLE.INI` | The same for the computer's barracks (GDI, with the player as Nod): a random mix of riflemen and grenadiers, walking out to the right of a sandbag that blocks the first exit cell. |
 | `WEAP.INI` | The computer's weapons factory builds a team type's jeeps and medium tank in turn: each starts inside, the door opens, it drives out on its track and the door closes behind it. |
 | `BASE.INI` | The computer's construction yard puts back what is missing from its `[Base]` plan: a refinery (which brings a free harvester once up) and then a hand of Nod, each playing its going-up animation. A rifleman of its own stands on each site and is told to move off first, which holds each building back. |
+| `AFLD.INI` | The computer's airstrip, started by a "Production" trigger, buys light tanks until its money runs out; each is flown in by a cargo plane from the east edge level with the runway, which comes down over it, drops the tank at the airstrip's exit and flies back off the map. |
+| `TIBWALK.INI` | Three riflemen and a chem warrior, brought in from the north, walk across a band of Tiberium: each step that ends on it costs a rifleman 2 points; the chem warrior is unhurt. |
 
 A map can have a command log beside it with the same name ending `.CMD`
 (the format is in `td_sim::command`); `compare.py` plays it in both engines.
@@ -99,13 +101,11 @@ part, often far from where the map's subject is. Things to keep out so far:
   matches.
 - **Special weapons, and some of the computer's production.** The
   Airstrike, Nuclear Missile and Ion Cannon trigger actions aren't ported,
-  nor the airstrip's deliveries (the cargo plane), nor the base defending
-  a building site from an enemy standing on it. The player's production
+  nor the base defending a building site from an enemy standing on it. The player's production
   (the sidebar) isn't either. Air reinforcements need waypoint 27, the hovercraft needs water at the
   bottom of the map with land above it, and the gunboat a row of water
   right across it.
-- **Teams that need what isn't ported.** Missions aimed at objects rather
-  than cells, and the cargo plane. Also give any map with team types a
+- **Teams with team types.** Give any map with team types a
   `[Triggers]` section, even a trigger that never fires: without one the
   real game crashes as the scenario starts.
 - **Computer civilians.** They wander off at random (`Scatter`), which isn't

@@ -16,8 +16,10 @@
 //! anything friendly in the way move off, trying again every three seconds,
 //! then sets the building down to go up where the plan has it.
 //!
-//! Not ported yet: the player's production (the sidebar), and vehicles
-//! from the airstrip (the cargo plane).
+//! The airstrip's vehicles are flown in by a cargo plane, sent from the
+//! east edge level with the runway (see [`World::cargo_plane_unload`]).
+//!
+//! Not ported yet: the player's production (the sidebar).
 //!
 //! port: FACTORY.CPP FactoryClass, HOUSE.CPP HouseClass::Suggest_New_Object,
 //! BUILDING.CPP BuildingClass::AI (production), BuildingClass::Exit_Object
@@ -620,6 +622,27 @@ impl World {
             }
             // A vehicle starts inside the weapons factory, facing south-west,
             // held by radio until the factory has let it out.
+            // The airstrip's vehicle is flown in instead: the cargo plane
+            // brings a new one, and this one is deleted.
+            ObjectRef::Unit(u) if class.name == "AFLD" => {
+                self.units[u].foot.is_locked = true;
+                let plane =
+                    td_data::AircraftType::from_name("C17").expect("the cargo plane exists");
+                let target = Some(Target::Object(ObjectRef::Building(id)));
+                let house = self.buildings[id].house;
+                if self.create_special_reinforcement(
+                    house,
+                    crate::team::MemberType::Aircraft(plane),
+                    crate::team::MemberType::Unit(self.units[u].class()),
+                    crate::team::TeamMission::Unload,
+                    crate::team::target_value(target),
+                ) {
+                    self.delete_unit(u);
+                    2
+                } else {
+                    0
+                }
+            }
             ObjectRef::Unit(u) => {
                 self.units[u].foot.is_locked = true;
                 debug_assert!(
@@ -817,7 +840,7 @@ impl World {
     /// object may enter.
     ///
     /// port: BUILDING.CPP BuildingClass::Find_Exit_Cell
-    fn find_exit_cell(&self, id: usize, object: ObjectRef) -> Option<i32> {
+    pub(crate) fn find_exit_cell(&self, id: usize, object: ObjectRef) -> Option<i32> {
         let b: &Building = &self.buildings[id];
         let origin = i32::from(coord_cell(b.coord));
         b.class()

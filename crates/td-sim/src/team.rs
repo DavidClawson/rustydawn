@@ -484,11 +484,12 @@ impl World {
         while let Some(member) = self.teams[id].member {
             self.team_remove(id, member, None);
         }
-        debug_assert!(
-            !self.team_types[self.teams[id].class].is_transient,
-            "deleting a reinforcement's team type isn't ported"
-        );
+        let class = self.teams[id].class;
         self.teams.free(id);
+        // A reinforcement's own team type goes with its last team.
+        if self.team_types[class].is_transient && !self.teams.values().any(|t| t.class == class) {
+            self.team_types.free(class);
+        }
     }
 
     /// Every team's turn, in order. A team that goes during its turn has
@@ -749,8 +750,13 @@ impl World {
             let target = match step.mission {
                 Some(TeamMission::MoveCell) => Some(Target::Cell(step.argument as CellNumber)),
                 Some(TeamMission::Move | TeamMission::Unload) => {
-                    if (step.argument as usize) < crate::trigger::WAYPT_COUNT {
-                        let cell = self.waypoints[step.argument as usize];
+                    if step.argument < crate::trigger::WAYPT_COUNT as i32 {
+                        // A negative argument still counts as a waypoint,
+                        // and the original reads before the start of its
+                        // waypoint list. In the real game that memory holds
+                        // zeros, so the team heads for cell 0 (seen with
+                        // SCG07EA's `Move:-16`).
+                        let cell = usize::try_from(step.argument).map_or(0, |w| self.waypoints[w]);
                         debug_assert!(cell >= 0, "a team sent to a missing waypoint isn't ported");
                         Some(Target::Cell(cell as CellNumber))
                     } else {
@@ -1380,10 +1386,50 @@ impl World {
 /// A target given as the original's raw number (kind and value): only
 /// cells are known to scenarios.
 fn raw_target(value: i32) -> Option<Target> {
-    const KIND_CELL: i32 = 1;
-    debug_assert!(
-        value >> 12 == KIND_CELL || value == 0,
-        "team missions aimed at objects aren't ported"
-    );
-    (value >> 12 == KIND_CELL).then_some(Target::Cell((value & 0xFFF) as CellNumber))
+    raw_target_value(value)
+}
+
+/// A target as the original numbers it: its kind (C++ `KindType`) in the
+/// top bits, and a cell or an object's heap slot in the low twelve. None
+/// for `TARGET_NONE`.
+///
+/// port: TARGET.H Build_Target, Target_Kind, Target_Value
+pub(crate) fn raw_target_value(value: i32) -> Option<Target> {
+    let index = (value & 0xFFF) as usize;
+    let object = match value >> 12 {
+        0 => return None,
+        1 => return Some(Target::Cell(index as CellNumber)),
+        2 => ObjectRef::Unit(index),
+        3 => ObjectRef::Infantry(index),
+        4 => ObjectRef::Building(index),
+        5 => ObjectRef::Terrain(index),
+        6 => ObjectRef::Aircraft(index),
+        8 => ObjectRef::Bullet(index),
+        9 => ObjectRef::Anim(index),
+        kind => {
+            debug_assert!(false, "targets of kind {kind} aren't ported");
+            return None;
+        }
+    };
+    Some(Target::Object(object))
+}
+
+/// The number the original gives a target (see [`raw_target_value`]).
+///
+/// port: TARGET.H Build_Target, each class's As_Target
+pub(crate) fn target_value(target: Option<Target>) -> i32 {
+    let (kind, index) = match target {
+        None => return 0,
+        Some(Target::Cell(cell)) => (1, usize::from(cell)),
+        Some(Target::Object(o)) => match o {
+            ObjectRef::Unit(i) => (2, i),
+            ObjectRef::Infantry(i) => (3, i),
+            ObjectRef::Building(i) => (4, i),
+            ObjectRef::Terrain(i) => (5, i),
+            ObjectRef::Aircraft(i) => (6, i),
+            ObjectRef::Bullet(i) => (8, i),
+            ObjectRef::Anim(i) => (9, i),
+        },
+    };
+    kind << 12 | index as i32
 }

@@ -978,3 +978,25 @@ queues, patrols, pathfinding, AI fixes, ...
   - Not ported yet: the airstrip's deliveries (the cargo plane), the base
     defending a building site from an enemy, a building going up in radio
     contact with its builder, and the player's production (the sidebar).
+- **Phase 5, sixth slice (2026-12-09): the cargo plane:**
+  - The airstrip's vehicle is flown in (`Create_Special_Reinforcement`): a
+    one-off transient team type ("TEMP", freed with its last team) sends a
+    cargo plane in from the east edge, level with the runway, carrying it.
+  - The plane's unload (`AircraftClass::Mission_Unload`, fixed wing): it
+    calls up its airstrip (or the nearest that will take it; circling, or
+    leaving if the house has none), flies at it at full speed, coming down
+    over the last six cells, drops the vehicle at the airstrip's first free
+    exit cell, and flies back off the map. A plane leaving with its cargo
+    still aboard refunds it.
+  - Team missions aimed at objects now decode their targets (`TARGET`
+    values); a negative waypoint (SCG07EA's `Move:-16`) reads as cell 0,
+    as it does in the real game.
+  - Found along the way: soldiers ending a step on Tiberium take 2 points
+    of fire damage (not the chemical warrior); silos show how full the
+    house's storage is.
+  - Result: `AFLD.INI` and `TIBWALK.INI` match the real game for 3,000
+    ticks, as do the other test maps. Campaign maps matching for 300 ticks:
+    30, up from 27 (SCB02EB, SCG02EA, SCG04WA); SCG07EA matches for 3,000.
+  - A debug build now stops on 5 of 71 campaign maps: the computer's
+    repairs (2), calling defenders (2), and cloaking (SCG36EA, now past
+    its airstrip).

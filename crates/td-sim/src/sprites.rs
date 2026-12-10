@@ -19,6 +19,7 @@ use crate::fixed::cardinal_to_fixed;
 use crate::house::Remap;
 use crate::infantry::Infantry;
 use crate::unit::Unit;
+use crate::world::World;
 
 /// A shape file an object draws from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,10 +81,11 @@ fn health_ratio(max: u16, strength: i16) -> u32 {
 }
 
 /// A building's frame. `frame_count` is the number of frames in its shape file,
-/// which the damage frames are counted back from.
+/// which the damage frames are counted back from; `silo_level` how full its
+/// house's silos look (see [`World::silo_level`]).
 ///
 /// port: BUILDING.CPP BuildingClass::Draw_It (not under construction)
-pub fn building_frame(b: &Building, frame_count: u16) -> u16 {
+pub fn building_frame(b: &Building, frame_count: u16, silo_level: u16) -> u16 {
     let class = b.class();
     let damaged = b.health_ratio() < 0x0080;
     // Fetch_Stage, but the obelisk shows its charge.
@@ -117,8 +119,8 @@ pub fn building_frame(b: &Building, frame_count: u16) -> u16 {
     } else if class.name == "WEAP" {
         shapenum = i32::from(damaged);
     } else if class.name == "SILO" {
-        // The fill level shows the house's Tiberium against its storage, which
-        // starts at zero.
+        // The fill level shows the house's Tiberium against its storage.
+        shapenum += i32::from(silo_level);
         if damaged {
             shapenum += 5;
         }
@@ -156,6 +158,23 @@ pub fn anim_sprite(a: &Anim) -> Sprite {
     }
 }
 
+impl World {
+    /// How full the house's Tiberium silos look: 0 to 4, its Tiberium
+    /// against its storage.
+    ///
+    /// port: BUILDING.CPP BuildingClass::Draw_It (STRUCT_STORAGE)
+    pub fn silo_level(&self, house: crate::house::House) -> u16 {
+        let h = house as usize;
+        let capacity = self.capacity[h];
+        let level = if capacity != 0 {
+            self.tiberium[h] * 5 / capacity
+        } else {
+            0
+        };
+        level.clamp(0, 4) as u16
+    }
+}
+
 /// A building's shapes: the building, then (weapons factory only) its door.
 /// A building going up is drawn from its going-up shape, at its animation
 /// stage, and without the door.
@@ -164,7 +183,7 @@ pub fn anim_sprite(a: &Anim) -> Sprite {
 /// backwards.
 ///
 /// port: BUILDING.CPP BuildingClass::Draw_It, BuildingClass::Remap_Table
-pub fn building_sprites(b: &Building, frame_count: u16) -> Vec<Sprite> {
+pub fn building_sprites(b: &Building, frame_count: u16, silo_level: u16) -> Vec<Sprite> {
     let class = b.class();
     let at = coord_pixel(b.center_coord());
     let remap = b.house.remap(false);
@@ -173,7 +192,7 @@ pub fn building_sprites(b: &Building, frame_count: u16) -> Vec<Sprite> {
     }
     let mut out = vec![techno(
         Art::Building(class.id),
-        building_frame(b, frame_count),
+        building_frame(b, frame_count, silo_level),
         at,
         remap,
     )];
@@ -398,7 +417,7 @@ mod tests {
     #[test]
     fn buildings_draw_centred_in_red_for_nod() {
         let b = building("HAND", 0, 256);
-        let s = building_sprites(&b, 10);
+        let s = building_sprites(&b, 10, 0);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].frame, 0);
         assert_eq!(s[0].remap.unwrap().name, "red");
@@ -416,25 +435,25 @@ mod tests {
             let a = class.anims[BSTATE_IDLE];
             (a.start + a.count) as u16
         };
-        assert_eq!(building_frame(&b, 10), expected);
+        assert_eq!(building_frame(&b, 10, 0), expected);
         // Turrets add 64 when damaged; the facing picks the frame.
-        assert_eq!(building_frame(&building("GUN", 64, 256), 128), 24);
-        assert_eq!(building_frame(&building("GUN", 64, 100), 128), 88);
+        assert_eq!(building_frame(&building("GUN", 64, 256), 128, 0), 24);
+        assert_eq!(building_frame(&building("GUN", 64, 100), 128, 0), 88);
         // The SAM site starts underground.
-        assert_eq!(building_frame(&building("SAM", 64, 256), 128), 0);
+        assert_eq!(building_frame(&building("SAM", 64, 256), 128, 0), 0);
         // One hit point left: the last frame.
         let mut b = building("NUKE", 0, 256);
         b.strength = 1;
-        assert_eq!(building_frame(&b, 7), 6);
+        assert_eq!(building_frame(&b, 7, 0), 6);
     }
 
     #[test]
     fn weapons_factory_draws_its_door() {
-        let s = building_sprites(&building("WEAP", 0, 256), 4);
+        let s = building_sprites(&building("WEAP", 0, 256), 4, 0);
         assert_eq!(s.len(), 2);
         assert_eq!(s[1].art, Art::WarFactoryDoor);
         assert_eq!(s[1].frame, 0);
-        let s = building_sprites(&building("WEAP", 0, 100), 4);
+        let s = building_sprites(&building("WEAP", 0, 100), 4, 0);
         assert_eq!((s[0].frame, s[1].frame), (1, 10));
     }
 

@@ -119,7 +119,7 @@ fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
                     .object(Art::Building(b.btype))
                     .map_or(0, |s| s.frame_count());
                 // The building's own shape comes first.
-                let shape = building_sprites(b, frames).first().map_or(0, |s| s.frame);
+                let shape = building_sprites(b, frames, world.silo_level(b.house)).first().map_or(0, |s| s.frame);
                 Record {
                     kind: BUILDING,
                     name: b.class().name,

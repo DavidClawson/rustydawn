@@ -403,7 +403,7 @@ pub fn render_map(map: &World, art: &TheaterArt) -> Page {
                 let frames = art
                     .object(Art::Building(b.btype))
                     .map_or(0, |s| s.frame_count());
-                for sprite in building_sprites(b, frames) {
+                for sprite in building_sprites(b, frames, map.silo_level(b.house)) {
                     page.draw_sprite(art, &sprite);
                 }
             }

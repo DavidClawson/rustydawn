@@ -468,10 +468,15 @@ impl World {
                 {
                     return Radio::Negative;
                 }
-                debug_assert!(
-                    !matches!(class.name, "AFLD" | "FIX"),
-                    "the airstrip and repair bay aren't ported"
-                );
+                debug_assert!(class.name != "FIX", "the repair bay isn't ported");
+                if class.name == "AFLD" {
+                    return match from {
+                        ObjectRef::Aircraft(a) if self.aircraft[a].class().name == "C17" => {
+                            Radio::Roger
+                        }
+                        _ => Radio::Negative,
+                    };
+                }
                 if class.name == "HPAD" {
                     return match from {
                         ObjectRef::Aircraft(a) if !self.aircraft[a].class().is_fixed_wing => {
@@ -1229,7 +1234,13 @@ impl World {
     }
 
     /// Gets out of the way: soldiers and vehicles.
-    fn scatter(&mut self, object: ObjectRef, threat: Coordinate, forced: bool, nokidding: bool) {
+    pub(crate) fn scatter(
+        &mut self,
+        object: ObjectRef,
+        threat: Coordinate,
+        forced: bool,
+        nokidding: bool,
+    ) {
         match object {
             ObjectRef::Unit(i) => self.unit_scatter(i, threat, forced, nokidding),
             ObjectRef::Infantry(i) => self.infantry_scatter(i, threat, forced, nokidding),

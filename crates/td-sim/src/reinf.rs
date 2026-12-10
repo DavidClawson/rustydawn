@@ -8,7 +8,8 @@
 //! The first transport carries the others in. Aircraft carrying others, and
 //! the A10, are lent, and leave when done.
 //!
-//! Not ported yet: the cargo plane.
+//! The cargo plane brings the airstrip's vehicles: it comes in off the east
+//! edge level with the airstrip, aimed at it.
 //!
 //! port: REINF.CPP, DISPLAY.CPP DisplayClass::Calculated_Cell
 
@@ -541,12 +542,23 @@ impl World {
                     };
                     let edge = self.houses[house as usize].edge;
                     self.scenario_init += 1;
-                    let newcoord = cell_coord(self.calculated_cell(edge));
+                    let mut newcoord = cell_coord(self.calculated_cell(edge));
                     self.scenario_init -= 1;
-                    debug_assert!(
-                        self.aircraft[a].class().name != "C17",
-                        "the cargo plane isn't ported"
-                    );
+                    // The cargo plane comes in off the east edge, level with
+                    // the nearest airstrip that will take it, and its team
+                    // heads there. (The Remaster's "modern balance" start,
+                    // further out and later, is multiplayer only.)
+                    if self.aircraft[a].class().name == "C17"
+                        && let Some(b) = self.find_docking_bay(ObjectRef::Aircraft(a), "AFLD")
+                    {
+                        let dock = self.docking_coord(b);
+                        let border_x = ((self.bounds.x + self.bounds.width) << 8) | 0x80;
+                        newcoord = (dock & 0xFFFF_0000) | border_x as u32;
+                        let target = Some(Target::Object(ObjectRef::Building(b)));
+                        if let Some(step) = self.team_types[team_type].missions.first_mut() {
+                            step.argument = crate::team::target_value(target);
+                        }
+                    }
                     self.scenario_init += 1;
                     self.aircraft_unlimbo(a, newcoord, crate::dir::DIR_W);
                     placed = true;
@@ -592,6 +604,47 @@ impl World {
         }
         // (The player's reinforcements are announced, which is speech only.)
         true
+    }
+
+    /// Brings in one object (and, if given, a second, which the first
+    /// carries) as a one-off reinforcement with a single team mission: a
+    /// transient team type made for it, deleted with its team (or at once
+    /// if nothing came).
+    ///
+    /// Not ported yet: anything but the cargo plane bringing the airstrip's
+    /// vehicle.
+    ///
+    /// port: REINF.CPP Create_Special_Reinforcement
+    pub(crate) fn create_special_reinforcement(
+        &mut self,
+        house: House,
+        class: MemberType,
+        another: MemberType,
+        mission: crate::team::TeamMission,
+        argument: i32,
+    ) -> bool {
+        debug_assert!(
+            matches!(class, MemberType::Aircraft(c) if c.name == "C17"),
+            "special reinforcements other than the cargo plane aren't ported"
+        );
+        let mut ttype = crate::team::TeamType::new("TEMP");
+        ttype.is_reinforcable = false;
+        ttype.is_transient = true;
+        ttype.members = vec![(class, 1), (another, 1)];
+        ttype.missions = vec![crate::team::TeamMissionStep {
+            mission: Some(mission),
+            argument,
+        }];
+        ttype.house = Some(house);
+        let Ok(t) = self.team_types.alloc(ttype) else {
+            return false;
+        };
+        let ok = self.do_reinforcements(t);
+        // (Its team, if one was made and deleted, took it already.)
+        if !ok && self.team_types.get(t).is_some() {
+            self.team_types.free(t);
+        }
+        ok
     }
 
     fn reinforcement_unlimbo(&mut self, made: Made, cell: i32, dir: crate::dir::Dir) -> bool {
