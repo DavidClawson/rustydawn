@@ -25,7 +25,7 @@ mod sound;
 
 #[derive(Parser)]
 #[command(
-    about = "rustydawn: plays a scenario (left click selects and moves; P pauses; M mutes; pan with the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-)"
+    about = "rustydawn: plays a scenario (left click selects and moves; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
 )]
 struct Cli {
     /// Scenario to play, e.g. SCG01EA (GDI mission 1) or SCB05EA, or a path to

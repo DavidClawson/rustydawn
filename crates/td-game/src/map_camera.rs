@@ -1,8 +1,11 @@
 //! Panning and zooming over the map picture.
 //!
 //! - Pan: arrow keys or WASD, or drag with the right or middle mouse button.
-//! - Zoom: mouse wheel (towards the cursor) or `+`/`-`, in fixed steps so pixels
-//!   stay square; `0` returns to 2×.
+//! - Edge scroll, as the original: hold the mouse at the window's edge.
+//! - Zoom: mouse wheel (towards the cursor) or `+`/`-`, in fixed steps from 1×
+//!   to 4×; `0` returns to 2×.
+//! - F11: fullscreen, where the mouse is kept on the screen as it was in 1995
+//!   so the edges are easy to hold.
 //! - The view stays over the map; when the window is bigger than the map, the map
 //!   is centred.
 
@@ -11,8 +14,8 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 /// Screen pixels per map pixel at each zoom step.
-const ZOOMS: [f32; 8] = [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0];
-const DEFAULT_ZOOM: usize = 3;
+const ZOOMS: [f32; 5] = [1.0, 1.5, 2.0, 3.0, 4.0];
+const DEFAULT_ZOOM: usize = 2;
 /// Keyboard pan speed, in screen pixels per second.
 const PAN_SPEED: f32 = 900.0;
 /// Pixel-based scroll (touchpads) per zoom step.
@@ -28,15 +31,21 @@ impl Plugin for MapCameraPlugin {
         app.insert_resource(MapSize(self.map_size))
             .insert_resource(Zoom(DEFAULT_ZOOM))
             .add_systems(Startup, spawn_camera)
-            .add_systems(Update, (zoom, pan, clamp).chain());
+            .init_resource::<EdgeScroll>()
+            .add_systems(Update, (fullscreen, zoom, pan, edge_scroll, clamp).chain());
     }
 }
 
 #[derive(Resource)]
-struct MapSize(Vec2);
+pub(crate) struct MapSize(Vec2);
 
 #[derive(Resource)]
-struct Zoom(usize);
+pub(crate) struct Zoom(usize);
+
+/// Screen pixels per map pixel now.
+fn zoom_factor(zoom: usize) -> f32 {
+    ZOOMS[zoom]
+}
 
 fn scale_for(zoom: usize) -> f32 {
     1.0 / ZOOMS[zoom]
@@ -140,6 +149,284 @@ fn pan(
     transform.translation += delta.extend(0.0);
 }
 
+/// How wide the scrolling edge is, in screen pixels. The original's was the
+/// screen's last pixel, which a mouse can't overshoot; a window's can.
+const EDGE: f32 = 16.0;
+
+/// F11 switches between a window and fullscreen. In fullscreen the mouse is
+/// kept on the screen.
+fn fullscreen(
+    keys: Res<ButtonInput<KeyCode>>,
+    window: Single<(&mut Window, &mut bevy::window::CursorOptions), With<PrimaryWindow>>,
+) {
+    use bevy::window::{CursorGrabMode, MonitorSelection, WindowMode};
+    if !keys.just_pressed(KeyCode::F11) {
+        return;
+    }
+    let (mut window, mut cursor) = window.into_inner();
+    if window.mode == WindowMode::Windowed {
+        window.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
+        cursor.grab_mode = CursorGrabMode::Confined;
+    } else {
+        window.mode = WindowMode::Windowed;
+        cursor.grab_mode = CursorGrabMode::None;
+    }
+}
+
+/// How often the edge scroll runs. The original runs it on every pass of its
+/// main loop, as fast as the PC allowed; this is the rate of the timer it
+/// counts its inertia in.
+const SCROLL_HZ: f32 = 60.0;
+/// The scroll speeds, in leptons a step, slowest last.
+///
+/// port: SCROLL.CPP ScrollClass::AI _rate
+const RATES: [u16; 9] = [
+    0x01C0, 0x0180, 0x0140, 0x0100, 0x00C0, 0x0080, 0x0040, 0x0020, 0x0010,
+];
+/// The fastest rate is `SCROLL_RATE + 1`: the "ScrollRate" option, 4 by
+/// default.
+const SCROLL_RATE: i32 = 4;
+/// Leptons in a map pixel's width (a cell is 256 leptons and 24 pixels).
+const LEPTONS_PER_PIXEL: f32 = 256.0 / 24.0;
+
+/// The edge scroll's state, and the cursor it asks for: one of the eight
+/// scroll arrows (0 = north, clockwise), plain or crossed out when the map
+/// can't scroll that way.
+#[derive(Resource, Default)]
+pub(crate) struct EdgeScroll {
+    inertia: i32,
+    direction: u8,
+    due: f32,
+    pub(crate) cursor: Option<(u8, bool)>,
+}
+
+/// Scrolls the map while the mouse is at the edge of the window, speeding up
+/// the longer it stays and coasting to a stop when it leaves.
+///
+/// Not ported: the options for free (not eight-way) scrolling and for no
+/// auto-scroll (scrolling only with the left button down), and the special
+/// no-scroll corners. The original scrolls only at the screen's very edge;
+/// here the edge is `EDGE` pixels wide.
+///
+/// port: SCROLL.CPP ScrollClass::AI
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn edge_scroll(
+    map: Res<MapSize>,
+    zoom: Res<Zoom>,
+    time: Res<Time>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    drag: Res<crate::live::Drag>,
+    ending: Res<crate::ending::Ending>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut scroll: ResMut<EdgeScroll>,
+    mut transform: Single<&mut Transform, With<Camera2d>>,
+) {
+    let playing = matches!(*ending, crate::ending::Ending::Playing);
+    let factor = zoom_factor(zoom.0);
+    // The window in map pixels, as the original's screen.
+    let size = (window.size() / factor).floor();
+    let band = drag.is_band(1.0 / factor);
+    let screen = window.size();
+    let edge = window
+        .cursor_position()
+        .filter(|c| {
+            playing
+                && !band
+                && (c.x < EDGE || c.y < EDGE || c.x >= screen.x - EDGE || c.y >= screen.y - EDGE)
+        })
+        // Where on the original's screen, in map pixels.
+        .map(|c| (c / factor).floor());
+    if edge.is_none() {
+        scroll.cursor = None;
+    }
+    scroll.due += time.delta_secs();
+    let mut steps = 0;
+    while scroll.due >= 1.0 / SCROLL_HZ {
+        scroll.due -= 1.0 / SCROLL_HZ;
+        steps += 1;
+    }
+    // After a stall, don't race to catch up.
+    steps = steps.min(4);
+    // No scrolling while the ending shows or a rubber band is out.
+    if !playing || band {
+        return;
+    }
+    let view = window.size() / factor;
+    for _ in 0..steps {
+        let mut tactical = Tactical::of(transform.translation.truncate(), view, map.0);
+        if scroll.inertia > 0 || edge.is_some() {
+            if let Some(p) = edge {
+                scroll.direction = scroll_direction(p, size);
+            }
+            let control = td_sim::dir::dir_facing(scroll.direction);
+            let mut rate = 8 - scroll.inertia;
+            if rate < SCROLL_RATE + 1 {
+                rate = SCROLL_RATE + 1;
+                scroll.inertia = 8 - rate;
+            }
+            // The right button held slows it.
+            if buttons.pressed(MouseButton::Right) {
+                rate = (rate + 1).clamp(4, RATES.len() as i32 - 1);
+            }
+            // Eight-way scrolling.
+            let direction = td_sim::dir::facing_dir(control);
+            let distance = RATES[rate as usize];
+            if tactical.scroll(direction, distance / 2).is_none() {
+                if edge.is_some() {
+                    scroll.cursor = Some((control, false));
+                }
+            } else {
+                if edge.is_some() {
+                    scroll.cursor = Some((control, true));
+                }
+                if let Some(moved) = tactical.scroll(direction, distance) {
+                    tactical = moved;
+                    transform.translation =
+                        tactical.centre(view, map.0).extend(transform.translation.z);
+                }
+                if edge.is_some() {
+                    scroll.inertia += 1;
+                }
+            }
+        }
+        if edge.is_none() {
+            scroll.inertia = (scroll.inertia - 1).max(0);
+        }
+    }
+}
+
+/// Which way to scroll for the mouse at `p` on the edge of a screen `size`
+/// map pixels: the direction from the screen's centre, with the corners
+/// pulled towards the sides so the straight directions win.
+///
+/// port: SCROLL.CPP ScrollClass::AI
+fn scroll_direction(p: Vec2, size: Vec2) -> u8 {
+    let (w, h) = (size.x as i32, size.y as i32);
+    let (x, y) = (p.x as i32, p.y as i32);
+    let mut altx = x;
+    if altx < 50 {
+        altx -= (50 - altx) * 2;
+    }
+    altx = altx.max(0);
+    if altx > w - 50 {
+        altx += (altx - (w - 50)) * 2;
+    }
+    altx = altx.min(w);
+    if altx > 50 && altx < w - 50 {
+        altx += (w / 2 - altx) / 2;
+    }
+    let mut alty = y;
+    if alty < 50 {
+        alty -= 50 - alty;
+    }
+    alty = alty.max(0);
+    if alty > h - 50 {
+        alty += alty - (h - 50);
+    }
+    alty = alty.min(h);
+    td_sim::coord::desired_facing256(w / 2, h / 2, altx, alty)
+}
+
+/// The view's top left corner, in leptons from the map's, and its size and
+/// the map's in leptons: the original's TacticalCoord, TacLeptonWidth and
+/// so on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Tactical {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    map_width: i32,
+    map_height: i32,
+}
+
+impl Tactical {
+    /// The view centred at `centre` in world space (the map centred on the
+    /// origin, y up), `view` map pixels in size.
+    fn of(centre: Vec2, view: Vec2, map: Vec2) -> Tactical {
+        let leptons = |v: f32| (v * LEPTONS_PER_PIXEL).round() as i32;
+        Tactical {
+            x: leptons(centre.x - view.x / 2.0 + map.x / 2.0),
+            y: leptons(map.y / 2.0 - (centre.y + view.y / 2.0)),
+            width: leptons(view.x),
+            height: leptons(view.y),
+            map_width: leptons(map.x),
+            map_height: leptons(map.y),
+        }
+    }
+
+    /// The view's centre in world space.
+    fn centre(&self, view: Vec2, map: Vec2) -> Vec2 {
+        let pixels = |v: i32| v as f32 / LEPTONS_PER_PIXEL;
+        Vec2::new(
+            pixels(self.x) + view.x / 2.0 - map.x / 2.0,
+            map.y / 2.0 - pixels(self.y) - view.y / 2.0,
+        )
+    }
+
+    /// The view moved `distance` leptons in direction `facing`, kept over
+    /// the map, or `None` if it can't move. At an edge, a diagonal turns
+    /// along it.
+    ///
+    /// port: DISPLAY.CPP DisplayClass::Scroll_Map
+    fn scroll(&self, mut facing: u8, distance: u16) -> Option<Tactical> {
+        use td_sim::dir::{DIR_E, DIR_N, DIR_S, DIR_W, dir_facing};
+        if distance == 0 {
+            return None;
+        }
+        let crude = dir_facing(facing);
+        let (n, ne, e, se, s, sw, w, nw) = (0, 1, 2, 3, 4, 5, 6, 7);
+        if self.x <= 0 && crude != w {
+            if crude == sw {
+                facing = DIR_S;
+            }
+            if crude == nw {
+                facing = DIR_N;
+            }
+        }
+        if self.y <= 0 && crude != n {
+            if crude == nw {
+                facing = DIR_W;
+            }
+            if crude == ne {
+                facing = DIR_E;
+            }
+        }
+        if self.x + self.width >= self.map_width && crude != e {
+            if crude == ne {
+                facing = DIR_N;
+            }
+            if crude == se {
+                facing = DIR_S;
+            }
+        }
+        if self.y + self.height >= self.map_height && crude != s {
+            if crude == se {
+                facing = DIR_E;
+            }
+            if crude == sw {
+                facing = DIR_W;
+            }
+        }
+        let (x, y) = td_sim::coord::move_point(self.x as i16, self.y as i16, facing, distance);
+        // Confine_Rect, then no further up or left than the map's corner. A
+        // view bigger than the map doesn't move that way.
+        let confine = |v: i32, old: i32, size: i32, map: i32| {
+            if size >= map {
+                old
+            } else {
+                v.min(map - size).max(0)
+            }
+        };
+        let moved = Tactical {
+            x: confine(i32::from(x), self.x, self.width, self.map_width),
+            y: confine(i32::from(y), self.y, self.height, self.map_height),
+            ..*self
+        };
+        (moved != *self).then_some(moved)
+    }
+}
+
 /// Keeps the view over the map, centres the map when the window is larger than it,
 /// and snaps the view's edge to whole screen pixels so the map doesn't shimmer.
 fn clamp(
@@ -197,6 +484,46 @@ mod tests {
         // At 2x, a screen pixel is half a map pixel.
         let c = view_centre(10.3, 160.25, 324.0, 0.5);
         assert_eq!(((c - 160.25) / 0.5).fract(), 0.0);
+    }
+
+    #[test]
+    fn edges_scroll_their_way() {
+        let size = Vec2::new(640.0, 400.0);
+        let way = |x, y| td_sim::dir::dir_facing(scroll_direction(Vec2::new(x, y), size));
+        assert_eq!(way(320.0, 0.0), 0);
+        assert_eq!(way(639.0, 200.0), 2);
+        assert_eq!(way(320.0, 399.0), 4);
+        assert_eq!(way(0.0, 200.0), 6);
+        // The corners go diagonally, but only close in.
+        assert_eq!(way(0.0, 0.0), 7);
+        assert_eq!(way(639.0, 399.0), 3);
+        assert_eq!(way(200.0, 0.0), 0);
+    }
+
+    #[test]
+    fn diagonals_slide_along_an_edge() {
+        let map = Vec2::new(648.0, 552.0);
+        let view = Vec2::new(240.0, 160.0);
+        // At the top left corner, north-west can't go, and south-west slides
+        // south.
+        let corner = Tactical::of(Vec2::new(-204.0, 196.0), view, map);
+        assert_eq!((corner.x, corner.y), (0, 0));
+        assert_eq!(corner.scroll(224, 0x80), None);
+        let moved = corner.scroll(160, 0x80).unwrap();
+        // (The original's tables make 0x80 leptons south 126.)
+        assert_eq!((moved.x, moved.y), (0, 126));
+        // It stops at the far edge.
+        let far = Tactical {
+            x: corner.map_width - corner.width - 5,
+            ..corner
+        };
+        assert_eq!(
+            far.scroll(64, 0x80).unwrap().x,
+            corner.map_width - corner.width
+        );
+        // Back to the same place on screen.
+        let back = Tactical::of(moved.centre(view, map), view, map);
+        assert_eq!(back, moved);
     }
 
     #[test]

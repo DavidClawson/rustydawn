@@ -122,10 +122,11 @@ fn toggle_pause(
         game.paused = !game.paused;
         info!("{}", if game.paused { "paused" } else { "running" });
     }
-    if keys.any_just_pressed([KeyCode::Equal, KeyCode::NumpadAdd]) {
+    // Faster and slower ([ and ]); + and - zoom.
+    if keys.just_pressed(KeyCode::BracketRight) {
         game.speed = game.speed.saturating_sub(1);
     }
-    if keys.any_just_pressed([KeyCode::Minus, KeyCode::NumpadSubtract]) {
+    if keys.just_pressed(KeyCode::BracketLeft) {
         game.speed = (game.speed + 1).min(7);
     }
     if *applied != Some(game.speed) {
@@ -142,17 +143,24 @@ fn toggle_pause(
 /// A left-button press in progress: where it started (in world space, which
 /// the map picture is centred in with y up) and where the cursor is now.
 #[derive(Resource, Default)]
-struct Drag {
+pub(crate) struct Drag {
     start: Option<Vec2>,
     now: Vec2,
 }
 
 impl Drag {
-    /// Far enough from where it started (in screen pixels, at this zoom) to be
-    /// a drag rather than a click.
-    fn is_band(&self, scale: f32) -> bool {
-        self.start
-            .is_some_and(|start| start.distance(self.now) / scale > 4.0)
+    /// Far enough from where it started to be a drag rather than a click:
+    /// more than 8 screen pixels (at `scale` map pixels to one) on either
+    /// axis, and never less than the original's 4 map pixels, so a hand's
+    /// wobble on a big screen is still a click.
+    ///
+    /// port: DISPLAY.CPP DisplayClass::Mouse_Left_Held (the 4 pixels)
+    pub(crate) fn is_band(&self, scale: f32) -> bool {
+        let limit = (8.0 * scale).max(4.0);
+        self.start.is_some_and(|start| {
+            let moved = (self.now - start).abs();
+            moved.x > limit || moved.y > limit
+        })
     }
 }
 
@@ -326,5 +334,31 @@ fn redraw(mut game: ResMut<Game>, map_image: Res<MapImage>, mut images: ResMut<A
     let (_, _, rgba) = playable_rgba(&page, &game.world.bounds, &game.art.palette);
     if let Some(mut image) = images.get_mut(&map_image.0) {
         image.data = Some(rgba);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn drag(x: f32, y: f32) -> Drag {
+        Drag {
+            start: Some(Vec2::ZERO),
+            now: Vec2::new(x, y),
+        }
+    }
+
+    #[test]
+    fn a_wobble_is_still_a_click() {
+        // At 2x (half a map pixel a screen pixel), 8 screen pixels is 4 map
+        // pixels, on either axis.
+        assert!(!drag(4.0, -4.0).is_band(0.5));
+        assert!(drag(4.5, 0.0).is_band(0.5));
+        assert!(drag(0.0, -4.5).is_band(0.5));
+        // At 1x, 8 map pixels.
+        assert!(!drag(8.0, 0.0).is_band(1.0));
+        // Zoomed in, never less than the original's 4 map pixels.
+        assert!(!drag(4.0, 0.0).is_band(0.25));
+        assert!(drag(4.5, 0.0).is_band(0.25));
     }
 }

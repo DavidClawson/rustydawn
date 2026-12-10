@@ -3,7 +3,8 @@
 //! would do there.
 //!
 //! port: MOUSE.CPP MouseClass::MouseControl, Override_Mouse_Shape and AI
-//! (the animation); DISPLAY.CPP DisplayClass::Mouse_Left_Up (the choice)
+//! (the animation); DISPLAY.CPP DisplayClass::Mouse_Left_Up (the choice);
+//! SCROLL.CPP ScrollClass::AI (the scroll arrows, from `map_camera`)
 
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
@@ -14,6 +15,7 @@ use td_sim::click::Cursor;
 
 use crate::ending::Ending;
 use crate::live::{Game, MapImage, cursor_world, map_pixel};
+use crate::map_camera::{EdgeScroll, edge_scroll};
 
 /// One cursor: its first frame in `MOUSE.SHP`, how many frames it cycles
 /// through, how long each shows (in sixtieths of a second; 0 for a still
@@ -46,6 +48,46 @@ fn control(cursor: Cursor) -> Control {
     }
 }
 
+/// A scroll arrow, 0 = north clockwise, plain if the map can scroll that
+/// way and crossed out if not.
+///
+/// port: MOUSE.CPP MouseClass::MouseControl (MOUSE_N to MOUSE_NO_NW)
+fn scroll_control(facing: u8, can: bool) -> Control {
+    const HOT: [(i32, i32); 8] = [
+        (15, 0),
+        (29, 0),
+        (29, 12),
+        (29, 23),
+        (15, 23),
+        (0, 23),
+        (0, 13),
+        (0, 0),
+    ];
+    let facing = usize::from(facing & 7);
+    Control {
+        start: if can { 1 } else { 130 } + facing,
+        count: 1,
+        rate: 0,
+        hot: HOT[facing],
+    }
+}
+
+/// What the cursor shows: a click's cursor or a scroll arrow.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    Click(Cursor),
+    Scroll(u8, bool),
+}
+
+impl Shape {
+    fn control(self) -> Control {
+        match self {
+            Shape::Click(cursor) => control(cursor),
+            Shape::Scroll(facing, can) => scroll_control(facing, can),
+        }
+    }
+}
+
 /// The cursor frames as images, with their sizes.
 #[derive(Resource)]
 pub struct CursorFrames(pub Vec<(Handle<Image>, Vec2)>);
@@ -53,7 +95,7 @@ pub struct CursorFrames(pub Vec<(Handle<Image>, Vec2)>);
 /// The cursor shown, its frame, and the time left on the frame.
 #[derive(Resource)]
 struct Shown {
-    cursor: Cursor,
+    cursor: Shape,
     frame: usize,
     left: f32,
 }
@@ -93,12 +135,12 @@ impl Plugin for CursorPlugin {
             .collect();
         app.insert_resource(CursorFrames(frames))
             .insert_resource(Shown {
-                cursor: Cursor::Normal,
+                cursor: Shape::Click(Cursor::Normal),
                 frame: 0,
                 left: 0.0,
             })
             .add_systems(Startup, spawn_cursor)
-            .add_systems(Update, update_cursor);
+            .add_systems(Update, update_cursor.after(edge_scroll));
     }
 }
 
@@ -125,6 +167,7 @@ fn update_cursor(
     mut shown: ResMut<Shown>,
     mut game: ResMut<Game>,
     ending: Res<Ending>,
+    scroll: Res<EdgeScroll>,
     mut sprite: Query<(&mut Sprite, &mut Transform, &mut Visibility), With<CursorSprite>>,
 ) {
     let (Ok((window, mut options)), Ok((camera, camera_transform))) =
@@ -140,8 +183,10 @@ fn update_cursor(
         .map_or(Vec2::ZERO, |i| i.size().as_vec2());
     let world = cursor_world(window, camera, camera_transform);
     let on_map = world.and_then(|w| map_pixel(w, size).map(|p| (w, p)));
+    // At the window's edge, a scroll arrow, even off the map.
+    let arrow = scroll.cursor.zip(world);
     // Off the map (or the window), the system's pointer.
-    let Some((world, pixel)) = on_map else {
+    let Some((world, pixel)) = on_map.or(arrow.map(|(_, w)| (w, Vec2::ZERO))) else {
         options.visible = true;
         *visibility = Visibility::Hidden;
         return;
@@ -150,22 +195,25 @@ fn update_cursor(
     *visibility = Visibility::Visible;
 
     let cursor = match *ending {
-        Ending::Playing => game.hover(pixel),
+        Ending::Playing => match arrow {
+            Some(((facing, can), _)) => Shape::Scroll(facing, can),
+            None => Shape::Click(game.hover(pixel)),
+        },
         // The original hides the mouse while the banner is up.
         Ending::Banner { .. } => {
             *visibility = Visibility::Hidden;
             return;
         }
-        Ending::Over { .. } | Ending::Replay { .. } => Cursor::Normal,
+        Ending::Over { .. } | Ending::Replay { .. } => Shape::Click(Cursor::Normal),
     };
     if cursor != shown.cursor {
         *shown = Shown {
             cursor,
             frame: 0,
-            left: control(cursor).rate as f32 / 60.0,
+            left: cursor.control().rate as f32 / 60.0,
         };
     } else {
-        let c = control(cursor);
+        let c = cursor.control();
         if c.rate > 0 {
             shown.left -= time.delta_secs();
             while shown.left <= 0.0 {
@@ -174,7 +222,7 @@ fn update_cursor(
             }
         }
     }
-    let c = control(shown.cursor);
+    let c = shown.cursor.control();
     let index = (c.start + shown.frame).min(frames.0.len() - 1);
     sprite.image = frames.0[index].0.clone();
     // The hotspot on the point, in map pixels (world units), with y up.

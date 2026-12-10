@@ -84,6 +84,16 @@ painter would take the same list. The split also makes room for bigger
 presentation work later (large screens, new animations, effects), none of
 which touches the sim.
 
+Controls split the same way (decided 2026-12-10). What a command *means* stays
+original, because it shapes how the game plays: a left click selects or
+moves, a band selects, the cursor shows what a click would do, units answer.
+*How the player aims it* is presentation, and is built for a modern screen
+with the original as the reference, not copied literally: scrolling, zoom,
+window size, how far the mouse may wobble before a click becomes a drag, how
+wide the scrolling edge is. The original's numbers there came from 1995
+hardware (a 320x200 screen the mouse couldn't leave, a scroll speed set by
+the CPU). A "classic controls" option can come later if it's wanted.
+
 **Layer 3: enhancements.** Each enhancement is a named, documented `Feature`
 (rally points, patrols, queued waypoints, smarter pathfinding, AI anti-exploit
 fixes, veterancy, ...). The rules for features:
