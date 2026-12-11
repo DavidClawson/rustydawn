@@ -27,15 +27,16 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: Engineers capture buildings](docs/DEVLOG.md#2026-12-11-engineers-capture-buildings)**
+**[2026-12-11: Night](docs/DEVLOG.md#2026-12-11-night)**
 
-[![A test map: a Nod power plant just captured, now in GDI's gold, and a GDI engineer reaching the red Hand of Nod to take it too](docs/devlog/2026-12-11-capture.png)](docs/DEVLOG.md#2026-12-11-engineers-capture-buildings)
+[![GDI's first mission at night: a Nod gunboat's shots light the river and the shore, and explosions light the rocks round a burning Nod tank](docs/devlog/2026-12-11-night.gif)](docs/DEVLOG.md#2026-12-11-night)
 
-An engineer sent into an enemy building walks in and takes it, with its
-power, Tiberium and factory; a captured Hand of Nod trains Nod's soldiers
-for you. The computer's engineers do the same to you. Earlier the same day:
-Game Controls, saving and loading, the graphics card drawing the map, both
-campaigns' endings, and the game's front.
+An optional night look: press `L` and the battlefield goes dark, lit only by
+gunfire, explosions, fires, the bases' lights and glowing Tiberium; press it
+again for night vision. The game itself is unchanged. Earlier the same day:
+engineers capturing buildings, Game Controls, saving and loading, the
+graphics card drawing the map, both campaigns' endings, and the game's
+front.
 [More in the dev log.](docs/DEVLOG.md)
 
 ## Building
@@ -56,6 +57,9 @@ cargo run -p td-game -- SCG01EA
 
 Units glide between the game's steps; `--stepped` makes them step as they did
 in 1995, and `--classic-drawing` draws the map exactly as the original did.
+`--lighting night` (or `L` while playing) shows the map at night, lit by the
+battle, and `--lighting night-vision` through night vision; Shift+`L` makes
+the light blockier, like the art.
 Games are saved from the Options menu into `rustydawn/saves` in your user data
 folder; `--load 3` goes straight back into save number 3. The settings from
 Game Controls are kept beside them, in `rustydawn/CONQUER.INI`.

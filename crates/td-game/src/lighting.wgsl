@@ -1,0 +1,91 @@
+// Night lighting over the map: a post-process on the map camera's picture.
+// See lighting.rs: the lights come from the game (gunfire, explosions,
+// fires, the bases' lights, Tiberium), in map pixels.
+//
+// Only multiplies what is there: black (the shroud) stays black, so no
+// light shows what the player hasn't seen.
+
+struct Light {
+    // x, y in map pixels (world units), radius, unused.
+    at: vec4<f32>,
+    // rgb, strength.
+    color: vec4<f32>,
+}
+
+struct Night {
+    // The camera's centre (world units), and the view's size in world units.
+    view: vec4<f32>,
+    // mode (1 night, 2 night vision), banded (0 or 1), seconds, light count.
+    params: vec4<f32>,
+    // The light everywhere (rgb), and how much colour is left in it (a).
+    ambient: vec4<f32>,
+    lights: array<Light, 128>,
+}
+
+struct FullscreenVertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+}
+
+@group(0) @binding(0) var screen_texture: texture_2d<f32>;
+@group(0) @binding(1) var texture_sampler: sampler;
+@group(0) @binding(2) var<uniform> night: Night;
+
+fn hash(p: vec2<f32>) -> f32 {
+    return fract(sin(dot(p, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+}
+
+fn luminance(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+
+@fragment
+fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let scene = textureSample(screen_texture, texture_sampler, in.uv);
+    let banded = night.params.y > 0.5;
+
+    // Where on the map this pixel is: in the banded look, the middle of
+    // its map pixel, so the light falls in whole map pixels.
+    var world = night.view.xy + (in.uv - vec2<f32>(0.5)) * night.view.zw * vec2<f32>(1.0, -1.0);
+    if banded {
+        world = floor(world) + vec2<f32>(0.5);
+    }
+
+    var light = vec3<f32>(0.0);
+    let count = i32(night.params.w);
+    for (var i = 0; i < count; i++) {
+        let l = night.lights[i];
+        let d = distance(world, l.at.xy) / l.at.z;
+        if d < 1.0 {
+            let f = 1.0 - d * d;
+            light += l.color.rgb * (l.color.a * f * f);
+        }
+    }
+    if banded {
+        light = floor(light * 5.0 + 0.5) / 5.0;
+    }
+
+    if night.params.x > 1.5 {
+        // Night vision: the picture's brightness, amplified, in phosphor
+        // green; strong lights flare towards white. Grain, and a darker rim.
+        let gain = 2.4 + 2.0 * luminance(light);
+        var v = clamp(luminance(scene.rgb) * gain, 0.0, 1.0);
+        // (The grain changes ten times a second, not every frame.)
+        let step = floor(night.params.z * 10.0);
+        let grain = hash(floor(in.position.xy * 0.5) + vec2<f32>(fract(step * 0.618) * 97.0)) - 0.5;
+        v = clamp(v + grain * 0.07 * (0.2 + v), 0.0, 1.0);
+        let rim = in.uv - vec2<f32>(0.5);
+        let vignette = clamp(1.0 - 1.1 * dot(rim, rim), 0.0, 1.0);
+        let flare = max(v - 0.8, 0.0) * 2.5;
+        let green = vec3<f32>(0.10, 1.0, 0.22) * v + vec3<f32>(0.5, 0.3, 0.5) * flare;
+        return vec4<f32>(green * vignette, scene.a);
+    }
+
+    // Night: the moonlight everywhere, and the lights. Little colour in the
+    // dark; full colour where lit.
+    let lit = night.ambient.rgb + light;
+    let colour = clamp(max(max(light.r, light.g), light.b) + night.ambient.a, 0.0, 1.0);
+    let grey = vec3<f32>(luminance(scene.rgb));
+    let rgb = mix(grey, scene.rgb, colour) * lit;
+    return vec4<f32>(rgb, scene.a);
+}

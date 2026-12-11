@@ -11,6 +11,30 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: Night
+
+![GDI's first mission at night: a Nod gunboat's shots light the river and the shore, and explosions light the rocks round a burning Nod tank](devlog/2026-12-11-night.gif)
+
+An extra the original never had: the battlefield at night. Press `L` while
+playing (or start with `--lighting night`) and the map goes dark blue, lit
+only by what happens on it. Gunfire flashes, explosions and napalm flare
+and fade, wrecks and buildings burn with a flicker, and rockets glow as
+they fly. Bases keep their lights on, and they flicker and drop out when
+the power runs short. Tiberium glows a faint green.
+
+Press `L` again for night vision:
+
+![The same fight through night vision: the whole picture in amplified phosphor green](devlog/2026-12-11-night-vision.png)
+
+It only changes how the map looks. The game plays exactly as before, and
+nothing hidden is given away: light only comes from places you've already
+seen, and the shroud stays black. Shift+`L` swaps the smooth light for a
+blockier one that falls in whole pixels, like the art.
+
+The clip is GDI's first mission, played by its command log: a Nod gunboat
+shelling the shore. The game can now save a screenshot after every step
+of the game (`--frames`), which is how clips like this are made.
+
 ## 2026-12-11: Engineers capture buildings
 
 ![A test map: a Nod power plant just captured, now in GDI's gold, and a GDI engineer reaching the red Hand of Nod to take it too](devlog/2026-12-11-capture.png)

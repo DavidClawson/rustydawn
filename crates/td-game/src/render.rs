@@ -132,7 +132,7 @@ struct MapPart;
 
 /// The map pixel's place in the world: the playable area is centred on
 /// the origin, y up.
-fn world_at(pixel: Vec2, bounds: &MapBounds, size: Vec2) -> Vec2 {
+pub(crate) fn world_at(pixel: Vec2, bounds: &MapBounds, size: Vec2) -> Vec2 {
     let origin = Vec2::new(bounds.x as f32, bounds.y as f32) * CELL_PIXELS as f32;
     let p = pixel - origin;
     Vec2::new(p.x - size.x / 2.0, size.y / 2.0 - p.y)

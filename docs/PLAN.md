@@ -2014,3 +2014,26 @@ are parked in `docs/IDEAS.md` until one is taken up.
     (not looked into yet; SCG12EA's difference is also a rocket
     launcher's).
   - Not ported yet: Rambo's sabotage, which shares the mission.
+- **Night lighting, an opt-in extra (2026-12-11):**
+  - td-game `lighting`: a post-process on the map camera (Bevy's
+    `FullscreenMaterial`, in the 2D post-process stage), so the sidebar and
+    tabs are untouched. `gather` collects this frame's lights from the
+    world in map pixels: animations by name (muzzle flashes GUNFIRE,
+    MINIGUN, SAMFIRE; hits; explosions and napalm, fading as they play;
+    flames and fires, flickering), rockets and shells in flight, a
+    soldier's rifle at its launch frame, buildings (dimmed and flickering
+    when the house's drain exceeds its power; a third of civilian
+    buildings), and Tiberium (a light per 3×3 patch). Only lights from
+    cells the player has mapped count, and the shader only multiplies, so
+    the shroud stays black and nothing hidden shows (unit test). The 128
+    strongest on screen go to `lighting.wgsl` as a uniform array.
+  - Looks: night (blue moonlight with little colour, full colour where
+    lit), night vision (amplified luminance in phosphor green, grain at
+    10 Hz, vignette, flare), and a banded variant (light per map pixel, in
+    steps). `--lighting off|night|night-vision`, `--banded-light`; `L` and
+    Shift+`L` while playing. Not saved between games yet.
+  - `--frames DIR --frames-from T --frames-to T` saves a screenshot after
+    each tick (with `--frames-look X,Y` and `--frames-switch T`), for dev
+    log clips: a command log makes a run repeatable tick for tick.
+  - Not yet: the Obelisk's beam (not drawn at all yet), a filter back to
+    the theater's 256 colours, flares.

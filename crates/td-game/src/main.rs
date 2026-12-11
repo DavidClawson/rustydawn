@@ -20,7 +20,9 @@ mod campaign;
 mod cursor;
 mod ending;
 mod finale;
+mod frames;
 mod front;
+mod lighting;
 mod live;
 mod map_camera;
 mod movie;
@@ -83,6 +85,37 @@ struct Cli {
     /// edges through its colour tables, stepping each tick.
     #[arg(long)]
     classic_drawing: bool,
+    /// An extra the original never had: the map at night, lit by gunfire,
+    /// explosions, fires, the bases and Tiberium; or seen through night
+    /// vision. `L` changes it while playing.
+    #[arg(long, value_enum, default_value_t = lighting::Lighting::Off)]
+    lighting: lighting::Lighting,
+    /// With `--lighting`: light in whole map pixels and a few steps, like
+    /// the art, instead of smooth gradients (Shift+`L` while playing).
+    #[arg(long)]
+    banded_light: bool,
+    /// Save a screenshot after each tick from `--frames-from` to
+    /// `--frames-to` in this folder (as TICK.png), then quit: frames for
+    /// the dev log.
+    #[arg(long)]
+    frames: Option<PathBuf>,
+    #[arg(long, default_value_t = 0)]
+    frames_from: u32,
+    #[arg(long, default_value_t = 100)]
+    frames_to: u32,
+    /// With `--frames`: point the camera at this cell (`X,Y`) as the
+    /// recording starts.
+    #[arg(long, value_parser = parse_cell)]
+    frames_look: Option<(i32, i32)>,
+    /// With `--frames`: change the lighting at this tick, as `L` does.
+    #[arg(long)]
+    frames_switch: Option<u32>,
+}
+
+fn parse_cell(text: &str) -> Result<(i32, i32), String> {
+    let (x, y) = text.split_once(',').ok_or("expected X,Y")?;
+    let n = |s: &str| s.trim().parse::<i32>().map_err(|e| e.to_string());
+    Ok((n(x)?, n(y)?))
 }
 
 #[derive(Resource)]
@@ -267,6 +300,10 @@ fn main() -> Result<()> {
     })
     .insert_resource(options_art)
     .insert_resource(prefs)
+    .add_plugins(lighting::LightingPlugin(lighting::LightingSettings {
+        mode: cli.lighting,
+        banded: cli.banded_light,
+    }))
     .add_plugins(prefs::PrefsPlugin)
     .add_plugins(options::OptionsPlugin)
     .insert_resource(start)
@@ -293,6 +330,18 @@ fn main() -> Result<()> {
         }
         app.insert_resource(ScreenshotTo(path, cli.screenshot_after))
             .add_systems(Update, take_screenshot);
+    }
+    if let Some(dir) = cli.frames.clone() {
+        anyhow::Context::with_context(std::fs::create_dir_all(&dir), || {
+            format!("making {}", dir.display())
+        })?;
+        app.add_plugins(frames::FramesPlugin(frames::Frames {
+            dir,
+            from: cli.frames_from,
+            to: cli.frames_to,
+            look: cli.frames_look,
+            switch: cli.frames_switch,
+        }));
     }
     app.run();
     Ok(())
