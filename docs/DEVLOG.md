@@ -4,12 +4,49 @@ Notes and screenshots as the port grows, newest first. The detailed record
 of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 
 > **About the screenshots.** They show the original game's art and text,
-> which belong to Electronic Arts, drawn by rustydawn from a copy of the
-> game the player owns. They're here only to show the project's progress.
+> and the Remastered Collection's art, which belong to Electronic Arts,
+> drawn by rustydawn from a copy of the game the player owns. They're here only to show the project's progress.
 > rustydawn is an unofficial fan project, not affiliated with, endorsed by,
 > or sponsored by Electronic Arts. "Command & Conquer" and "Tiberian Dawn"
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
+
+## 2026-12-11: The Remastered art
+
+![GDI's first mission, the beach battle: a divider sweeps across the picture, leaving the 1995 art behind and the Remastered Collection's in front, with the gunboat shelling the Nod turret](devlog/2026-12-11-remastered.gif)
+
+The Remastered Collection redrew Tiberian Dawn at 128 pixels a cell,
+against the original's 24. rustydawn can now draw the map with that art:
+`--art remastered`. The 1995 art stays the default.
+
+The new art sits in the Remaster's own archives (MEG files) in its install
+folder. The terrain is a picture for each cell. Each unit, soldier,
+building and effect is a ZIP of frames, numbered like the original's
+frames, with a note saying where the frame sits on a canvas 16/3 the size
+of the original's. So nothing had to change about what gets drawn, or
+where: the game still works out each shape, frame and position as the
+original does, and only the pixels come from somewhere else. Anything
+the Remaster has no picture for is drawn in the classic art, and the HD
+pictures are smoothed when zoomed out.
+
+House colours took some puzzling. The new art paints its team areas green,
+and a settings file says how far each house shifts that green's hue,
+saturation and brightness. Taken at face value, GDI's numbers turned it
+orange, not gold. The shift works on linear light, not on the numbers
+stored in the pictures. Done that way, GDI comes out the gold the Remaster
+uses for GDI on the radar, and Nod's vehicles and buildings come out
+blue-grey and red.
+
+The night look, flares and flare shadows work on the new art without
+changes. Nothing of the Remaster's art is in the repository: it's read
+from the player's own install. Still classic for now: the shroud's soft
+edges, which look blocky against the HD ground, and the selection boxes
+and health bars. The shore's water doesn't move yet either. After those
+come the ideas this was for: lights inside buildings, and shading.
+
+The clip is the beach battle of GDI's first mission, recorded twice, once
+in each art, and wiped from one to the other. It's reduced to 256
+colours, which costs the HD art some of its subtlety.
 
 ## 2026-12-11: Suppression, force fire, and what glows
 

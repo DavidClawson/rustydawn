@@ -27,18 +27,18 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: Suppression, force fire, and what glows](docs/DEVLOG.md#2026-12-11-suppression-force-fire-and-what-glows)**
+**[2026-12-11: The Remastered art](docs/DEVLOG.md#2026-12-11-the-remastered-art)**
 
-[![At night, GDI's gunboat shells a Nod turret above the beach: its rockets burst on the turret in the dark, while the turret's fire keeps GDI's soldiers on the sand pinned flat](docs/devlog/2026-12-11-suppression.gif)](docs/DEVLOG.md#2026-12-11-suppression-force-fire-and-what-glows)
+[![GDI's first mission, the beach battle: a divider sweeps across the picture, leaving the 1995 art behind and the Remastered Collection's in front, with the gunboat shelling the Nod turret](docs/devlog/2026-12-11-remastered.gif)](docs/DEVLOG.md#2026-12-11-the-remastered-art)
 
-Ctrl and a click fires at the ground, as in the original. Units fire
-back where a target was last seen, instead of walking into the dark after
-it. Suppression (in Extras) pins soldiers down under fire. Explosions now
-show through the fog. Earlier the same day: Extras in the Options menu,
-shadows from flares, night rules, fog of war, flares, the night look and
-night vision, engineers capturing buildings, Game Controls, saving and
-loading, the graphics card drawing the map, both campaigns' endings, and
-the game's front.
+`--art remastered` draws the map in the Remastered Collection's HD art,
+read from your own install: terrain, units, buildings and effects, with
+each house in its colours. The night look and flares work on it
+unchanged. Earlier the same day: suppression, force fire and what glows,
+Extras in the Options menu, shadows from flares, night rules, fog of war,
+flares, the night look and night vision, engineers capturing buildings,
+Game Controls, saving and loading, the graphics card drawing the map, both
+campaigns' endings, and the game's front.
 [More in the dev log.](docs/DEVLOG.md)
 
 ## Building
@@ -70,6 +70,9 @@ them flat, and they fire slower and wilder. Ctrl and a click fires at the
 ground (or at anything), as in the original.
 These and the night look can also be switched in the game: Options, then
 Extras. The choices are kept for next time.
+`--art remastered` draws the map in the Remastered Collection's HD art, read
+from your install (so it needs the Remaster, not only its classic files);
+anything it has no HD art for yet is drawn in the classic art.
 Games are saved from the Options menu into `rustydawn/saves` in your user data
 folder; `--load 3` goes straight back into save number 3. The settings from
 Game Controls are kept beside them, in `rustydawn/CONQUER.INI`.
