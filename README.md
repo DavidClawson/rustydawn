@@ -27,16 +27,16 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: Night](docs/DEVLOG.md#2026-12-11-night)**
+**[2026-12-11: Flares](docs/DEVLOG.md#2026-12-11-flares)**
 
-[![GDI's first mission at night: a Nod gunboat's shots light the river and the shore, and explosions light the rocks round a burning Nod tank](docs/devlog/2026-12-11-night.gif)](docs/DEVLOG.md#2026-12-11-night)
+[![Two flares over GDI's first mission at night: a Humvee's flare climbs on a smoke trail, pops and lights the troops below, then a second goes up beside it](docs/devlog/2026-12-11-flares.gif)](docs/DEVLOG.md#2026-12-11-flares)
 
-An optional night look: press `L` and the battlefield goes dark, lit only by
-gunfire, explosions, fires, the bases' lights and glowing Tiberium; press it
-again for night vision. The game itself is unchanged. Earlier the same day:
-engineers capturing buildings, Game Controls, saving and loading, the
-graphics card drawing the map, both campaigns' endings, and the game's
-front.
+At night, Humvees and buggies can send up flares: press `F`, click where,
+and a flare climbs on a smoke trail, pops, and drifts down on the wind for
+twenty seconds, lighting the battlefield below. Earlier the same day: the
+optional night look and night vision, engineers capturing buildings, Game
+Controls, saving and loading, the graphics card drawing the map, both
+campaigns' endings, and the game's front.
 [More in the dev log.](docs/DEVLOG.md)
 
 ## Building
@@ -59,7 +59,8 @@ Units glide between the game's steps; `--stepped` makes them step as they did
 in 1995, and `--classic-drawing` draws the map exactly as the original did.
 `--lighting night` (or `L` while playing) shows the map at night, lit by the
 battle, and `--lighting night-vision` through night vision; Shift+`L` makes
-the light blockier, like the art.
+the light blockier, like the art. At night, `F` with a Humvee or buggy selected
+sends up a flare where you click.
 Games are saved from the Options menu into `rustydawn/saves` in your user data
 folder; `--load 3` goes straight back into save number 3. The settings from
 Game Controls are kept beside them, in `rustydawn/CONQUER.INI`.

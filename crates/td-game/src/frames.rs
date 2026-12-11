@@ -4,8 +4,9 @@
 //! game is the same each time, so runs can be recorded again, or side by
 //! side with other settings, tick for tick.
 //!
-//! `--frames-look X,Y` points the camera at a cell as the recording
-//! starts; `--frames-switch TICK` changes the lighting there, as `L` does.
+//! The game waits while each screenshot is saved, so each frame is its
+//! tick's however fast the game runs. `--frames-look X,Y` keeps the camera
+//! on a cell through the recording; `--frames-switch TICK` changes the lighting there, as `L` does.
 
 use std::path::PathBuf;
 
@@ -35,15 +36,23 @@ impl Plugin for FramesPlugin {
             dir: self.0.dir.clone(),
             ..self.0
         };
-        app.insert_resource(frames)
-            .add_systems(Update, record.after(crate::live::LiveSet));
+        app.insert_resource(frames).add_systems(
+            Update,
+            // Before the camera is kept over the map, or the two would
+            // take turns placing it, and the view would shake.
+            record
+                .after(crate::live::LiveSet)
+                .before(crate::map_camera::clamp),
+        );
     }
 }
 
 #[derive(Default)]
 struct Progress {
-    looked: bool,
     switched: bool,
+    /// The screenshot being saved: the game waits for it, so that each
+    /// frame is its tick's, however fast the game runs.
+    waiting: Option<PathBuf>,
     last: Option<u32>,
     done_at: Option<f32>,
 }
@@ -52,7 +61,7 @@ struct Progress {
 fn record(
     mut commands: Commands,
     frames: Res<Frames>,
-    game: Res<Game>,
+    mut game: ResMut<Game>,
     map_size: Res<MapSize>,
     time: Res<Time<Real>>,
     mut lighting: ResMut<LightingSettings>,
@@ -60,12 +69,19 @@ fn record(
     mut progress: Local<Progress>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    if let Some(path) = &progress.waiting {
+        if !path.exists() {
+            return;
+        }
+        progress.waiting = None;
+        game.paused = false;
+    }
     let tick = game.ticks;
+    // The camera stays on its spot all through the recording.
     if let Some((x, y)) = frames.look
-        && !progress.looked
         && tick + 2 >= frames.from
+        && tick <= frames.to
     {
-        progress.looked = true;
         let cell = CELL_PIXELS as f32;
         let pixel = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * cell;
         let at = world_at(pixel, &game.world.bounds, map_size.0);
@@ -88,7 +104,9 @@ fn record(
         let path = frames.dir.join(format!("{tick:05}.png"));
         commands
             .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path));
+            .observe(save_to_disk(path.clone()));
+        game.paused = true;
+        progress.waiting = Some(path);
     }
     if tick > frames.to {
         let now = time.elapsed_secs();

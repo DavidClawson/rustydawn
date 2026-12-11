@@ -11,6 +11,30 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: Flares
+
+![Two flares over GDI's first mission at night: a Humvee's flare climbs on a smoke trail, pops and lights the troops below, then a second goes up beside it](devlog/2026-12-11-flares.gif)
+
+Another extra for the night: flares. With night lighting on (`L`), select a
+GDI Humvee or a Nod buggy and press `F`. A faint circle shows how far each
+one can send a flare, and the cursor turns to the air strike target where
+one can go. Click and the nearest ready one fires: the flare climbs on a
+trail of smoke, pops, and hangs there for twenty seconds, lighting the
+ground below. The light is widest just after the pop and closes in as the
+flare sinks and drifts on the wind, until it sputters out. Then the unit
+reloads for 45 seconds (a little clock on it while you aim). Shift+click
+sends another straight away; right click, Escape or `F` stops aiming.
+
+The flare has no art of its own, just a sputtering point of light and its
+smoke, which runs ahead downwind. The wind is the mission's, swinging
+slowly back and forth, so every flare drifts the same way.
+
+For now a flare only lights the map: what you can see is still the
+original's. Flares are part of the game's record all the same, so saves
+keep them and recorded games replay them, ready for an optional set of
+night rules in which units see less in the dark and a flare shows what's
+out there.
+
 ## 2026-12-11: Night
 
 ![GDI's first mission at night: a Nod gunboat's shots light the river and the shore, and explosions light the rocks round a burning Nod tank](devlog/2026-12-11-night.gif)

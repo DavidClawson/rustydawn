@@ -27,6 +27,7 @@ pub mod dir;
 pub mod drive;
 pub mod factory;
 pub mod fixed;
+pub mod flare;
 pub mod fly;
 pub mod foot;
 pub mod harvest;

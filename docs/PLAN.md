@@ -2036,4 +2036,31 @@ are parked in `docs/IDEAS.md` until one is taken up.
     each tick (with `--frames-look X,Y` and `--frames-switch T`), for dev
     log clips: a command log makes a run repeatable tick for tick.
   - Not yet: the Obelisk's beam (not drawn at all yet), a filter back to
-    the theater's 256 colours, flares.
+    the theater's 256 colours.
+- **Flares, an opt-in extra (2026-12-11):**
+  - td-sim `flare`, apart from the ported code: `Command::Flare(cell)`
+    (`flare CELL` in command logs) has the nearest selected, ready
+    `FLARE_UNITS` unit (JEEP, BGGY) within `FLARE_RANGE` (10 cells) send a
+    flare: 22 ticks' climb, 300 ticks' hang, `FLARE_RELOAD` 675 ticks
+    (`Unit::flare_ready`). The wind is the scenario's (from the CRC),
+    swinging ±32 facings over four minutes; drift is kept in sixteenths
+    of a lepton. All integer; no original state or random numbers are
+    touched. `World::flares` and `Unit::flare_ready` are `serde(default)`,
+    so format-2 saves still load. Tests: range, reload and burn-out; a
+    flare changes nothing else in the world over 200 ticks. SCG01EA's
+    playthrough gives the same digest every tick as before.
+  - td-game `flares`: `F` aims (with night lighting on and a launcher
+    selected): range circles by gizmo (white ready, red reloading, a
+    reload clock on the unit), the air strike cursor (MOUSE.SHP 88-95) or
+    no-move; left click fires (Shift keeps aiming); right click, Escape
+    (before the Options menu) or `F` stops. Drawn as a sputtering point
+    and smoke puffs; the flight path, in floats, is td-game's. `lighting`
+    adds a light under each flare (radius 9 cells at the pop down to 4,
+    sputtering in the last tenth) and a glow round it; the player's own
+    light the ground anywhere, others' only over mapped cells.
+  - `--frames` now pauses the game while each screenshot saves and keeps
+    the camera on `--frames-look` (ordered before the camera clamp, which
+    it shook against). tools/clips holds the dev log clips' command logs.
+  - Next: optional night rules (units see less at night; unseen enemies
+    hide even on mapped ground; a flare reveals what's under it), then
+    moving shadows from flares.

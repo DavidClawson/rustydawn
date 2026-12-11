@@ -332,9 +332,15 @@ pub(crate) fn click(
     mut sidebar: ResMut<crate::sidebar::Sidebar>,
     mut game: ResMut<Game>,
     ending: Res<crate::ending::Ending>,
+    flare_aim: Res<crate::flares::FlareAim>,
 ) {
     // Before the mission starts and once it is over, orders mean nothing.
     if game.world.game_over.is_some() || !ending.is_playing() {
+        return;
+    }
+    // While aiming a flare, the mouse is the flare's (see `flares`).
+    if flare_aim.active {
+        drag.start = None;
         return;
     }
     let (Ok(window), Ok((camera, camera_transform, projection))) =

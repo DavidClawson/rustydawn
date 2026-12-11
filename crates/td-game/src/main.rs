@@ -20,6 +20,7 @@ mod campaign;
 mod cursor;
 mod ending;
 mod finale;
+mod flares;
 mod frames;
 mod front;
 mod lighting;
@@ -103,8 +104,8 @@ struct Cli {
     frames_from: u32,
     #[arg(long, default_value_t = 100)]
     frames_to: u32,
-    /// With `--frames`: point the camera at this cell (`X,Y`) as the
-    /// recording starts.
+    /// With `--frames`: keep the camera on this cell (`X,Y`) through the
+    /// recording.
     #[arg(long, value_parser = parse_cell)]
     frames_look: Option<(i32, i32)>,
     /// With `--frames`: change the lighting at this tick, as `L` does.
@@ -300,6 +301,7 @@ fn main() -> Result<()> {
     })
     .insert_resource(options_art)
     .insert_resource(prefs)
+    .add_plugins(flares::FlaresPlugin)
     .add_plugins(lighting::LightingPlugin(lighting::LightingSettings {
         mode: cli.lighting,
         banded: cli.banded_light,

@@ -177,6 +177,9 @@ pub struct World {
     /// The player's selected objects, in the order selected (C++
     /// `CurrentObject`).
     pub selection: Vec<ObjectRef>,
+    /// Flares in the air: an extra, see [`crate::flare`].
+    #[serde(default)]
+    pub flares: Vec<crate::flare::Flare>,
     /// Whether selecting an object plays a voice reply (C++ `AllowVoice`).
     pub allow_voice: bool,
     /// The sounds heard since the player's ears last asked (see
@@ -268,6 +271,7 @@ impl World {
             top_layer: Vec::new(),
             logic: Vec::new(),
             selection: Vec::new(),
+            flares: Vec::new(),
             allow_voice: true,
             sounds: Vec::new(),
             replied: false,
@@ -469,6 +473,7 @@ impl World {
         if !self.first_update {
             self.logic_ai();
         }
+        self.flare_ai();
         self.first_update = false;
 
         // Queue_AI: the orders given before this tick.

@@ -471,7 +471,7 @@ impl Tactical {
 
 /// Keeps the view over the map, centres the map when the window is larger than it,
 /// and snaps the view's edge to whole screen pixels so the map doesn't shimmer.
-fn clamp(
+pub(crate) fn clamp(
     map: Res<MapSize>,
     zoom: Res<Zoom>,
     window: Single<&Window, With<PrimaryWindow>>,

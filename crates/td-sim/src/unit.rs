@@ -78,6 +78,10 @@ pub struct Unit {
     pub radio: Option<ObjectRef>,
     /// Held in place by its radio contact while docking (C++ `IsTethered`).
     pub is_tethered: bool,
+    /// Not in the original: the tick its next flare is ready (see
+    /// [`crate::flare`]).
+    #[serde(default)]
+    pub flare_ready: u32,
     /// A loaned hovercraft heading off the map, done (C++ `IsReturning`).
     pub is_returning: bool,
     /// Off the map: inside a refinery, or not yet brought on (C++
@@ -133,6 +137,7 @@ impl Unit {
             drive: Drive::default(),
             radio: None,
             is_tethered: false,
+            flare_ready: 0,
             is_returning: false,
             is_in_limbo: false,
             cargo: Vec::new(),

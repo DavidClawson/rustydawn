@@ -115,6 +115,9 @@ enum Shape {
     Scroll(u8, bool),
     Radar(bool),
     Small(Cursor),
+    /// Aiming a flare: the air strike cursor where one can go, and the
+    /// crossed-out arrow where none can.
+    Flare(bool),
 }
 
 impl Shape {
@@ -130,6 +133,14 @@ impl Shape {
                 hot: (0, 0),
             },
             Shape::Small(cursor) => small_control(cursor),
+            // port: MOUSE.CPP MouseClass::MouseControl (MOUSE_AIR_STRIKE)
+            Shape::Flare(true) => Control {
+                start: 88,
+                count: 8,
+                rate: 2,
+                hot: (15, 12),
+            },
+            Shape::Flare(false) => control(Cursor::NoMove),
         }
     }
 }
@@ -235,6 +246,7 @@ fn update_cursor(
     mut game: ResMut<Game>,
     ending: Res<Ending>,
     scroll: Res<EdgeScroll>,
+    flare_aim: Res<crate::flares::FlareAim>,
     mut sprite: Query<(&mut Sprite, &mut Transform, &mut Visibility), With<CursorSprite>>,
 ) {
     let (Ok((window, mut options)), Ok((camera, camera_transform))) =
@@ -283,6 +295,10 @@ fn update_cursor(
                 }
             }
             (None, Some(RadarSpot::Edge), _) => Shape::Click(Cursor::Normal),
+            (None, None, Some(pixel)) if flare_aim.active => {
+                let cell = crate::flares::cell_at(&game.world, pixel);
+                Shape::Flare(game.world.flare_launcher(cell).is_some())
+            }
             (None, None, Some(pixel)) => Shape::Click(game.hover(pixel, sidebar.view.mode)),
             (None, None, None) => Shape::Click(Cursor::Normal),
         },

@@ -160,12 +160,15 @@ type MapCameraLight = (
 
 /// Gives the map camera this frame's lights, or takes them away in
 /// daylight.
+#[allow(clippy::too_many_arguments)]
 fn light_the_map(
     mut commands: Commands,
     settings: Res<LightingSettings>,
     game: Option<Res<Game>>,
     map_size: Res<MapSize>,
     time: Res<Time>,
+    fixed: Res<Time<Fixed>>,
+    ending: Res<crate::ending::Ending>,
     window: Single<&Window>,
     camera: Single<MapCameraLight, With<MapCamera>>,
 ) {
@@ -196,7 +199,8 @@ fn light_the_map(
     let view_size = port.size() * scale;
     let view = Rect::from_center_size(centre, view_size);
     let seconds = time.elapsed_secs_wrapped();
-    let mut lights = gather(&game.world, map_size.0, seconds);
+    let fraction = crate::flares::tick_fraction(&game, &ending, &fixed);
+    let mut lights = gather(&game.world, map_size.0, seconds, fraction);
     // Those that reach the screen, strongest first.
     lights.retain(|l| view.inflate(l.at.z).contains(l.at.truncate().truncate()));
     lights.sort_by(|a, b| b.weight().total_cmp(&a.weight()));
@@ -266,7 +270,7 @@ fn flicker(seed: f32, seconds: f32) -> f32 {
 
 /// Every light on the map now, in world units: from cells the player has
 /// mapped only, so nothing hidden by the shroud gives itself away.
-pub fn gather(world: &World, map_size: Vec2, seconds: f32) -> Vec<Light> {
+pub fn gather(world: &World, map_size: Vec2, seconds: f32, fraction: f32) -> Vec<Light> {
     let player = world.scenario.player;
     let cell_size = CELL_PIXELS as f32;
     let at = |coord: Coordinate| {
@@ -404,6 +408,45 @@ pub fn gather(world: &World, map_size: Vec2, seconds: f32) -> Vec<Light> {
             ));
         }
     }
+
+    // Flares: a wide light on the ground below, widest at the top of the
+    // flare's fall and closing in as it sinks, sputtering at the end; and
+    // a small glow round the flare itself. The player's own light the
+    // ground wherever they are (they give nothing away); another side's
+    // only over ground the player has mapped.
+    for (n, flare) in world.flares.iter().enumerate() {
+        let (sky, ground) = crate::flares::flare_points(flare, world, map_size, fraction);
+        let (x, y, _) = crate::flares::flare_position(flare, fraction);
+        let under = td_sim::coord::xy_coord(x.max(0.0) as u16, y.max(0.0) as u16);
+        if flare.owner != player && !seen(under) {
+            continue;
+        }
+        let colour = crate::flares::FLARE_COLOUR;
+        if flare.is_rising() {
+            lights.push(Light::new(
+                sky,
+                1.2 * cell_size,
+                Vec3::new(1.0, 0.75, 0.45),
+                1.4,
+            ));
+            continue;
+        }
+        let sunk = crate::flares::flare_sunk(flare, fraction);
+        let popping = ((flare.age as f32 + fraction - td_sim::flare::FLARE_RISE as f32) / 4.0)
+            .clamp(0.0, 1.0);
+        let wobble = 1.0
+            + 0.06 * (seconds * 19.0 + n as f32 * 2.3).sin()
+            + 0.04 * (seconds * 31.0 + n as f32).sin();
+        let mut strength = 1.7 * popping * wobble;
+        if sunk > 0.9 {
+            // Sputtering out.
+            let left = (1.0 - sunk) / 0.1;
+            strength *= left * (0.6 + 0.4 * flicker(n as f32 * 5.7, seconds * 3.0));
+        }
+        let radius = (4.0 + 5.0 * (1.0 - sunk)) * cell_size;
+        lights.push(Light::new(ground, radius, colour, strength));
+        lights.push(Light::new(sky, 0.7 * cell_size, colour, 2.5 * popping));
+    }
     lights
 }
 
@@ -435,7 +478,7 @@ mod tests {
             world.create_anim(ANIM_NAPALM1, cell_coord(cell as u16), 0, 1);
         }
         let size = Vec2::new(30.0, 30.0) * CELL_PIXELS as f32;
-        let lights = gather(&world, size, 0.0);
+        let lights = gather(&world, size, 0.0, 0.0);
         assert_eq!(lights.len(), 1, "only the fire the player has seen");
         let expected = world_at(Vec2::new(10.5, 10.5) * CELL_PIXELS as f32, &bounds, size);
         assert_eq!(lights[0].at.truncate().truncate(), expected);

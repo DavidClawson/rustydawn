@@ -1,0 +1,18 @@
+# Dev log clips
+
+Command logs for the clips in the [dev log](../../docs/DEVLOG.md), so they
+can be made again: a command log plays the same game tick for tick.
+
+td-game's `--frames DIR --frames-from TICK --frames-to TICK` saves a
+screenshot after each tick in the range (the game waits for each one), then
+quits. `--frames-look X,Y` keeps the camera on a cell, and `--frames-switch
+TICK` changes the lighting there, as `L` does. The frames are then cropped
+and put together with ffmpeg.
+
+| Clip | Command log | Recorded with |
+| --- | --- | --- |
+| [2026-12-11: Night](../../docs/devlog/2026-12-11-night.gif) | [`../oracle/playthroughs/SCG01EA.CMD`](../oracle/playthroughs/SCG01EA.CMD) | `td-game SCG01EA --no-briefing --commands ../oracle/playthroughs/SCG01EA.CMD --lighting night --frames DIR --frames-from 990 --frames-to 1064 --frames-look 47,56`, cropped to 800×400 at (260, 240) |
+| [2026-12-11: Flares](../../docs/devlog/2026-12-11-flares.gif) | [`SCG01EA-FLARES.CMD`](SCG01EA-FLARES.CMD) | `td-game SCG01EA --no-briefing --commands SCG01EA-FLARES.CMD --speed 0 --lighting night --frames DIR --frames-from 1745 --frames-to 1860 --frames-look 50,44`, cropped to 640×560 at (360, 70), 64 colours |
+
+GIF holds 256 colours at most, so the smooth light is reduced to a palette
+picked for each clip.

@@ -91,6 +91,9 @@ pub enum Command {
     /// Sells the player's wall in the cell, clicked in its middle
     /// (`INPUT_REQUEST_SELL_AT_POSITION`).
     SellWall(CellNumber),
+    /// Not in the original: the nearest selected unit that can sends a
+    /// flare up over the cell (see [`crate::flare`]).
+    Flare(CellNumber),
 }
 
 /// An order on its way to an object.
@@ -137,6 +140,7 @@ impl World {
             Command::Select(object) => {
                 self.select_object(object);
             }
+            Command::Flare(cell) => self.fire_flare(cell),
             Command::ClearSelection => {
                 // Unselected, each spills less: its overlap is marked again.
                 for object in std::mem::take(&mut self.selection) {
@@ -724,13 +728,17 @@ impl CommandLog {
                 "guard" => Command::Guard,
                 "stop" => Command::Stop,
                 "scatter" => Command::Scatter,
-                "move" => {
+                "move" | "flare" => {
                     let cell = words
                         .next()
                         .and_then(|w| w.parse::<CellNumber>().ok())
                         .filter(|&c| usize::from(c) < MAP_CELL_TOTAL)
                         .ok_or_else(|| fail("expected a cell number"))?;
-                    Command::Move(cell)
+                    if verb == "flare" {
+                        Command::Flare(cell)
+                    } else {
+                        Command::Move(cell)
+                    }
                 }
                 _ => return Err(fail("unknown command")),
             };
@@ -777,6 +785,7 @@ impl fmt::Display for Command {
             Command::Stop => f.write_str("stop"),
             Command::Scatter => f.write_str("scatter"),
             Command::Move(cell) => write!(f, "move {cell}"),
+            Command::Flare(cell) => write!(f, "flare {cell}"),
             Command::Sidebar(action, kind, id) => {
                 let verb = match action {
                     Construction::Start => "build",

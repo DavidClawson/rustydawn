@@ -210,6 +210,15 @@ pub fn coord_move(start: Coordinate, dir: Dir, distance: u16) -> Coordinate {
     xy_coord(x as u16, y as u16)
 }
 
+/// How far `distance` goes along each axis in direction `dir` (x east, y
+/// south), as [`coord_move`] works it out.
+pub fn move_delta(dir: Dir, distance: u16) -> (i16, i16) {
+    (
+        scale(COS_TABLE[usize::from(dir)], distance),
+        scale(SIN_TABLE[usize::from(dir)], distance).wrapping_neg(),
+    )
+}
+
 /// Moves a point on the screen `distance` pixels in direction `dir`.
 ///
 /// port: COORD.CPP Move_Point

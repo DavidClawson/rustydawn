@@ -92,6 +92,7 @@ fn open(
     window: Single<&Window, With<PrimaryWindow>>,
     mut images: ResMut<Assets<Image>>,
     screens: Query<Entity, With<ScreenSprite>>,
+    mut flare_aim: ResMut<crate::flares::FlareAim>,
 ) {
     let Some(art) = art else {
         return;
@@ -104,6 +105,11 @@ fn open(
             let (x, y) = ((at.x / sidebar.scale) as i32, (at.y / sidebar.scale) as i32);
             sidebar.view.hit(sidebar.size.0, x, y) == Hit::OptionsTab
         });
+    // Escape first stops aiming a flare.
+    if flare_aim.active && !on_tab && keys.just_pressed(KeyCode::Escape) {
+        flare_aim.active = false;
+        return;
+    }
     if !on_tab && !keys.any_just_pressed([KeyCode::Space, KeyCode::Escape]) {
         return;
     }
