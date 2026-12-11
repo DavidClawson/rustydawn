@@ -27,16 +27,18 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: Extras in the Options menu](docs/DEVLOG.md#2026-12-11-extras-in-the-options-menu)**
+**[2026-12-11: Suppression, force fire, and what glows](docs/DEVLOG.md#2026-12-11-suppression-force-fire-and-what-glows)**
 
-[![The Options menu over GDI's beach landing by day, with a new Extras row; the Extras dialog with Look, Fog of War and Night Rules; Night Rules switched to Night, and the map behind goes dark under the fog](docs/devlog/2026-12-11-extras.gif)](docs/DEVLOG.md#2026-12-11-extras-in-the-options-menu)
+[![At night, GDI's gunboat shells a Nod turret above the beach: its rockets burst on the turret in the dark, while the turret's fire keeps GDI's soldiers on the sand pinned flat](docs/devlog/2026-12-11-suppression.gif)](docs/DEVLOG.md#2026-12-11-suppression-force-fire-and-what-glows)
 
-The night look, fog of war and night rules can now be switched in the game:
-Options, then Extras, in a dialog drawn like the original's. The choices
-are kept for next time. Earlier the same day: shadows from flares, night
-rules, fog of war, flares, the night look and night vision, engineers
-capturing buildings, Game Controls, saving and loading, the graphics card
-drawing the map, both campaigns' endings, and the game's front.
+Ctrl and a click fires at the ground, as in the original. Units fire
+back where a target was last seen, instead of walking into the dark after
+it. Suppression (in Extras) pins soldiers down under fire. Explosions now
+show through the fog. Earlier the same day: Extras in the Options menu,
+shadows from flares, night rules, fog of war, flares, the night look and
+night vision, engineers capturing buildings, Game Controls, saving and
+loading, the graphics card drawing the map, both campaigns' endings, and
+the game's front.
 [More in the dev log.](docs/DEVLOG.md)
 
 ## Building
@@ -63,6 +65,9 @@ the light blockier, like the art. At night, `F` with a Humvee or buggy selected
 sends up a flare where you click.
 `--fog` plays with fog of war, which the original didn't have.
 `--night` (or `--night-vision`) plays at night, with the fog, seeing less.
+`--suppression` lets fire pin soldiers down: shots landing near them send
+them flat, and they fire slower and wilder. Ctrl and a click fires at the
+ground (or at anything), as in the original.
 These and the night look can also be switched in the game: Options, then
 Extras. The choices are kept for next time.
 Games are saved from the Options menu into `rustydawn/saves` in your user data

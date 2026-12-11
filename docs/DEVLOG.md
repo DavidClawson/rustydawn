@@ -11,6 +11,51 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: Suppression, force fire, and what glows
+
+![At night, GDI's gunboat shells a Nod turret above the beach: its rockets burst on the turret in the dark, while the turret's fire keeps GDI's soldiers on the sand pinned flat](devlog/2026-12-11-suppression.gif)
+
+How should suppressive fire work at night? Raking a treeline you know
+is held, a few bursts into the dark? Or returning fire where you saw a
+muzzle flash, though you can't make out who fired? They're different
+situations, so there are now three pieces.
+
+**Force fire.** Ctrl and a click fires at the ground, or at anything, even
+your own side. That's the original's, but it had been left out with the
+other keyboard modifiers. Now it's ported, quirks and all (Ctrl on
+tiberium still just walks there), and checked against the original game.
+It fires until you give another order, as in 1995, so you choose when to
+stop.
+
+**Return fire at the last known spot.** With fog or night rules, a
+target that goes dark used to draw your unit after it, into the dark,
+which is how units wandered into turrets. Now your soldier or vehicle
+puts three shots, which scatter, where it last saw the target, then
+waits for something it can see.
+
+**Suppression**, a new switch in Extras (or `--suppression`). A shot that
+lands within two cells of enemy soldiers pins them, hit or not, for at
+least three seconds, and steady fire keeps them pinned. Pinned soldiers go
+flat (crawling, if they were moving), fire half as often, and their
+shots scatter. It works for both sides, and lying flat already halves
+the damage a soldier takes, so pinning can save soldiers too. Vehicles
+aren't pinned. In GDI's first mission it makes a real difference: Nod
+holds out noticeably longer.
+
+**What glows shows.** When the gunboat shelled a turret in the dark, the
+rockets' glow lit the turret, but no blast was drawn. The fog hid the
+explosions, while the night lighting still used them. Now explosions,
+fires, muzzle flashes and shots in flight show on any ground you've
+mapped. They're the brightest things on a battlefield at night. Units stay
+hidden. A building destroyed out of sight is forgotten at once, since
+you'd see it go up.
+
+The clip is GDI's first mission at night with suppression on: the gunboat's
+rockets land on the Nod turret, and the turret's fire keeps GDI's soldiers
+on the beach pinned flat. It's scaled up 1.5× and reduced to 64 colours.
+With every extra off, the game still plays exactly as the original, tick
+for tick.
+
 ## 2026-12-11: Extras in the Options menu
 
 ![The Options menu over GDI's beach landing by day, with a new Extras row; the Extras dialog with Look, Fog of War and Night Rules; Night Rules switched to Night, and the map behind goes dark under the fog](devlog/2026-12-11-extras.gif)
