@@ -27,17 +27,16 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: Shadows from flares](docs/DEVLOG.md#2026-12-11-shadows-from-flares)**
+**[2026-12-11: Extras in the Options menu](docs/DEVLOG.md#2026-12-11-extras-in-the-options-menu)**
 
-[![GDI's soldiers among pine trees at night under a flare: each tree and soldier casts a shadow away from the flare, and the shadows swing round and stretch as the flare drifts and sinks](docs/devlog/2026-12-11-flare-shadows.gif)](docs/DEVLOG.md#2026-12-11-shadows-from-flares)
+[![The Options menu over GDI's beach landing by day, with a new Extras row; the Extras dialog with Look, Fog of War and Night Rules; Night Rules switched to Night, and the map behind goes dark under the fog](docs/devlog/2026-12-11-extras.gif)](docs/DEVLOG.md#2026-12-11-extras-in-the-options-menu)
 
-At night, everything near a burning flare casts a shadow away from it,
-swinging round and stretching as the flare drifts and sinks, while the
-shadows painted into the original art fade out in its light. Earlier the
-same day: night rules, fog of war, flares, the night look and night vision,
-engineers capturing buildings, Game Controls, saving and loading, the
-graphics card drawing the map, both campaigns' endings, and the game's
-front.
+The night look, fog of war and night rules can now be switched in the game:
+Options, then Extras, in a dialog drawn like the original's. The choices
+are kept for next time. Earlier the same day: shadows from flares, night
+rules, fog of war, flares, the night look and night vision, engineers
+capturing buildings, Game Controls, saving and loading, the graphics card
+drawing the map, both campaigns' endings, and the game's front.
 [More in the dev log.](docs/DEVLOG.md)
 
 ## Building
@@ -64,6 +63,8 @@ the light blockier, like the art. At night, `F` with a Humvee or buggy selected
 sends up a flare where you click.
 `--fog` plays with fog of war, which the original didn't have.
 `--night` (or `--night-vision`) plays at night, with the fog, seeing less.
+These and the night look can also be switched in the game: Options, then
+Extras. The choices are kept for next time.
 Games are saved from the Options menu into `rustydawn/saves` in your user data
 folder; `--load 3` goes straight back into save number 3. The settings from
 Game Controls are kept beside them, in `rustydawn/CONQUER.INI`.

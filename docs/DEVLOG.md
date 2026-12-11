@@ -11,6 +11,42 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: Extras in the Options menu
+
+![The Options menu over GDI's beach landing by day, with a new Extras row; the Extras dialog with Look, Fog of War and Night Rules; Night Rules switched to Night, and the map behind goes dark under the fog](devlog/2026-12-11-extras.gif)
+
+The night look, fog of war and night rules were only command-line flags.
+Now they're in the game: Options, then Extras, a new row under Abort
+Mission. The dialog is drawn like the original's, in its art, with three
+switches:
+
+- **Look:** Day, Night or Night Vision. It changes at once, behind the
+  dialog, as `L` does. It's only the look: the game plays the same.
+- **Fog of War:** On or Off.
+- **Night Rules:** Off, Night or Night Vision. Your units see less in the
+  dark and flares light the way. They bring the fog, and the night look if
+  it was day.
+
+A line under the switches says what the lit one does. A change of rules
+takes effect when the game goes on, as an order like any other, so a
+recorded game says when it happened (`100 rules fog`) and replays it.
+Your choices carry on to the next missions and are kept for next time in
+`extras.ini`, apart from the original's `CONQUER.INI`. Flags given at
+launch, or a command log's own rules, still come first.
+
+The point is to let people try these out and say what they think, without
+having to know the flags. With everything switched off, the game is the
+original's, tick for tick.
+
+Trying night rules over a whole mission also turned up a crash in the flare
+shadows from earlier today. Under fog, a building destroyed out of sight is
+still drawn as last seen, and the shadows asked the game where it was. They
+now leave out anything gone, and any building not in sight.
+
+The picture is put together: the menu and dialog are drawn by td-headless
+(the same drawing as in the game) and laid over two frames of the game,
+by day and with night rules, at the same moment.
+
 ## 2026-12-11: Shadows from flares
 
 ![GDI's soldiers among pine trees at night under a flare: each tree and soldier casts a shadow away from the flare, and the shadows swing round and stretch as the flare drifts and sinks](devlog/2026-12-11-flare-shadows.gif)
