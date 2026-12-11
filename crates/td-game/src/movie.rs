@@ -9,8 +9,8 @@
 //! briefing movie, as the original's code shows it for a mission whose
 //! movie is missing.
 //!
-//! Not yet: the fade to black before each movie, the music a movie leads
-//! into, the intro and logo at start-up, and the endings.
+//! Not yet: the fade to black before each movie, the intro and logo at
+//! start-up, and the endings.
 //!
 //! port: CONQUER.CPP Play_Movie, VQ_Call_Back; SCENARIO.CPP
 //! Start_Scenario, Do_Win, Do_Lose (`Play_Movie`)
@@ -31,6 +31,7 @@ use td_sim::campaign::Movies;
 use td_sim::scenario::ScenarioInfo;
 
 use crate::ending::{Ending, EndingSet};
+use crate::music::Music;
 use crate::score::{Backdrop, ScreenSprite};
 use crate::sidebar::UI_LAYER;
 use crate::sound::{SharedMixer, SoundData};
@@ -59,13 +60,14 @@ impl MovieQueue {
         }
     }
 
-    /// A mission's start: its movies, then its briefing box if it has a
-    /// briefing (`text`) but no briefing movie, else play. `briefing` is
-    /// false for a replay.
+    /// A mission's start: its movies and music, then its briefing box if
+    /// it has a briefing (`text`) but no briefing movie, else play.
+    /// `briefing` is false for a replay.
     ///
     /// port: SCENARIO.CPP Start_Scenario
     pub fn mission_start(
         &mut self,
+        music: &mut Music,
         data: &GameData,
         movies: &Movies,
         info: &ScenarioInfo,
@@ -74,6 +76,7 @@ impl MovieQueue {
     ) -> Ending {
         let names = movies.at_start(info, briefing);
         let briefed = names.contains(&movies.brief) && data.has(&format!("{}.VQA", movies.brief));
+        music.mission_start(info, movies, briefing, briefed);
         let then = if briefing && !briefed && !text.is_empty() {
             Ending::Briefing { pressed: None }
         } else {

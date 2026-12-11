@@ -224,11 +224,14 @@ pub struct Movies {
     /// `Win` and `Lose`: after the mission.
     pub win: String,
     pub lose: String,
+    /// `Theme`: the music the action movie leads into (C++
+    /// `TransitTheme`), `No Theme` if absent.
+    pub theme: String,
 }
 
 impl Movies {
     /// port: INI.CPP Read_Scenario_Ini (IntroMovie, BriefMovie, WinMovie,
-    /// LoseMovie, ActionMovie)
+    /// LoseMovie, ActionMovie, TransitTheme)
     pub fn from_ini(ini: &Profile) -> Self {
         // The buffers are _MAX_FNAME + _MAX_EXT bytes.
         let movie = |key| ini.string("Basic", key, 512).unwrap_or_else(|| "x".into());
@@ -238,6 +241,9 @@ impl Movies {
             action: movie("Action"),
             win: movie("Win"),
             lose: movie("Lose"),
+            theme: ini
+                .string("Basic", "Theme", 512)
+                .unwrap_or_else(|| "No Theme".into()),
         }
     }
 

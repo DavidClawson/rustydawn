@@ -11,6 +11,19 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-10: Music
+
+Frank Klepacki's soundtrack plays now. A mission starts with "Act on
+Instinct" once its movies are over, and the soundtrack carries on from
+there in the original's order, "C&C Thang" next. Each movie fades the
+music out over a second. The score screen has its victory tune and the
+map of the world its own, both looping as they did, and after a defeat
+the replay question waits in silence, as it did in 1995.
+
+The game follows the original's own rules for what plays when. If your
+copy includes the Covert Operations music, those pieces are in the list
+too. M mutes the music along with the sounds.
+
 ## 2026-12-10: The movies
 
 ![The GDI general's briefing for the first mission, a map of the beach landing on the screen behind him](devlog/2026-12-10-movies.png)

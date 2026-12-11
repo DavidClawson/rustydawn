@@ -269,7 +269,7 @@ struct Voice {
     speech: bool,
 }
 
-/// A movie's sound, played beside the channels.
+/// A movie's sound or a piece of music, played beside the channels.
 #[derive(Debug, Clone)]
 struct Track {
     /// Samples, interleaved if stereo, at full scale 1.0.
@@ -280,14 +280,53 @@ struct Track {
     at: f64,
     /// 1.0 at full volume, 0.0 muted.
     gain: f32,
+    /// How far through a fade it is: 1.0 until a fade starts, down to 0.0
+    /// where it stops.
+    level: f32,
+    /// How much `level` drops each output frame while fading.
+    fade: f32,
 }
 
-/// The sample player: five channels, each a sound with a priority, and a
-/// movie's sound track.
+impl Track {
+    fn new(samples: Arc<Vec<f32>>, rate: u32, stereo: bool, gain: f32) -> Self {
+        Track {
+            samples,
+            stereo,
+            rate: rate.max(1),
+            at: 0.0,
+            gain,
+            level: 1.0,
+            fade: 0.0,
+        }
+    }
+
+    /// Adds the track into `out`; false once it has ended.
+    fn render(&mut self, out: &mut [f32]) -> bool {
+        let width = if self.stereo { 2 } else { 1 };
+        let frames = self.samples.len() / width;
+        let step = f64::from(self.rate) / f64::from(OUTPUT_RATE);
+        for frame in out.as_chunks_mut::<2>().0 {
+            let i = self.at as usize;
+            if i >= frames || self.level <= 0.0 {
+                return false;
+            }
+            let gain = self.gain * self.level;
+            frame[0] += self.samples[i * width] * gain;
+            frame[1] += self.samples[i * width + width - 1] * gain;
+            self.at += step;
+            self.level -= self.fade;
+        }
+        (self.at as usize) < frames && self.level > 0.0
+    }
+}
+
+/// The sample player: five channels, each a sound with a priority, a
+/// movie's sound track, and the music.
 #[derive(Debug, Clone, Default)]
 pub struct Mixer {
     channels: [Option<Voice>; CHANNELS],
     movie: Option<Track>,
+    music: Option<Track>,
 }
 
 impl Mixer {
@@ -347,13 +386,50 @@ impl Mixer {
     /// Starts a movie's sound (signed 16-bit samples, interleaved if
     /// `stereo`), stopping any other movie's.
     pub fn play_movie(&mut self, samples: &[i16], rate: u32, stereo: bool) {
-        self.movie = Some(Track {
-            samples: Arc::new(samples.iter().map(|&s| f32::from(s) / 32768.0).collect()),
-            stereo,
-            rate: rate.max(1),
-            at: 0.0,
-            gain: 1.0,
-        });
+        let samples = Arc::new(samples.iter().map(|&s| f32::from(s) / 32768.0).collect());
+        self.movie = Some(Track::new(samples, rate, stereo, 1.0));
+    }
+
+    /// Starts a piece of music at `volume` (out of 255), stopping any
+    /// other.
+    ///
+    /// port: File_Stream_Sample_Vol
+    pub fn play_music(&mut self, pcm: &Pcm, volume: u8) {
+        let samples = Arc::new(pcm.samples.clone());
+        self.music = Some(Track::new(
+            samples,
+            pcm.rate,
+            false,
+            f32::from(volume) / 255.0,
+        ));
+    }
+
+    /// The music's volume (out of 255), as the option changes.
+    pub fn set_music_volume(&mut self, volume: u8) {
+        if let Some(track) = &mut self.music {
+            track.gain = f32::from(volume) / 255.0;
+        }
+    }
+
+    /// Fades the music out over `seconds`, then stops it.
+    ///
+    /// port: Fade_Sample
+    pub fn fade_music(&mut self, seconds: f32) {
+        if let Some(track) = &mut self.music {
+            let frames = (seconds * OUTPUT_RATE as f32).max(1.0);
+            track.fade = track.fade.max(1.0 / frames);
+        }
+    }
+
+    pub fn stop_music(&mut self) {
+        self.music = None;
+    }
+
+    /// Whether music is playing (fading out counts).
+    ///
+    /// port: Sample_Status
+    pub fn music_playing(&self) -> bool {
+        self.music.is_some()
     }
 
     /// The movie's sound at full volume (the original plays it so) or muted.
@@ -402,23 +478,11 @@ impl Mixer {
                 *channel = None;
             }
         }
-        if let Some(track) = &mut self.movie {
-            let width = if track.stereo { 2 } else { 1 };
-            let frames = track.samples.len() / width;
-            let step = f64::from(track.rate) / f64::from(OUTPUT_RATE);
-            for frame in out.as_chunks_mut::<2>().0 {
-                let i = track.at as usize;
-                if i >= frames {
-                    break;
-                }
-                let left = track.samples[i * width];
-                let right = track.samples[i * width + width - 1];
-                frame[0] += left * track.gain;
-                frame[1] += right * track.gain;
-                track.at += step;
-            }
-            if track.at as usize >= frames {
-                self.movie = None;
+        for track in [&mut self.movie, &mut self.music] {
+            if let Some(t) = track
+                && !t.render(out)
+            {
+                *track = None;
             }
         }
         for s in out {
@@ -472,6 +536,28 @@ mod tests {
         mixer.render(&mut out);
         assert_eq!(out, [0.5, -0.5, 0.0, 0.0]);
         assert_eq!(mixer.movie_time(), None);
+    }
+
+    #[test]
+    fn music_fades_out_then_stops() {
+        let mut mixer = Mixer::default();
+        let pcm = Pcm {
+            rate: OUTPUT_RATE,
+            samples: vec![0.5; 100],
+        };
+        mixer.play_music(&pcm, 255);
+        let mut out = [0.0f32; 2];
+        mixer.render(&mut out);
+        assert_eq!(out, [0.5, 0.5]);
+        // Over four frames: full, then 3/4, 1/2, 1/4, and gone.
+        mixer.fade_music(4.0 / OUTPUT_RATE as f32);
+        let mut out = [0.0f32; 10];
+        mixer.render(&mut out);
+        assert_eq!(
+            out,
+            [0.5, 0.5, 0.375, 0.375, 0.25, 0.25, 0.125, 0.125, 0.0, 0.0]
+        );
+        assert!(!mixer.music_playing());
     }
 
     #[test]

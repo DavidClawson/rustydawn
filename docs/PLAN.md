@@ -1296,7 +1296,7 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - td-game plays them through Bevy's audio (one endless source reading the
     mixer); `M` mutes. `td-headless run --sound FILE.wav` renders a run's
     sound to a WAV file, with the whole map on screen.
-  - Not yet: music (the score), the sidebar's and other interface sounds,
+  - Not yet: music (the score; since come, see below), the sidebar's and other interface sounds,
     the nuke and ion cannon, and a volume control.
 - **The player's production (2026-12-10):**
   - The sidebar's lists (`td_sim::sidebar`): each of the player's buildings,
@@ -1505,7 +1505,7 @@ are parked in `docs/IDEAS.md` until one is taken up.
     infantrymen, `Do_Nod_Buildings_Graph`, the logo's
     `Bit_It_In_Scale`; done later, below), so a Nod win goes straight to
     the map; the win music
-    (THEME_WIN1, as music isn't played yet); Ctrl+Q; and the mouse drawn
+    (THEME_WIN1, since come, see below); Ctrl+Q; and the mouse drawn
     into the frame (the game's own cursor shows instead).
 - **The map of the world (2026-12-10):**
   - `td_assets::show`: the score screen's machinery, moved out to be
@@ -1564,7 +1564,7 @@ are parked in `docs/IDEAS.md` until one is taken up.
     Seen in the game: SCG01EA, the score screen, the map, then SCG02EA's
     briefing. The keys were sent by a temporary patch, since there is no
     way to click headless; a real mouse click hasn't been tried.
-  - Not yet: the map's music (THEME_MAP1); Ctrl+Q.
+  - Not yet: the map's music (THEME_MAP1, since come, see below); Ctrl+Q.
 - **Nod's score screen (2026-12-10):**
   - `ScoreArt` loads either side's files: `ScreenNames` (`SCRSCN1.WSA`
     for Nod), `SNODPAL1.PAL`, and the shapes of each side's graphs
@@ -1651,6 +1651,55 @@ are parked in `docs/IDEAS.md` until one is taken up.
       36.6 s, 156 in 10.4 s: 15 a second), then the mission; on SCG02EA
       with Nod's forces taken out, FLAG then the score screen; with
       GDI's taken out, GAMEOVER then the replay box.
-  - Not yet: the fade to black before a movie, the music it leads into
-    (`TransitTheme`), the logo and intro at start-up, the choose-sides
-    movie, and the endings.
+  - Not yet: the fade to black before a movie, the logo and intro at
+    start-up, the choose-sides movie, and the endings.
+  - Kept from the Remaster: GDI's first mission plays its briefing movie
+    (GDI1). The 1995 Start_Scenario leaves it out there
+    (`Scenario > 1 || Whom == HOUSE_BAD`), as the choose-sides
+    introduction has just played it; until that introduction is ported,
+    the Remaster's rule stands.
+- **Music (2026-12-10):**
+  - `td_assets::theme`: THEME.CPP's ThemeClass. The 37-piece table (file,
+    first mission, length, normal play, variation, repeat), `Score` and
+    `Pending`, `Queue_Song` (only when nothing else is queued; the
+    current piece fades), `AI` (once the piece has stopped, the queued
+    one; then `THEME_PICK_ANOTHER`), `Next_Song` (the same again for
+    WIN1, MAP1 and VALKYRIE; else the next allowed piece in the list,
+    wrapping round), `Is_Allowed` (in the data and in normal play) and
+    `From_Name` (the file name; the full-name match isn't ported).
+    - Options as CONQUER.INI's defaults: music volume 0xFF, no repeat,
+      no shuffle. Shuffle (offered later) draws on a generator of its
+      own: the 1995 game uses `Sim_Random_Pick`, but the DLL the
+      simulation follows never plays music, so drawing on the sim's
+      numbers would part it from the oracle.
+    - From `THEME_PICK_ANOTHER` the original counts up through
+      `THEME_NONE`, reading before the table; that entry is taken as not
+      allowed, so the first pick is the first allowed piece.
+  - The mixer's music track: one piece, linear fade to silence over a
+    second (Fade_Sample with `THEME_DELAY`), then it stops; the gain is
+    the music volume (M mutes it with the sounds).
+  - `GameData` also opens `CD3/SCORES.MIX`: the Covert Operations pieces
+    (the eight `*226M`), which come first in the list and so are the
+    first pick. All 29 other pieces are in `CD1/SCORES.MIX`; ROUT and
+    HEART (variation-only) aren't in any.
+  - td-game (`music.rs`): pieces decode on a thread (about 0.3 s each in a
+    dev build). Where the original queues:
+    - Start_Scenario: each `Play_Movie` queues silence (the movie there
+      or not), the action movie the mission's `[Basic] Theme`
+      (`TransitTheme`; every campaign mission says `No theme`), and
+      without one `THEME_AOI` follows; from mission 20, AOI only after
+      the briefing box (NEWMENU).
+    - Main_Loop: no piece ever started, so pick another.
+    - Do_Win and Do_Lose: the win and lose movies' `Play_Movie` fades it.
+    - The score screen (Presentation) queues WIN1 at its start and
+      silence at its end (GDI's after the fade to black, Nod's before);
+      the map, MAP1 and silence. Through `Host::theme`.
+    - `AI` isn't run while a movie plays (VQ_Call_Back doesn't call
+      Call_Back), so the queued piece starts after it.
+    - Checked in the window: SCG01EA's AOI starts as LANDING ends, and
+      after its 166 s CCTHANG follows; a win fades it for FLAG, then WIN1 (again
+      after its 40 s) on the score screen and MAP1 on the map; a loss
+      fades it for GAMEOVER and the replay box is silent, as in 1995
+      (nothing is queued until the mission starts again).
+  - Not yet: the music options (volume, shuffle, repeat, a track list),
+    the variation playlist.

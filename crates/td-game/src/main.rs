@@ -20,6 +20,7 @@ mod ending;
 mod live;
 mod map_camera;
 mod movie;
+mod music;
 mod score;
 mod sidebar;
 mod sound;
@@ -145,10 +146,13 @@ fn main() -> Result<()> {
     // Load before opening a window, so a bad path or scenario is a plain error.
     let (picture, game, cursors, ending, sound, sidebar) = load(&cli)?;
     let mut queue = movie::MovieQueue::default();
+    let mut music = music::Music::new(&sound.data);
     let start = if cli.no_briefing {
+        music.queue(td_assets::theme::Song::Theme(td_assets::theme::AOI));
         ending::Ending::Playing
     } else {
         queue.mission_start(
+            &mut music,
             &sound.data,
             &game.movies,
             &game.world.scenario,
@@ -178,6 +182,7 @@ fn main() -> Result<()> {
     .add_plugins(score::ScorePlugin)
     .add_plugins(campaign::CampaignPlugin)
     .add_plugins(movie::MoviePlugin)
+    .add_plugins(music::MusicPlugin)
     .add_plugins(sound::SoundPlugin)
     .add_plugins(sidebar::SidebarPlugin)
     .insert_resource(sidebar)
@@ -191,6 +196,7 @@ fn main() -> Result<()> {
     })
     .insert_resource(start)
     .insert_resource(queue)
+    .insert_resource(music)
     .insert_resource(game)
     .add_systems(Startup, spawn_map);
     if let Some(path) = cli.screenshot {

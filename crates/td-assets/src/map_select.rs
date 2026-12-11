@@ -17,7 +17,7 @@
 //! with the DOS game's step (its frames carry the words the Windows
 //! version prints over them), as Vanilla-Conquer does at 320×200.
 //!
-//! Not ported yet: the map's music (THEME_MAP1), and Ctrl+Q to skip.
+//! Not ported yet: Ctrl+Q to skip.
 //!
 //! port: MAPSEL.CPP Map_Selection, Print_Statistics, Bit_It_In_Scale,
 //! Cycle_Call_Back_Delay
@@ -31,6 +31,7 @@ use crate::game_data::GameData;
 use crate::show::{
     BLACK, FADE_MEDIUM, Host, Key, Show, TBLACK, brighten, copy_rect, interpolation_table,
 };
+use crate::theme::{MAP1, Song};
 use crate::ui::Canvas;
 
 /// The map's own columns of the original's table, for one mission, picked
@@ -435,6 +436,7 @@ impl<'a> Show<'a> {
         let last = art.last;
         let from = art.from;
         let row = ROWS[art.row];
+        self.host.theme(Song::Theme(MAP1));
         self.font_palette = REGULAR;
         self.palette = black();
         self.blits.clear();
@@ -795,6 +797,7 @@ impl<'a> Show<'a> {
             self.sysmem.pixels.copy_from_slice(&self.pseudo.pixels);
             self.statistics(art, 20, 160, if gdi { 0 } else { 160 });
         }
+        self.host.theme(Song::None);
         self.fade_to(&black(), FADE_MEDIUM);
         self.blits.clear();
         selection

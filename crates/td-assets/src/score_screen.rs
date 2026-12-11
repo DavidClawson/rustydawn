@@ -9,8 +9,7 @@
 //! logo dissolves in, its casualties fall as their bars pass them and a
 //! commando blows up a factory.
 //!
-//! Not ported yet: the win music (THEME_WIN1), and Ctrl+Q to skip to the
-//! end.
+//! Not ported yet: Ctrl+Q to skip to the end.
 //!
 //! port: SCORE.CPP ScoreClass::Presentation
 
@@ -27,6 +26,7 @@ use crate::show::{
     random, sprintf,
 };
 pub use crate::show::{Host, Key};
+use crate::theme::{Song, WIN1};
 
 /// The number of names in the hall of fame (C++ `NUMFAMENAMES`).
 pub const NUM_FAME: usize = 7;
@@ -302,6 +302,7 @@ impl<'a> Show<'a> {
         );
         let (leadership, efficiency) = (score.leadership as i32, score.efficiency as i32);
         let total = score.total as i32;
+        self.host.theme(Song::Theme(WIN1));
 
         // The background builds itself up, fading in from black.
         let wsa = &art.background;
@@ -522,7 +523,15 @@ impl<'a> Show<'a> {
 
         self.keys.clear();
         self.objs = Default::default();
+        // The music fades with the picture: GDI's after, Nod's at once.
+        let nod = house == House::Bad as usize;
+        if nod {
+            self.host.theme(Song::None);
+        }
         self.fade_to(&Palette::from_bytes(&[0; 768]).unwrap(), FADE_FAST);
+        if !nod {
+            self.host.theme(Song::None);
+        }
     }
     /// port: ScoreClass::Print_Minutes
     fn print_minutes(&mut self, art: &ScoreArt, mut minutes: i32) {

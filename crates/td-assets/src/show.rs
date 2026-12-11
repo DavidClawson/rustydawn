@@ -37,6 +37,8 @@ pub trait Host {
     fn tick(&mut self, screen: &[u8], palette: &Palette) -> Vec<Key>;
     /// Plays a sound (an `.AUD` file's name) at a volume out of 255.
     fn play(&mut self, sound: &'static str, volume: u8);
+    /// Queues a piece of music (see [`crate::theme`]).
+    fn theme(&mut self, _song: crate::theme::Song) {}
 }
 
 // Colours of the game palette (C++ ColorType).

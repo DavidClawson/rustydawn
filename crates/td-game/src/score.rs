@@ -34,13 +34,16 @@ use td_sim::house::House;
 use crate::campaign::Campaign;
 use crate::ending::{Ending, EndingArt, EndingSet};
 use crate::live::Game;
+use crate::music::Music;
 use crate::sidebar::{Sidebar, UI_LAYER};
 use crate::sound::{Samples, SoundData};
+use td_assets::theme::Song;
 
 /// What the show's thread sends.
 enum Message {
     Frame(Vec<u8>, Box<Palette>),
     Sound(&'static str, u8),
+    Theme(Song),
     /// The hall of fame, if the score screen was shown, and the country
     /// picked on the map.
     Done(Option<Box<[Fame; NUM_FAME]>>, usize),
@@ -109,6 +112,10 @@ impl Host for ThreadHost {
 
     fn play(&mut self, sound: &'static str, volume: u8) {
         let _ = self.messages.send(Message::Sound(sound, volume));
+    }
+
+    fn theme(&mut self, song: Song) {
+        let _ = self.messages.send(Message::Theme(song));
     }
 }
 
@@ -278,6 +285,7 @@ fn show(
     mut campaign: ResMut<Campaign>,
     mut images: ResMut<Assets<Image>>,
     mut samples: ResMut<Samples>,
+    mut music: ResMut<Music>,
     sprites: Query<Entity, With<ScreenSprite>>,
 ) {
     let Some(running) = running else {
@@ -292,6 +300,7 @@ fn show(
         match message {
             Message::Frame(pixels, palette) => latest = Some((pixels, palette)),
             Message::Sound(name, volume) => samples.0.push((name, volume)),
+            Message::Theme(song) => music.queue(song),
             Message::Done(fame, choice) => done = Some((fame, choice)),
         }
     }

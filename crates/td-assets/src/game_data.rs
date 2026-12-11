@@ -34,7 +34,8 @@ impl GameData {
     /// Opens every MIX in `dir`. If `dir` has a `CD1` folder (the Remastered layout of
     /// `.../CNCDATA/TIBERIAN_DAWN`), that is used, and then the movies of the
     /// other discs (`CD2/MOVIES.MIX`, Nod's, and `CD3/MOVIES.MIX`, the Covert
-    /// Operations'), searched after it.
+    /// Operations'), and the Covert Operations' music (`CD3/SCORES.MIX`),
+    /// searched after it.
     pub fn open(dir: &Path) -> Result<Self> {
         let root = dir;
         let dir = if dir.join("CD1").is_dir() {
@@ -76,12 +77,16 @@ impl GameData {
             .collect::<Result<Vec<_>>>()?;
         let mut archives = archives;
         if root.join("CD1").is_dir() {
-            for cd in ["CD2", "CD3"] {
-                let path = root.join(cd).join("MOVIES.MIX");
+            for (cd, file) in [
+                ("CD2", "MOVIES.MIX"),
+                ("CD3", "MOVIES.MIX"),
+                ("CD3", "SCORES.MIX"),
+            ] {
+                let path = root.join(cd).join(file);
                 if path.is_file() {
                     let mix = MixArchive::open(&path)
                         .with_context(|| format!("reading {}", path.display()))?;
-                    archives.push((format!("{cd}/MOVIES.MIX"), mix));
+                    archives.push((format!("{cd}/{file}"), mix));
                 }
             }
         }

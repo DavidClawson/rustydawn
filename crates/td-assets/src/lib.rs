@@ -11,6 +11,7 @@ pub mod scenario_map;
 pub mod score_screen;
 pub mod show;
 pub mod sidebar;
+pub mod theme;
 pub mod ui;
 
 pub use game_data::GameData;

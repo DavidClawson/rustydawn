@@ -14,7 +14,7 @@ layered on top. See [`docs/PLAN.md`](docs/PLAN.md).
 > illustrate the project.
 
 **Status:** GDI's first missions play from start to finish, with the 1995
-sidebar, cursors, sounds and movies. A win leads to its movie, the score
+sidebar, cursors, sounds, music and movies. A win leads to its movie, the score
 screen, then the map of the world where you pick the next mission, then its
 briefing. An oracle runs
 the real game headless from your install (`tools/oracle`), so rustydawn can be
@@ -24,6 +24,10 @@ campaign missions through their first thousand ticks, up to a few known
 divergences.
 
 ## Latest from the dev log
+
+**[2026-12-10: Music](docs/DEVLOG.md#2026-12-10-music)**: the soundtrack plays,
+in the original's order, with the score screen's and the map's own tunes, and
+each movie fading it out.
 
 **[2026-12-10: The movies](docs/DEVLOG.md#2026-12-10-the-movies)**
 

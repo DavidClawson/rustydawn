@@ -28,6 +28,7 @@ use crate::ending::{Banner, Ending, EndingArt};
 use crate::live::{Game, MapImage, MapSprite};
 use crate::map_camera::{MapCamera, MapSize};
 use crate::movie::MovieQueue;
+use crate::music::Music;
 use crate::sidebar::Sidebar;
 use crate::sound::SoundData;
 
@@ -132,7 +133,7 @@ fn advance(
     mut cameras: Query<&mut Transform, With<MapCamera>>,
     banners: Query<Entity, With<Banner>>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
-    (campaign, mut queue): (Res<Campaign>, ResMut<MovieQueue>),
+    (campaign, mut queue, mut music): (Res<Campaign>, ResMut<MovieQueue>, ResMut<Music>),
     mut exit: MessageWriter<AppExit>,
 ) {
     if *ending != Ending::Advance {
@@ -211,6 +212,7 @@ fn advance(
     game.ticks = 0;
     game.dirty = true;
     *ending = queue.mission_start(
+        &mut music,
         &sound.data,
         &game.movies,
         &game.world.scenario,

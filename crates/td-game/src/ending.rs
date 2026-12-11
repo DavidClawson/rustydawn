@@ -29,7 +29,9 @@ use td_formats::Palette;
 use crate::live::{Game, cursor_world};
 use crate::map_camera::MapCamera;
 use crate::movie::MovieQueue;
+use crate::music::Music;
 use crate::sound::SoundData;
+use td_assets::theme::Song;
 
 /// What the ending needs from the game's data.
 #[derive(Resource)]
@@ -168,6 +170,7 @@ fn start_banner(
     mut ending: ResMut<Ending>,
     mut images: ResMut<Assets<Image>>,
     mut queue: ResMut<MovieQueue>,
+    mut music: ResMut<Music>,
     sound: Res<SoundData>,
 ) {
     match *ending {
@@ -193,6 +196,8 @@ fn start_banner(
             *ending = if left > 0.0 {
                 Ending::Banner { won, left }
             } else if won {
+                // Play_Movie fades the music, the movie there or not.
+                music.queue(Song::None);
                 queue.play(
                     &sound.data,
                     vec![game.movies.win.clone()],
@@ -204,6 +209,7 @@ fn start_banner(
                     current: 0,
                     pressed: None,
                 };
+                music.queue(Song::None);
                 queue.play(&sound.data, vec![game.movies.lose.clone()], replay)
             };
         }
@@ -254,6 +260,7 @@ fn dialog(
     mut dialogs: Query<(Entity, &mut Dialog, &mut Sprite)>,
     banners: Query<Entity, With<Banner>>,
     mut queue: ResMut<MovieQueue>,
+    mut music: ResMut<Music>,
     sound: Res<SoundData>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -360,6 +367,7 @@ fn dialog(
             }
             // Start_Scenario(ScenarioName, false): no briefing.
             *ending = queue.mission_start(
+                &mut music,
                 &sound.data,
                 &game.movies,
                 &game.world.scenario,
