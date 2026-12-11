@@ -350,6 +350,7 @@ pub fn options(
     out: &Path,
     shots: &[u32],
     clicks: &[String],
+    extras: bool,
 ) -> Result<()> {
     use td_assets::controls::Controls;
     use td_assets::options::{Choice, Mission, OptionsArt, Playing, game_options};
@@ -414,6 +415,9 @@ pub fn options(
         tracks,
         td_assets::theme::Song::Theme(td_assets::theme::AOI),
     );
+    if extras {
+        controls.extras = Some(td_assets::controls::Extras::default());
+    }
     let choice = game_options(&ui, &art, &mut controls, saves, &mission, &mut host);
     let what = match choice {
         Choice::Resume => "resume".to_string(),
@@ -434,6 +438,9 @@ pub fn options(
     println!("# {what} at tick {}", host.now);
     if controls.settings != Settings::default() {
         println!("# settings changed: {:?}", controls.settings);
+    }
+    if let Some(extras) = controls.extras {
+        println!("# extras: {extras:?}");
     }
     host.report();
     Ok(())

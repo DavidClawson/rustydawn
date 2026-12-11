@@ -2119,6 +2119,19 @@ are parked in `docs/IDEAS.md` until one is taken up.
     without fog.
   - Next ideas: suppression (soldiers under fire go to ground and fire
     less); the computer's side under the same rules.
+- **Extras in the Options menu (2026-12-11):** td-assets
+  `controls::extras_dialog`, offered when `Controls::extras` is set (td-game
+  sets it; td-headless's `options --extras`): an Extras row under Abort
+  Mission (the box 22 pixels taller), and a dialog in the original's style
+  with Look (day, night, night vision), Fog of War and Night Rules (off,
+  night, night vision), a help line for the lit row. Each change goes to
+  the game (`Host::extras`): the look at once; the rules as
+  `Command::Rules` for the next tick (`TICK rules fog night` in a command
+  log, `rules none` for none), and for the missions after. The choices
+  are kept in `extras.ini` in the user's data folder, apart from
+  `CONQUER.INI`; at launch, a command log's rules and the flags win over
+  them. Tests: the log form round-trips and changes the world's rules;
+  night rules bring their look; `extras.ini` reads back.
 - **Shadows from flares, a look (2026-12-11):** td-game `shadows`, with
   the night look. For each map sprite of a tree, soldier, vehicle or
   building near a burning flare, a black translucent copy of its picture

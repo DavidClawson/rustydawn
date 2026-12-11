@@ -23,7 +23,7 @@ use anyhow::Result;
 use td_data::text::*;
 use td_formats::{Palette, Shp};
 
-use crate::controls::{Controls, game_controls};
+use crate::controls::{Controls, extras_dialog, game_controls};
 use crate::game_data::GameData;
 use crate::save::{
     SaveFile, SaveInfo, SavedGame, free_id, list_saves, read_save, save_path, write_save,
@@ -227,6 +227,8 @@ const GAME: usize = 3;
 const QUIT: usize = 4;
 const RESUME: usize = 5;
 const RESTATE: usize = 6;
+/// Not in the original: Extras, under Quit Mission, if offered.
+const EXTRAS: usize = 7;
 
 /// The Options menu, until it's done with. Resume starts lit. A right
 /// click anywhere, or a left click off the box, resumes.
@@ -244,14 +246,23 @@ pub fn game_options(
     let clear = vec![0; (SCREEN.0 * SCREEN.1) as usize];
     // The palette follows the visual controls.
     let mut palette = controls.palette.clone();
-    let (w, h) = ((216 + 8) * FACTOR, 100 * FACTOR);
+    // With Extras offered, a row more, and the box that much taller.
+    let extra = controls.extras.is_some();
+    let (w, h) = (
+        (216 + 8) * FACTOR,
+        (100 + if extra { 11 } else { 0 }) * FACTOR,
+    );
     let (x, y) = ((SCREEN.0 - w) / 2, (SCREEN.1 - h) / 2);
     let text = green_text(&ui.grad6, None);
-    let labels: Vec<&[u8]> = BUTTONS.iter().map(|&t| ui.strings.get(t)).collect();
+    let mut labels: Vec<&[u8]> = BUTTONS.iter().map(|&t| ui.strings.get(t)).collect();
+    if extra {
+        labels.push(b"Extras");
+    }
+    let count = labels.len();
     let height = text.line_height() + 2;
     let widest = labels.iter().map(|l| text.width(l) + 8).max().unwrap_or(0);
     let width = widest.max(90 * FACTOR);
-    let rects: Vec<(i32, i32, i32, i32)> = (0..BUTTONS.len())
+    let rects: Vec<(i32, i32, i32, i32)> = (0..count)
         .map(|i| match i {
             RESUME => (x + 5 * FACTOR, y + h - 15 * FACTOR, 90 * FACTOR, height),
             RESTATE => (
@@ -260,12 +271,16 @@ pub fn game_options(
                 90 * FACTOR,
                 height,
             ),
-            _ => (
-                x + (w - width) / 2,
-                (SCREEN.1 - h) / 2 + 21 * FACTOR + (9 * FACTOR + 2) * i as i32,
-                width,
-                height,
-            ),
+            _ => {
+                // Extras goes under Quit Mission.
+                let at = if i == EXTRAS { QUIT + 1 } else { i };
+                (
+                    x + (w - width) / 2,
+                    (SCREEN.1 - h) / 2 + 21 * FACTOR + (9 * FACTOR + 2) * at as i32,
+                    width,
+                    height,
+                )
+            }
         })
         .collect();
     let draw = |look: &Look, current: usize, pressed: Option<usize>| {
@@ -312,11 +327,11 @@ pub fn game_options(
                     Key::RightClick | Key::Escape => Some(RESUME),
                     Key::Return => Some(current),
                     Key::Up => {
-                        current = (current + BUTTONS.len() - 1) % BUTTONS.len();
+                        current = (current + count - 1) % count;
                         None
                     }
                     Key::Down => {
-                        current = (current + 1) % BUTTONS.len();
+                        current = (current + 1) % count;
                         None
                     }
                     _ => None,
@@ -356,6 +371,7 @@ pub fn game_options(
                 game_controls(&look, controls, host);
                 palette = controls.palette.clone();
             }
+            EXTRAS => extras_dialog(&look, controls, host),
             QUIT => {
                 let buttons = [
                     ui.strings.get(TXT_ABORT),

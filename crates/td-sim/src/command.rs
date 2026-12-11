@@ -94,6 +94,9 @@ pub enum Command {
     /// Not in the original: the nearest selected unit that can sends a
     /// flare up over the cell (see [`crate::flare`]).
     Flare(CellNumber),
+    /// Not in the original: the game goes on under these rules (see
+    /// [`crate::fog`]), as the player changes them in the Extras dialog.
+    Rules(crate::fog::Rules),
 }
 
 /// An order on its way to an object.
@@ -141,6 +144,7 @@ impl World {
                 self.select_object(object);
             }
             Command::Flare(cell) => self.fire_flare(cell),
+            Command::Rules(rules) => self.set_rules(rules),
             Command::ClearSelection => {
                 // Unselected, each spills less: its overlap is marked again.
                 for object in std::mem::take(&mut self.selection) {
@@ -637,6 +641,21 @@ pub struct CommandLog {
     pub rules: crate::fog::Rules,
 }
 
+/// A `rules` line's words (`fog`, `night`, `night-vision`, or `none`).
+fn parse_rules<'a>(words: impl Iterator<Item = &'a str>) -> Result<crate::fog::Rules, String> {
+    let mut rules = crate::fog::Rules::default();
+    for word in words {
+        match word {
+            "fog" => rules.fog = true,
+            "night" => rules.night = true,
+            "night-vision" => rules.night_vision = true,
+            "none" => {}
+            _ => return Err(format!("unknown rule {word}")),
+        }
+    }
+    Ok(rules)
+}
+
 impl CommandLog {
     /// Reads the text format. Blank lines and lines starting with `#` are
     /// skipped; ticks must not go backwards.
@@ -652,14 +671,7 @@ impl CommandLog {
             let mut words = line.split_whitespace();
             if line.starts_with("rules") {
                 words.next();
-                for word in words {
-                    match word {
-                        "fog" => rules.fog = true,
-                        "night" => rules.night = true,
-                        "night-vision" => rules.night_vision = true,
-                        _ => return Err(fail("unknown rule")),
-                    }
-                }
+                rules = parse_rules(words).map_err(|e| fail(&e))?;
                 continue;
             }
             let tick: u32 = words
@@ -740,6 +752,10 @@ impl CommandLog {
                         _ => return Err(fail("expected `building N` or (to sell) `wall CELL`")),
                     }
                 }
+                "rules" => {
+                    let rules = parse_rules(words.by_ref()).map_err(|e| fail(&e))?;
+                    Command::Rules(rules)
+                }
                 "clear" => Command::ClearSelection,
                 "guard" => Command::Guard,
                 "stop" => Command::Stop,
@@ -802,6 +818,14 @@ impl fmt::Display for Command {
             Command::Scatter => f.write_str("scatter"),
             Command::Move(cell) => write!(f, "move {cell}"),
             Command::Flare(cell) => write!(f, "flare {cell}"),
+            Command::Rules(rules) => {
+                let words = rules.words();
+                if words.is_empty() {
+                    f.write_str("rules none")
+                } else {
+                    write!(f, "rules {}", words.join(" "))
+                }
+            }
             Command::Sidebar(action, kind, id) => {
                 let verb = match action {
                     Construction::Start => "build",
@@ -855,6 +879,19 @@ mod tests {
         crate::unit::read_ini(&ini, &mut world);
         crate::infantry::read_ini(&ini, &mut world);
         world
+    }
+
+    #[test]
+    fn rules_change_in_the_log() {
+        let log = CommandLog::parse("rules fog\n10 rules night-vision\n20 rules none\n").unwrap();
+        assert!(log.rules.fog && !log.rules.is_night());
+        let changes: Vec<String> = log.entries.iter().map(|(_, c)| c.to_string()).collect();
+        assert_eq!(changes, ["rules night-vision", "rules none"]);
+        let mut world = orders_map();
+        world.command(log.entries[0].1);
+        assert!(world.rules.night_vision && world.rules.fog_of_war());
+        world.command(log.entries[1].1);
+        assert!(!world.rules.fog_of_war());
     }
 
     #[test]

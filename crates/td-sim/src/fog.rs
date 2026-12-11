@@ -201,6 +201,17 @@ impl World {
             && matches!(target, Target::Object(o) if !self.in_plain_sight(o))
     }
 
+    /// The game goes on under these rules. Without fog, what was worked
+    /// out for it is let go.
+    pub(crate) fn set_rules(&mut self, rules: Rules) {
+        self.rules = rules;
+        if !rules.fog_of_war() {
+            self.sight = Sight::default();
+            self.flashes.clear();
+            self.glimpsed.clear();
+        }
+    }
+
     /// Notes a shot by the computer's side, which gives the shooter away.
     pub(crate) fn note_flash(&mut self, shooter: ObjectRef) {
         if !self.rules.fog_of_war() || self.owner_of(shooter) == Some(self.scenario.player) {

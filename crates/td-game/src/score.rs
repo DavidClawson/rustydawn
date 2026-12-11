@@ -46,6 +46,7 @@ enum Message {
     Sound(&'static str, u8),
     Theme(Song),
     Settings(Box<td_assets::settings::Settings>),
+    Extras(td_assets::controls::Extras),
     Done(Outcome),
 }
 
@@ -143,6 +144,10 @@ impl Host for ThreadHost {
     }
     fn settings(&mut self, settings: &td_assets::settings::Settings) {
         let _ = self.messages.send(Message::Settings(Box::new(*settings)));
+    }
+
+    fn extras(&mut self, extras: &td_assets::controls::Extras) {
+        let _ = self.messages.send(Message::Extras(*extras));
     }
 }
 
@@ -428,6 +433,10 @@ fn show(
             Message::Theme(song) => music.queue(song),
             Message::Settings(settings) => {
                 prefs.settings = *settings;
+                prefs.touched = true;
+            }
+            Message::Extras(extras) => {
+                prefs.extras = extras;
                 prefs.touched = true;
             }
             Message::Done(outcome) => done = Some(outcome),

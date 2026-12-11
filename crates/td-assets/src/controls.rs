@@ -40,6 +40,9 @@ pub struct Controls {
     pub tracks: Vec<usize>,
     /// The piece playing, picked in the list to start with.
     pub playing: Song,
+    /// Not in the original: the extras as they are, if the Options menu
+    /// offers them (see [`extras_dialog`]).
+    pub extras: Option<Extras>,
 }
 
 impl Controls {
@@ -50,6 +53,7 @@ impl Controls {
             base,
             tracks,
             playing,
+            extras: None,
         }
     }
 
@@ -727,4 +731,213 @@ fn sound_controls(look: &Look, controls: &mut Controls, host: &mut dyn Host) {
         host.theme(Song::None);
     }
     controls.changed(host);
+}
+
+/// Not in the original: the extras the Extras dialog switches, each off
+/// unless chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Extras {
+    /// How the map is lit: 0 by day, 1 at night, 2 through night-vision
+    /// goggles. Only the look (`L` changes it too).
+    pub look: u8,
+    /// Fog of war.
+    pub fog: bool,
+    /// Night rules: 0 off, 1 night, 2 night with goggles.
+    pub night: u8,
+}
+
+/// The Extras dialog's rows, then its button.
+const EXTRA_ROWS: usize = 3;
+
+/// The dialog's text for an extra's row: what it is, then how it is set.
+fn extra_label(extras: &Extras, row: usize) -> Vec<u8> {
+    let (name, value) = match row {
+        0 => (
+            "Look",
+            ["Day", "Night", "Night Vision"][usize::from(extras.look.min(2))],
+        ),
+        1 => (
+            "Fog of War",
+            if extras.fog {
+                "On"
+            } else if extras.night > 0 {
+                "With Night"
+            } else {
+                "Off"
+            },
+        ),
+        _ => (
+            "Night Rules",
+            ["Off", "Night", "Night Vision"][usize::from(extras.night.min(2))],
+        ),
+    };
+    format!("{name}: {value}").into_bytes()
+}
+
+/// What each row does, two lines of it, for the one lit.
+const EXTRA_HELP: [[&str; 2]; EXTRA_ROWS] = [
+    [
+        "How the map is lit. Only the look: the",
+        "game plays the same. L changes it too.",
+    ],
+    [
+        "Ground your side can't see now is dimmed,",
+        "and the enemy's units there are hidden.",
+    ],
+    [
+        "Your units see less in the dark; flares",
+        "light the way. It brings the fog with it.",
+    ],
+];
+
+/// Steps an extra's row on (or back).
+fn step_extra(extras: &mut Extras, row: usize, back: bool) {
+    let cycle = |v: u8| if back { (v + 2) % 3 } else { (v + 1) % 3 };
+    match row {
+        0 => extras.look = cycle(extras.look),
+        1 => extras.fog = !extras.fog,
+        _ => {
+            let was = extras.night;
+            extras.night = cycle(extras.night);
+            // Night starts in its look, if the map was lit by day.
+            if was == 0 && extras.night > 0 && extras.look == 0 {
+                extras.look = extras.night;
+            }
+        }
+    }
+}
+
+/// Not in the original: the extras, until they're done with. Each change
+/// is told to the game at once (the look shows behind the dialog; the
+/// rules take effect when the game goes on). It's drawn as the original's
+/// dialogs are.
+pub fn extras_dialog(look: &Look, controls: &mut Controls, host: &mut dyn Host) {
+    let Some(mut extras) = controls.extras else {
+        return;
+    };
+    let ui = look.ui;
+    let (w, h) = (232 * FACTOR, 112 * FACTOR);
+    let (x, y) = ((SCREEN.0 - w) / 2, (SCREEN.1 - h) / 2);
+    let margin = 5 * FACTOR;
+    let row = |i: usize| {
+        (
+            x + 20 * FACTOR,
+            y + 26 * FACTOR + 13 * FACTOR * i as i32,
+            w - 40 * FACTOR,
+            9 * FACTOR,
+        )
+    };
+    let help_y = y + 26 * FACTOR + 13 * FACTOR * EXTRA_ROWS as i32 + 2 * FACTOR;
+    let ok_label = ui.strings.get(TXT_OPTIONS_MENU);
+    let (ok_w, ok_h) = fitted(&gradient(look), ok_label);
+    let ok = (
+        (SCREEN.0 - ok_w) / 2,
+        y + h - 9 * FACTOR - margin,
+        ok_w,
+        ok_h,
+    );
+    const OK: usize = EXTRA_ROWS;
+    const COUNT: usize = EXTRA_ROWS + 1;
+    let mut current = 0;
+
+    let draw = |extras: &Extras, current: usize, pressed: Option<usize>| {
+        let mut canvas = look.canvas();
+        caption_box(
+            &mut canvas,
+            ui,
+            (x, y, w, h),
+            Some(b"Extras"),
+            Ornament::Controls,
+            true,
+        );
+        for i in 0..EXTRA_ROWS {
+            text_button(
+                &mut canvas,
+                ui,
+                row(i),
+                &extra_label(extras, i),
+                current == i,
+                pressed == Some(i),
+                true,
+            );
+        }
+        if current < EXTRA_ROWS {
+            let text = gradient(look);
+            for (n, line) in EXTRA_HELP[current].iter().enumerate() {
+                let line = line.as_bytes();
+                let lx = (SCREEN.0 - text.width(line)) / 2;
+                canvas.print(&text, line, lx, help_y + text.line_height() * n as i32);
+            }
+        }
+        text_button(
+            &mut canvas,
+            ui,
+            ok,
+            ok_label,
+            current == OK,
+            pressed == Some(OK),
+            true,
+        );
+        canvas.pixels
+    };
+
+    loop {
+        let screen = draw(&extras, current, None);
+        let mut picked = None;
+        let mut stepped = None;
+        for key in host.tick(&screen, &controls.palette) {
+            match key {
+                Key::Click(cx, cy) => {
+                    if inside(ok, cx, cy) {
+                        picked = Some(OK);
+                    } else if let Some(i) = (0..EXTRA_ROWS).find(|&i| inside(row(i), cx, cy)) {
+                        picked = Some(i);
+                    }
+                }
+                Key::RightClick | Key::Escape => picked = Some(OK),
+                Key::Left | Key::Right if current < EXTRA_ROWS => {
+                    stepped = Some((current, key == Key::Left));
+                }
+                Key::Up => current = (current + COUNT - 1) % COUNT,
+                Key::Down => current = (current + 1) % COUNT,
+                Key::Return => picked = Some(current),
+                _ => {}
+            }
+            if picked.is_some() || stepped.is_some() {
+                break;
+            }
+        }
+        if let Some(i) = picked {
+            current = i;
+            for _ in 0..2 {
+                host.tick(&draw(&extras, current, Some(i)), &controls.palette);
+            }
+            if i == OK {
+                return;
+            }
+            stepped = Some((i, false));
+        }
+        if let Some((i, back)) = stepped {
+            step_extra(&mut extras, i, back);
+            controls.extras = Some(extras);
+            host.extras(&extras);
+        }
+    }
+}
+
+#[cfg(test)]
+mod extras_tests {
+    use super::*;
+
+    #[test]
+    fn night_rules_bring_their_look() {
+        let mut extras = Extras::default();
+        step_extra(&mut extras, 2, false);
+        assert_eq!((extras.night, extras.look), (1, 1));
+        step_extra(&mut extras, 2, false);
+        assert_eq!((extras.night, extras.look), (2, 1), "the look stays");
+        assert_eq!(extra_label(&extras, 1), b"Fog of War: With Night");
+        step_extra(&mut extras, 0, true);
+        assert_eq!(extra_label(&extras, 0), b"Look: Day");
+    }
 }

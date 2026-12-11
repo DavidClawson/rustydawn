@@ -90,9 +90,10 @@ struct Cli {
     classic_drawing: bool,
     /// An extra the original never had: the map at night, lit by gunfire,
     /// explosions, fires, the bases and Tiberium; or seen through night
-    /// vision. `L` changes it while playing.
-    #[arg(long, value_enum, default_value_t = lighting::Lighting::Off)]
-    lighting: lighting::Lighting,
+    /// vision. `L` changes it while playing. Without it, the look last
+    /// chosen in the Options menu's Extras (daylight, to start with).
+    #[arg(long, value_enum)]
+    lighting: Option<lighting::Lighting>,
     /// Fog of war, which the original never had: ground you've explored
     /// but can't see now is dimmed, with the enemy's buildings as you last
     /// saw them and none of their units.
@@ -184,10 +185,23 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
         }
         None => None,
     };
-    // A command log played with fog of war is played with it again.
-    map.rules.fog = cli.fog || log.as_ref().is_some_and(|l| l.rules.fog);
-    map.rules.night = cli.night || log.as_ref().is_some_and(|l| l.rules.night);
-    map.rules.night_vision = cli.night_vision || log.as_ref().is_some_and(|l| l.rules.night_vision);
+    // The rules: a command log's (played with fog, it's played with fog
+    // again), with the flags'; or the flags'; or, with neither, those last
+    // chosen in the Options menu's Extras.
+    let flags = td_sim::fog::Rules {
+        fog: cli.fog,
+        night: cli.night,
+        night_vision: cli.night_vision,
+    };
+    map.rules = match &log {
+        Some(log) => td_sim::fog::Rules {
+            fog: flags.fog || log.rules.fog,
+            night: flags.night || log.rules.night,
+            night_vision: flags.night_vision || log.rules.night_vision,
+        },
+        None if flags != td_sim::fog::Rules::default() => flags,
+        None => fog::extras_rules(&prefs.extras),
+    };
     let mouse = data.read("MOUSE.SHP")?;
     let cursors = cursor::CursorPlugin {
         shapes: td_formats::shape_block::parse_shape_block(&mouse)?,
@@ -251,6 +265,11 @@ fn main() -> Result<()> {
     let mut music = music::Music::new(&sound.data);
     let s = prefs.settings;
     music.set_options(s.score_volume, s.repeat, s.shuffle);
+    // The rules the missions are played with, and the look to start with.
+    let rules = game.world.rules;
+    let look = cli
+        .lighting
+        .unwrap_or_else(|| fog::extras_look(&prefs.extras));
     let loaded = match &cli.load {
         Some(which) => {
             let path = match which.parse::<u32>() {
@@ -324,13 +343,9 @@ fn main() -> Result<()> {
     .insert_resource(prefs)
     .add_plugins(flares::FlaresPlugin)
     .add_plugins(shadows::ShadowsPlugin)
-    .add_plugins(fog::FogPlugin(td_sim::fog::Rules {
-        fog: cli.fog,
-        night: cli.night,
-        night_vision: cli.night_vision,
-    }))
+    .add_plugins(fog::FogPlugin(rules))
     .add_plugins(lighting::LightingPlugin(lighting::LightingSettings {
-        mode: cli.lighting,
+        mode: look,
         banded: cli.banded_light,
     }))
     .add_plugins(prefs::PrefsPlugin)

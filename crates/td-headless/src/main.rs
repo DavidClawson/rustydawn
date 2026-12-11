@@ -166,6 +166,9 @@ enum Command {
         /// `TICK:release`.
         #[arg(long = "click")]
         clicks: Vec<String>,
+        /// Offer the Extras the original never had, as td-game does.
+        #[arg(long)]
+        extras: bool,
     },
     /// Run Nod's choice of target, after its last mission, without a window,
     /// saving frames as PNG files.
@@ -513,9 +516,12 @@ fn main() -> Result<()> {
             png,
             at,
             clicks,
+            extras,
         } => {
             let mut data = open_data(cli.data)?;
-            score::options(&mut data, &scenario, ticks, &saves, &png, &at, &clicks)
+            score::options(
+                &mut data, &scenario, ticks, &saves, &png, &at, &clicks, extras,
+            )
         }
         Command::Finale { png, at, clicks } => {
             let mut data = open_data(cli.data)?;

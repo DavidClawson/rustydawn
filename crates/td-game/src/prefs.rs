@@ -9,6 +9,10 @@
 //! speed with `[` and `]` too. They're written when the Options menu
 //! closes, if the controls changed them.
 //!
+//! The extras the original never had (see [`crate::fog`]), as last chosen
+//! in the Extras dialog, are kept apart in `extras.ini`, so `CONQUER.INI`
+//! holds only what the original's does.
+//!
 //! port: OPTIONS.CPP OptionsClass::Load_Settings, Save_Settings,
 //! Set_Score_Volume, Set_Sound_Volume, Set_Brightness (and the other
 //! visual controls' `Set_`)
@@ -16,6 +20,7 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
+use td_assets::controls::Extras;
 use td_assets::settings::Settings;
 
 use crate::cursor::{CursorShapes, cursor_frames};
@@ -30,6 +35,8 @@ use crate::sound::SoundData;
 #[derive(Resource)]
 pub struct Prefs {
     pub settings: Settings,
+    /// The extras as last chosen.
+    pub extras: Extras,
     /// As the game has them now.
     applied: Settings,
     /// The controls changed them since they were last written.
@@ -40,14 +47,57 @@ fn path() -> Option<PathBuf> {
     user_file("CONQUER.INI")
 }
 
+fn extras_path() -> Option<PathBuf> {
+    user_file("extras.ini")
+}
+
+/// The extras from `extras.ini`'s lines (`look=night`, `fog=on`,
+/// `night=night-vision`); anything else is left as by default.
+fn read_extras(text: &str) -> Extras {
+    let mut extras = Extras::default();
+    let level = |v: &str| match v {
+        "night" => 1,
+        "night-vision" => 2,
+        _ => 0,
+    };
+    for line in text.lines() {
+        match line.trim().split_once('=') {
+            Some(("look", v)) => extras.look = level(v.trim()),
+            Some(("fog", v)) => extras.fog = v.trim() == "on",
+            Some(("night", v)) => extras.night = level(v.trim()),
+            _ => {}
+        }
+    }
+    extras
+}
+
+fn write_extras(extras: &Extras) -> String {
+    let level = |v: u8| ["off", "night", "night-vision"][usize::from(v.min(2))];
+    let look = if extras.look == 0 {
+        "day"
+    } else {
+        level(extras.look)
+    };
+    format!(
+        "# rustydawn's extras, as last chosen in the Options menu's Extras.\n\
+         look={look}\nfog={}\nnight={}\n",
+        if extras.fog { "on" } else { "off" },
+        level(extras.night)
+    )
+}
+
 impl Prefs {
     /// The settings as last written, or the defaults.
     pub fn load() -> Self {
         let settings = path()
             .and_then(|p| std::fs::read(p).ok())
             .map_or_else(Settings::default, |text| Settings::from_ini(&text));
+        let extras = extras_path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map_or_else(Extras::default, |text| read_extras(&text));
         Self {
             settings,
+            extras,
             applied: settings,
             touched: false,
         }
@@ -65,6 +115,15 @@ impl Prefs {
             return;
         }
         self.touched = false;
+        if let Some(path) = extras_path() {
+            let written = path
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(&path, write_extras(&self.extras)));
+            if let Err(e) = written {
+                warn!("saving the extras to {}: {e}", path.display());
+            }
+        }
         let Some(path) = path() else {
             return;
         };
@@ -126,5 +185,24 @@ fn apply(
         game.dirty = true;
         sidebar.dirty = true;
         render.redraw();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_extras_file_reads_back() {
+        for extras in [
+            Extras::default(),
+            Extras {
+                look: 2,
+                fog: true,
+                night: 1,
+            },
+        ] {
+            assert_eq!(read_extras(&write_extras(&extras)), extras);
+        }
     }
 }

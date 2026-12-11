@@ -4,7 +4,8 @@
 //! sight stays until its ground is seen again, and one put up out of sight
 //! isn't drawn until it's seen.
 //!
-//! `--fog` turns it on for the missions played.
+//! `--fog` turns it on for the missions played, or the Options menu's
+//! Extras, which changes the rules (and the look) as the game goes on.
 
 use std::collections::HashMap;
 
@@ -12,6 +13,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use td_assets::controls::Extras;
 use td_assets::scenario_map::{CELL_PIXELS, Item};
 use td_sim::coord::coord_cell;
 use td_sim::fog::Rules;
@@ -19,6 +21,7 @@ use td_sim::layer::ObjectRef;
 use td_sim::map::CellNumber;
 use td_sim::world::World;
 
+use crate::lighting::Lighting;
 use crate::live::{Game, LiveSet};
 use crate::map_camera::MapSize;
 use crate::render::world_at;
@@ -34,8 +37,87 @@ pub struct FogPlugin(pub Rules);
 
 impl Plugin for FogPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(GameRules(self.0))
-            .add_systems(Update, (night_look, draw_fog.after(LiveSet)));
+        app.insert_resource(GameRules(self.0)).add_systems(
+            Update,
+            (
+                night_look,
+                apply_extras.before(LiveSet),
+                draw_fog.after(LiveSet),
+            ),
+        );
+    }
+}
+
+/// The rules the Extras dialog's choices come to.
+pub(crate) fn extras_rules(extras: &Extras) -> Rules {
+    Rules {
+        fog: extras.fog,
+        night: extras.night == 1,
+        night_vision: extras.night == 2,
+    }
+}
+
+/// The look the Extras dialog's choice comes to.
+pub(crate) fn extras_look(extras: &Extras) -> Lighting {
+    match extras.look {
+        0 => Lighting::Off,
+        1 => Lighting::Night,
+        _ => Lighting::NightVision,
+    }
+}
+
+/// The Extras dialog's choices, from the game as it is.
+pub(crate) fn current_extras(rules: &Rules, look: Lighting) -> Extras {
+    Extras {
+        look: match look {
+            Lighting::Off => 0,
+            Lighting::Night => 1,
+            Lighting::NightVision => 2,
+        },
+        fog: rules.fog,
+        night: if rules.night_vision {
+            2
+        } else {
+            u8::from(rules.night)
+        },
+    }
+}
+
+/// Puts the Extras dialog's changes into effect (each change brings all
+/// it shows, as it started from the game as it was): the look at once; new
+/// rules as an order for the next tick (so a recording has them), and for
+/// the missions after.
+fn apply_extras(
+    prefs: Res<crate::prefs::Prefs>,
+    game: Option<ResMut<Game>>,
+    mut rules: ResMut<GameRules>,
+    mut lighting: ResMut<crate::lighting::LightingSettings>,
+    mut last: Local<Option<Extras>>,
+) {
+    let now = prefs.extras;
+    let Some(was) = last.replace(now) else {
+        // As the game started: its flags or the extras file, already in
+        // effect.
+        return;
+    };
+    if now == was {
+        return;
+    }
+    // The dialog started from the game as it was, so all it shows is
+    // what's wanted.
+    lighting.mode = extras_look(&now);
+    let wanted = extras_rules(&now);
+    rules.0 = wanted;
+    if let Some(mut game) = game {
+        game.pending
+            .retain(|c| !matches!(c, td_sim::command::Command::Rules(_)));
+        if game.world.rules != wanted {
+            info!(
+                "the rules change: {}",
+                td_sim::command::Command::Rules(wanted)
+            );
+            game.pending.push(td_sim::command::Command::Rules(wanted));
+        }
     }
 }
 
@@ -156,11 +238,11 @@ fn night_look(
     };
     *started = Some(now);
     let rules = game.world.rules;
-    if new && rules.is_night() && lighting.mode == crate::lighting::Lighting::Off {
+    if new && rules.is_night() && lighting.mode == Lighting::Off {
         lighting.mode = if rules.night_vision {
-            crate::lighting::Lighting::NightVision
+            Lighting::NightVision
         } else {
-            crate::lighting::Lighting::Night
+            Lighting::Night
         };
     }
 }

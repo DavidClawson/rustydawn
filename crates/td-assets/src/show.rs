@@ -53,6 +53,9 @@ pub trait Host {
     fn theme(&mut self, _song: crate::theme::Song) {}
     /// The settings changed: to take effect now.
     fn settings(&mut self, _settings: &crate::settings::Settings) {}
+    /// Not in the original: the extras changed (see
+    /// [`crate::controls::extras_dialog`]).
+    fn extras(&mut self, _extras: &crate::controls::Extras) {}
 }
 
 // Colours of the game palette (C++ ColorType).

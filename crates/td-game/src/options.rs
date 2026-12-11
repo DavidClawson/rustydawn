@@ -87,12 +87,12 @@ fn open(
     sound: Res<SoundData>,
     sidebar: Res<Sidebar>,
     cameras: Query<&Transform, With<crate::map_camera::MapCamera>>,
-    keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
+    (keys, mouse): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
     window: Single<&Window, With<PrimaryWindow>>,
     mut images: ResMut<Assets<Image>>,
     screens: Query<Entity, With<ScreenSprite>>,
     mut flare_aim: ResMut<crate::flares::FlareAim>,
+    lighting: Res<crate::lighting::LightingSettings>,
 ) {
     let Some(art) = art else {
         return;
@@ -150,6 +150,10 @@ fn open(
         tracks,
         theme.what_is_playing(),
     );
+    // The extras as the game has them now (`L`, the flags), which the
+    // dialog starts from.
+    let extras = crate::fog::current_extras(&world.rules, lighting.mode);
+    controls.extras = Some(extras);
     let art = art.0.clone();
     let dir = saves_dir();
     start_overlay(&mut commands, &mut images, &screens, move |host| {
