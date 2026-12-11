@@ -293,3 +293,23 @@ pub fn front(data: &mut GameData, out: &Path, shots: &[u32], clicks: &[String]) 
     host.report();
     Ok(())
 }
+
+/// Runs Nod's choice of target, at the end of its campaign, without a
+/// window, saving frames as PNG files.
+pub fn finale(data: &mut GameData, out: &Path, shots: &[u32], clicks: &[String]) -> Result<()> {
+    let strings = StringTable::from_bytes(data.read("CONQUER.ENG")?);
+    let art = td_assets::finale::TargetArt::load(data, &strings)?;
+    let mut host = Recorder {
+        now: 0,
+        shots,
+        out,
+        keys: parse_clicks(clicks)?,
+        limit: 100_000,
+        limit_key: Key::Other,
+        sounds: Vec::new(),
+    };
+    let target = td_assets::finale::choose_target(&art, &mut host);
+    println!("# target {target} (NODEND{target}) at tick {}", host.now);
+    host.report();
+    Ok(())
+}

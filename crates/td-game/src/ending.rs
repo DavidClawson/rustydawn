@@ -68,6 +68,8 @@ pub enum Ending {
     /// The title, the main menu or the choice of side (see
     /// [`crate::front`]).
     Front(crate::front::Step),
+    /// The campaign's end (see [`crate::finale`]).
+    Finale(crate::finale::Step),
 }
 
 impl Ending {
@@ -222,7 +224,8 @@ fn start_banner(
         | Ending::Score
         | Ending::Advance
         | Ending::Movie
-        | Ending::Front(_) => {}
+        | Ending::Front(_)
+        | Ending::Finale(_) => {}
     }
 }
 

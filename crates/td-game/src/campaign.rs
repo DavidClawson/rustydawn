@@ -2,10 +2,9 @@
 //! and the map of the world where the player picks the next, see
 //! [`crate::score`]) going on to it, with the player's money carried over
 //! as the mission allows (see [`td_sim::campaign`]). The new mission
-//! starts with its movies and briefing (see [`crate::movie`]).
-//!
-//! Not yet: after the campaign's last mission (GDI's 15, Nod's 13), where
-//! the original plays its ending, the game quits.
+//! starts with its movies and briefing (see [`crate::movie`]). After the
+//! campaign's last mission (GDI's 15, Nod's 13), the ending comes instead
+//! (see [`crate::finale`]).
 //!
 //! port: SCENARIO.CPP Do_Win, Start_Scenario
 

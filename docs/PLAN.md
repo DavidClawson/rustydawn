@@ -1749,7 +1749,7 @@ are parked in `docs/IDEAS.md` until one is taken up.
       which the eight-button build's wrapping at 6 doesn't).
     - Choose_Side: CHOOSE.WSA onto the scratch page a frame every 3
       ticks, its rows 22–177 copied to the picture, stretched through
-      SIDES.PAL; STRUGGLE.AUD at pan 64 started again when it ends or
+      SIDES.PAL; STRUGGLE.AUD at volume 64 started again when it ends or
       after 0x3F ticks; the three names typed out in `_yellowpal`,
       `_redpal` and `_graypal`. One key taken per loop; a click with y
       in 96–300 picks GDI (x 36–296, stopping on frame 0, GDI_SLCT) or
@@ -1788,5 +1788,49 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - Not yet: the attract mode after the menu's timeout, the version
     number in the corner, ATTRACT2.CPS between the trailers (not in the
     data), Escape being refused during a first run's introduction
-    (`BreakoutAllowed`), the mouse hidden until the side names have
-    typed out, and the endings.
+    (`BreakoutAllowed`), and the mouse hidden until the side names have
+    typed out.
+- **The endings (2026-12-11):**
+  - Do_Win, for GDI's fifteenth mission or Nod's thirteenth
+    (`finale::is_last`), goes to td-game's finale (`finale.rs`) in place
+    of the score screen and the map:
+    - GDI_Ending: GDIFINA, or GDIFINB if `TempleIoned`; the score screen
+      (Score.Presentation, the hall of fame kept as after any win);
+      GDIEND1 or GDIEND2; TRAILER; CC2TEASE.
+    - Nod_Ending: the score screen; NODFINAL; the choice of target; the
+      target's NODEND1–4; TRAILER; CC2TEASE.
+    - Then back to the title (`GameActive = false` returns to
+      Select_Game: MAP1 and the title fading in). Started on a named
+      mission, the game quits instead.
+  - `td_assets::finale::choose_target`: SATSEL.CPS (320×200) shown in
+    SATSEL.PAL as it is: Set_Palette copies the palette before
+    Increase_Palette_Luminance brightens it, and the brightening only
+    feeds the blending table, which is shipped (SATSELIN.PAL).
+    KANEFINL.AUD and LOOPIE6M.AUD start together at volume 128, the loop
+    started again when it ends (checked only while no key is waiting).
+    Keys and clicks are thrown away while Kane speaks; then
+    `TXT_SEL_TARGET` (675) types out at (0, 180) in `_tanpal`, and a
+    click with y in 44–354 picks: 1 top right (also the default), 2 top
+    left, 3 bottom left, 4 bottom right (x below 320, y below 200; the
+    middle lines go right and down). The words are wiped from rows
+    360–398 and the picture stays up for the movie (`PreserveVQAScreen`).
+  - `World::temple_ioned` (BUILDING.CPP Take_Damage): set whenever a
+    building is destroyed, true only for the temple by `WARHEAD_PB`, so
+    it is the last building's. The original's is a global that outlives
+    the mission; here it starts false with each one, which changes
+    nothing, as GDI's last mission destroys buildings. The ion cannon
+    itself isn't ported, so for now it is never true.
+  - The score screen's loading and the hall of fame's keeping were
+    factored out (`score::score_screen`, `keep_fame`) for the finale;
+    `ShowDone` says whose show ended (the front's or the finale's).
+  - Checked headless (`td-headless finale --at TICKS --click TICK:X,Y`):
+    a click during Kane's words ignored, one after picking target 4,
+    LOOPIE6M played six times in 1,301 ticks. Checked in the window,
+    through a temporary hook starting at each step: GDIFINA; the score
+    screen for each side (Nod's first, with WIN1); the target screen;
+    after the score screen, GDIEND1 for GDI and NODFINAL for Nod; target
+    3 playing NODEND3; the end going back to the title with MAP1, or
+    quitting. Clicks in the window weren't tried (no way to send them).
+  - Not yet: ATTRACT2.CPS before each trailer (not in the data), the
+    mouse hidden until the words have typed out, and the fade to black
+    before each movie (as for all the movies).

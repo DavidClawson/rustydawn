@@ -131,6 +131,10 @@ pub struct World {
     pub end_count_down: i32,
     /// Set once the game is over: whether the player won. Ticking stops.
     pub game_over: Option<bool>,
+    /// Whether the last building destroyed was the temple, by the ion
+    /// cannon: GDI's finale then plays the other movie (C++ `TempleIoned`,
+    /// a global the original keeps from one mission to the next).
+    pub temple_ioned: bool,
     /// The map's slow scan for Tiberium to grow and spread.
     pub tiberium_scan: crate::tiberium::TiberiumScan,
     /// Set while things happen as if the scenario were loading: placing
@@ -245,6 +249,7 @@ impl World {
             waypoints: [-1; crate::trigger::WAYPT_COUNT],
             end_count_down: crate::logic::TICKS_PER_SECOND * 30,
             game_over: None,
+            temple_ioned: false,
             tiberium_scan: crate::tiberium::TiberiumScan::default(),
             scenario_init: 0,
             special_flag: false,

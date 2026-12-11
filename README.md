@@ -18,7 +18,7 @@ and main menu, and the choice of side. GDI's first missions play from start to
 finish, with the 1995
 sidebar, cursors, sounds, music and movies. A win leads to its movie, the score
 screen, then the map of the world where you pick the next mission, then its
-briefing. An oracle runs
+briefing. Each campaign's last win leads to its ending. An oracle runs
 the real game headless from your install (`tools/oracle`), so rustydawn can be
 diffed against it tick by tick: every object, the random number generators and
 every sound. The test maps match it throughout (one has a known limit), and the
@@ -27,13 +27,14 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: The title screen](docs/DEVLOG.md#2026-12-11-the-title-screen)**
+**[2026-12-11: The endings](docs/DEVLOG.md#2026-12-11-the-endings)**
 
-[![The main menu over the title picture: a mushroom cloud either side of a stone-textured panel of green buttons, the Command & Conquer logo beneath](docs/devlog/2026-12-11-title.png)](docs/DEVLOG.md#2026-12-11-the-title-screen)
+[![Nod's last choice: a satellite's view of the White House, the Eiffel Tower, Big Ben and the Brandenburg Gate in four parts, "Select a target" beneath](docs/devlog/2026-12-11-endings.png)](docs/DEVLOG.md#2026-12-11-the-endings)
 
-The game starts at the front now: Westwood's logo, the title screen and main
-menu with the map music, then the choice of side, that side's first briefing
-and its first mission. The day before brought the music and the movies.
+Both campaigns end as they did in 1995: GDI's final movies, and Nod's
+choice of a city to strike, then the trailers and back to the title. Earlier
+the same day the game got its front: Westwood's logo, the title screen and
+main menu, and the choice of side.
 [More in the dev log.](docs/DEVLOG.md)
 
 ## Building

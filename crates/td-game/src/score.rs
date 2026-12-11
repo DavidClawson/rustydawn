@@ -8,8 +8,9 @@
 //! `HALLFAME.DAT` in the user's data folder (the original kept it beside
 //! the game).
 //!
-//! As the original, there are neither after the campaign's last mission
-//! (the ending comes instead).
+//! As the original, there are neither after the campaign's last mission:
+//! the finale comes instead (see [`crate::finale`]), with the score screen
+//! in it.
 //!
 //! port: SCENARIO.CPP Do_Win (`Score.Presentation()`, `Map_Selection()`)
 
@@ -30,7 +31,6 @@ use td_assets::score_screen::{
     Fame, Host, Key, NUM_FAME, ScoreArt, presentation, read_fame, write_fame,
 };
 use td_formats::Palette;
-use td_sim::house::House;
 
 use crate::campaign::Campaign;
 use crate::ending::{Ending, EndingArt, EndingSet};
@@ -55,12 +55,17 @@ pub(crate) enum Outcome {
     Score(Option<Box<[Fame; NUM_FAME]>>, usize),
     /// One of the front of the game's.
     Front(crate::front::Outcome),
+    /// One of the finale's.
+    Finale(crate::finale::Outcome),
 }
 
-/// A front of the game's show is over: what came of it. Its picture stays
-/// on screen until whatever comes next takes it away.
+/// A front of the game's or the finale's show is over: what came of it.
+/// Its picture stays on screen until whatever comes next takes it away.
 #[derive(Resource)]
-pub(crate) struct ShowDone(pub crate::front::Outcome);
+pub(crate) enum ShowDone {
+    Front(crate::front::Outcome),
+    Finale(crate::finale::Outcome),
+}
 
 /// The show under way.
 #[derive(Resource)]
@@ -147,6 +152,59 @@ fn fame_path() -> Option<PathBuf> {
     user_file("HALLFAME.DAT")
 }
 
+/// Keeps the hall of fame.
+fn keep_fame(fame: &[Fame; NUM_FAME]) {
+    let Some(path) = fame_path() else {
+        return;
+    };
+    let saved = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&path, write_fame(fame)));
+    if let Err(e) = saved {
+        warn!("couldn't keep the hall of fame in {}: {e}", path.display());
+    }
+}
+
+/// The score screen for the mission just won, if its art loads: a show
+/// that returns the hall of fame, with the player's name in it if it was
+/// good enough.
+pub(crate) fn score_screen(
+    data: &mut td_assets::GameData,
+    strings: &td_formats::StringTable,
+    world: &td_sim::world::World,
+) -> Option<impl FnOnce(&mut dyn Host) -> Box<[Fame; NUM_FAME]> + Send + 'static> {
+    let score = world.score();
+    let art = match ScoreArt::load(data, strings, score.house) {
+        Ok(art) => art,
+        Err(e) => {
+            warn!("no score screen: {e:#}");
+            return None;
+        }
+    };
+    info!(
+        "score: {} (leadership {}%, efficiency {}%, {} min)",
+        score.total, score.leadership, score.efficiency, score.minutes
+    );
+    let mut fame = fame_path()
+        .and_then(|p| std::fs::read(p).ok())
+        .map_or_else(Default::default, |bytes| read_fame(&bytes));
+    Some(move |host: &mut dyn Host| {
+        presentation(&art, &score, &mut fame, host);
+        Box::new(fame)
+    })
+}
+
+/// The score screen in the finale, keeping the hall of fame as it ends.
+pub(crate) fn finale_score_screen(
+    data: &mut td_assets::GameData,
+    strings: &td_formats::StringTable,
+    world: &td_sim::world::World,
+) -> Option<impl FnOnce(&mut dyn Host) + Send + 'static> {
+    let show = score_screen(data, strings, world)?;
+    Some(move |host: &mut dyn Host| keep_fame(&show(host)))
+}
+
 /// Starts a show on a thread of its own, its picture filling the window
 /// over black (in place of any full-screen picture already there).
 pub(crate) fn start_show(
@@ -217,25 +275,13 @@ fn start(
         return;
     }
     campaign.choice = 0;
-    let score = game.world.score();
     let info = &game.world.scenario;
-    let last = match info.player {
-        House::Good => info.number == 15,
-        House::Bad => info.number == 13,
-        _ => false,
-    };
-    if last {
-        *ending = Ending::Advance;
+    if crate::finale::is_last(info) {
+        *ending = Ending::Finale(crate::finale::Step::Start);
         return;
     }
     let strings = &ending_art.ui.strings;
-    let score_art = match ScoreArt::load(&mut sound.data, strings, score.house) {
-        Ok(art) => Some(art),
-        Err(e) => {
-            warn!("no score screen: {e:#}");
-            None
-        }
-    };
+    let score_screen = score_screen(&mut sound.data, strings, &game.world);
     let west = info.direction == b'W';
     let map_art = match MapArt::load(&mut sound.data, strings, info.player, info.number, west) {
         Ok(art) => art,
@@ -244,24 +290,12 @@ fn start(
             None
         }
     };
-    if score_art.is_none() && map_art.is_none() {
+    if score_screen.is_none() && map_art.is_none() {
         *ending = Ending::Advance;
         return;
     }
-    if score_art.is_some() {
-        info!(
-            "score: {} (leadership {}%, efficiency {}%, {} min)",
-            score.total, score.leadership, score.efficiency, score.minutes
-        );
-    }
-    let mut fame = fame_path()
-        .and_then(|p| std::fs::read(p).ok())
-        .map_or_else(Default::default, |bytes| read_fame(&bytes));
     start_show(&mut commands, &mut images, &screens, move |host| {
-        let fame = score_art.map(|art| {
-            presentation(&art, &score, &mut fame, host);
-            Box::new(fame)
-        });
+        let fame = score_screen.map(|show| show(host));
         let choice = map_art.map_or(0, |art| map_selection(&art, host));
         Outcome::Score(fame, choice)
     });
@@ -352,19 +386,14 @@ fn show(
     }
     if let Some(Outcome::Front(outcome)) = done {
         commands.remove_resource::<Running>();
-        commands.insert_resource(ShowDone(outcome));
+        commands.insert_resource(ShowDone::Front(outcome));
+    } else if let Some(Outcome::Finale(outcome)) = done {
+        commands.remove_resource::<Running>();
+        commands.insert_resource(ShowDone::Finale(outcome));
     } else if let Some(Outcome::Score(fame, choice)) = done {
         campaign.choice = choice;
-        if let Some(fame) = fame
-            && let Some(path) = fame_path()
-        {
-            let saved = path
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::write(&path, write_fame(&fame)));
-            if let Err(e) = saved {
-                warn!("couldn't keep the hall of fame in {}: {e}", path.display());
-            }
+        if let Some(fame) = fame {
+            keep_fame(&fame);
         }
         for entity in &sprites {
             commands.entity(entity).despawn();

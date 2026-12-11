@@ -143,6 +143,19 @@ enum Command {
         #[arg(long = "click")]
         clicks: Vec<String>,
     },
+    /// Run Nod's choice of target, after its last mission, without a window,
+    /// saving frames as PNG files.
+    Finale {
+        /// Where to save frames: OUT-TICK.png for each `--at`.
+        #[arg(long, default_value = "finale.png")]
+        png: PathBuf,
+        /// The ticks (1/60 s) to save.
+        #[arg(long, value_delimiter = ',')]
+        at: Vec<u32>,
+        /// Clicks, `TICK:X,Y` on the 640×400 screen.
+        #[arg(long = "click")]
+        clicks: Vec<String>,
+    },
     /// Play a scenario headless, printing its state each tick in the oracle
     /// driver's format (tools/oracle), e.g. `run SCG01EA 100 --objects`.
     Run {
@@ -452,6 +465,10 @@ fn main() -> Result<()> {
         Command::Front { png, at, clicks } => {
             let mut data = open_data(cli.data)?;
             score::front(&mut data, &png, &at, &clicks)
+        }
+        Command::Finale { png, at, clicks } => {
+            let mut data = open_data(cli.data)?;
+            score::finale(&mut data, &png, &at, &clicks)
         }
         Command::Vqa { name, png, at, wav } => {
             let mut data = open_data(cli.data)?;

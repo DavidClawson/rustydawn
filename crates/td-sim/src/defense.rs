@@ -554,10 +554,6 @@ impl World {
         if class.name == "SAM" && self.buildings[id].missions.status == SAM_UNDERGROUND {
             *damage = *damage / 2 + 1;
         }
-        debug_assert!(
-            class.name != "TMPL" || warhead != crate::combat::WARHEAD_PB,
-            "the ion cannon against the temple isn't ported"
-        );
         let result = self.techno_take_damage(object, damage, distance, warhead, source);
         match result {
             DamageResult::Destroyed => {
@@ -598,6 +594,9 @@ impl World {
                 // It crumbles; the rubble is left eight frames on (at once
                 // if it was being sold).
                 self.sound_effect("CRUMBLE", coord);
+                // The finale remembers whether this was the temple, by the
+                // ion cannon (which isn't ported yet).
+                self.temple_ioned = class.name == "TMPL" && warhead == crate::combat::WARHEAD_PB;
                 let frame = self.frame;
                 let b = &mut self.buildings[id];
                 if b.missions.current == Some(Mission::Deconstruction) {

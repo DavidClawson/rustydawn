@@ -20,6 +20,8 @@ pub const TXT_GDI_NAME: usize = 660;
 pub const TXT_NOD_NAME: usize = 661;
 /// "SELECT TRANSMISSION"
 pub const TXT_SEL_TRANS: usize = 662;
+/// "Select a target"
+pub const TXT_SEL_TARGET: usize = 675;
 /// "New Missions"
 pub const TXT_NEW_MISSIONS: usize = 711;
 /// "Internet Game"

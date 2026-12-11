@@ -11,6 +11,24 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: The endings
+
+![Nod's last choice: a satellite's view of the White House, the Eiffel Tower, Big Ben and the Brandenburg Gate in four parts, "Select a target" beneath](devlog/2026-12-11-endings.png)
+
+The campaigns have their endings now. Win GDI's fifteenth mission and
+the final movie plays, then the last score screen, then GDI's ending
+and the trailers. Win Nod's thirteenth and, after the score and Nod's
+final movie, Kane speaks over a satellite's view of four cities. When
+he's done, "Select a target" types out and you pick which city's ending
+you see.
+
+After the trailers the game goes back to the title and the main menu,
+ready for another campaign, as it did in 1995.
+
+GDI has a second final movie, for when the ion cannon destroys Nod's
+temple. The ion cannon isn't in the game yet, but the game already
+keeps track of it, so that movie will play once the ion cannon is added.
+
 ## 2026-12-11: The title screen
 
 ![The main menu over the title picture: a mushroom cloud either side of a stone-textured panel of green buttons, the Command & Conquer logo beneath](devlog/2026-12-11-title.png)

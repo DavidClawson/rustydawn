@@ -19,6 +19,7 @@ use td_assets::GameData;
 mod campaign;
 mod cursor;
 mod ending;
+mod finale;
 mod front;
 mod live;
 mod map_camera;
@@ -218,6 +219,7 @@ fn main() -> Result<()> {
     .add_plugins(score::ScorePlugin)
     .add_plugins(campaign::CampaignPlugin)
     .add_plugins(front::FrontPlugin)
+    .add_plugins(finale::FinalePlugin)
     .add_plugins(movie::MoviePlugin)
     .add_plugins(music::MusicPlugin)
     .add_plugins(sound::SoundPlugin)

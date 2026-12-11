@@ -210,11 +210,11 @@ fn finish(
     mut campaign: ResMut<Campaign>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let Some(done) = done else {
+    let Some(ShowDone::Front(outcome)) = done.as_deref() else {
         return;
     };
     commands.remove_resource::<ShowDone>();
-    match done.0 {
+    match *outcome {
         Outcome::Menu(MenuChoice::StartNewGame) => *ending = Ending::Front(Step::Sides),
         Outcome::Menu(_) => {
             let names = TRAILERS.iter().map(|n| n.to_string()).collect();

@@ -9,7 +9,9 @@
 //! briefing movie, as the original's code shows it for a mission whose
 //! movie is missing.
 //!
-//! Not yet: the fade to black before each movie, and the endings.
+//! The endings' movies are queued by [`crate::finale`].
+//!
+//! Not yet: the fade to black before each movie.
 //!
 //! port: CONQUER.CPP Play_Movie, VQ_Call_Back; SCENARIO.CPP
 //! Start_Scenario, Do_Win, Do_Lose (`Play_Movie`)
