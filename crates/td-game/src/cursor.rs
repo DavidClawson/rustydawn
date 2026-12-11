@@ -286,8 +286,9 @@ fn update_cursor(
             (None, None, Some(pixel)) => Shape::Click(game.hover(pixel, sidebar.view.mode)),
             (None, None, None) => Shape::Click(Cursor::Normal),
         },
-        // The original hides the mouse while the banner is up.
-        Ending::Banner { .. } => {
+        // The original hides the mouse while the banner is up, and during
+        // movies.
+        Ending::Banner { .. } | Ending::Movie => {
             *visibility = Visibility::Hidden;
             return;
         }

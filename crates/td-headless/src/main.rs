@@ -3,6 +3,7 @@
 //! Inspecting the file formats in your own copy of the game, and running
 //! scenarios headless in the oracle's output format (tools/oracle).
 
+mod movie;
 mod run;
 mod score;
 mod shapes;
@@ -45,6 +46,21 @@ enum Command {
         /// The sound's file name.
         name: String,
         /// Where to write a WAV file.
+        #[arg(long)]
+        wav: Option<PathBuf>,
+    },
+    /// Decode a movie (`GDI1` for GDI1.VQA) as the game shows it: print its
+    /// header, and save frames as PNGs and the sound as a WAV.
+    Vqa {
+        /// The movie's name.
+        name: String,
+        /// Where to save frames: OUT-FRAME.png for each `--at`.
+        #[arg(long, default_value = "movie.png")]
+        png: PathBuf,
+        /// The frames to save.
+        #[arg(long, value_delimiter = ',')]
+        at: Vec<usize>,
+        /// Save the sound track here.
         #[arg(long)]
         wav: Option<PathBuf>,
     },
@@ -416,6 +432,16 @@ fn main() -> Result<()> {
                 &at,
                 &clicks,
                 limit,
+            )
+        }
+        Command::Vqa { name, png, at, wav } => {
+            let mut data = open_data(cli.data)?;
+            movie::vqa(
+                &mut data,
+                &name.to_ascii_uppercase(),
+                &png,
+                &at,
+                wav.as_deref(),
             )
         }
         Command::Wsa {

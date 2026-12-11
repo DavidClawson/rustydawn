@@ -212,6 +212,59 @@ fn scenario_name(
     format!("SC{side}{number:02}{dir}{var}")
 }
 
+/// A mission's movies (`[Basic]`'s keys, `x` for none), without `.VQA`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Movies {
+    /// `Intro`: before the briefing.
+    pub intro: String,
+    /// `Brief`: the briefing.
+    pub brief: String,
+    /// `Action`: as the mission starts.
+    pub action: String,
+    /// `Win` and `Lose`: after the mission.
+    pub win: String,
+    pub lose: String,
+}
+
+impl Movies {
+    /// port: INI.CPP Read_Scenario_Ini (IntroMovie, BriefMovie, WinMovie,
+    /// LoseMovie, ActionMovie)
+    pub fn from_ini(ini: &Profile) -> Self {
+        // The buffers are _MAX_FNAME + _MAX_EXT bytes.
+        let movie = |key| ini.string("Basic", key, 512).unwrap_or_else(|| "x".into());
+        Self {
+            intro: movie("Intro"),
+            brief: movie("Brief"),
+            action: movie("Action"),
+            win: movie("Win"),
+            lose: movie("Lose"),
+        }
+    }
+
+    /// The movies played as mission `info` starts, in order; with
+    /// `briefing` false (a replay) a campaign mission's briefing is left
+    /// out. GDI's first mission has an intro too; Nod's first has the
+    /// choose-sides introduction instead.
+    ///
+    /// port: SCENARIO.CPP Start_Scenario
+    pub fn at_start(&self, info: &ScenarioInfo, briefing: bool) -> Vec<String> {
+        let mut out = Vec::new();
+        if info.number < 20 {
+            if info.number != 1 || info.player == House::Good {
+                out.push(self.intro.clone());
+            }
+            if briefing {
+                out.push(self.brief.clone());
+            }
+        } else {
+            out.push(self.brief.clone());
+        }
+        out.push(self.action.clone());
+        out.retain(|m| !m.is_empty() && !m.eq_ignore_ascii_case("x"));
+        out
+    }
+}
+
 /// A mission's objective, as the briefing box shows it: the lines of its
 /// `[Briefing]` section, or else of its own section of `MISSION.INI`, each
 /// followed by a space, in the original's 512-byte buffer.
@@ -283,6 +336,38 @@ mod tests {
 
     fn next(name: &str, player: &str) -> Vec<String> {
         next_missions(&info(name, player), &|_| true, &mut |low, _| low)
+    }
+
+    #[test]
+    fn missions_start_with_their_movies() {
+        let ini =
+            Profile::new(b"[Basic]\r\nIntro=GDI1\r\nBrief=GDI1B\r\nAction=LANDING\r\nWin=x\r\n");
+        let movies = Movies::from_ini(&ini);
+        assert_eq!(movies.win, "x");
+        assert_eq!(movies.lose, "x");
+        assert_eq!(
+            movies.at_start(&info("SCG01EA", "GoodGuy"), true),
+            ["GDI1", "GDI1B", "LANDING"]
+        );
+        // Nod's first mission has no intro; a replay has no briefing.
+        assert_eq!(
+            movies.at_start(&info("SCB01EA", "BadGuy"), true),
+            ["GDI1B", "LANDING"]
+        );
+        assert_eq!(
+            movies.at_start(&info("SCG02EA", "GoodGuy"), false),
+            ["GDI1", "LANDING"]
+        );
+        // Past the campaign: the briefing, replay or not, and no intro.
+        assert_eq!(
+            movies.at_start(&info("SCG30EA", "GoodGuy"), false),
+            ["GDI1B", "LANDING"]
+        );
+        assert!(
+            Movies::from_ini(&Profile::new(b""))
+                .at_start(&info("SCG02EA", "GoodGuy"), true)
+                .is_empty()
+        );
     }
 
     #[test]

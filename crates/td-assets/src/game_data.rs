@@ -32,8 +32,11 @@ pub struct GameData {
 
 impl GameData {
     /// Opens every MIX in `dir`. If `dir` has a `CD1` folder (the Remastered layout of
-    /// `.../CNCDATA/TIBERIAN_DAWN`), that is used.
+    /// `.../CNCDATA/TIBERIAN_DAWN`), that is used, and then the movies of the
+    /// other discs (`CD2/MOVIES.MIX`, Nod's, and `CD3/MOVIES.MIX`, the Covert
+    /// Operations'), searched after it.
     pub fn open(dir: &Path) -> Result<Self> {
+        let root = dir;
         let dir = if dir.join("CD1").is_dir() {
             dir.join("CD1")
         } else {
@@ -70,7 +73,18 @@ impl GameData {
                     MixArchive::open(p).with_context(|| format!("reading {}", p.display()))?;
                 Ok((name_of(p), mix))
             })
-            .collect::<Result<_>>()?;
+            .collect::<Result<Vec<_>>>()?;
+        let mut archives = archives;
+        if root.join("CD1").is_dir() {
+            for cd in ["CD2", "CD3"] {
+                let path = root.join(cd).join("MOVIES.MIX");
+                if path.is_file() {
+                    let mix = MixArchive::open(&path)
+                        .with_context(|| format!("reading {}", path.display()))?;
+                    archives.push((format!("{cd}/MOVIES.MIX"), mix));
+                }
+            }
+        }
         Ok(Self { archives })
     }
 
@@ -92,6 +106,13 @@ impl GameData {
             }
         }
         Ok(None)
+    }
+
+    /// Whether some archive holds the file (CCFileClass::Is_Available).
+    pub fn has(&self, name: &str) -> bool {
+        self.archives
+            .iter()
+            .any(|(_, mix)| mix.index().find_name(name).is_some())
     }
 
     /// Every entry with a known name: (archive, filename).

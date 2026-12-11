@@ -58,6 +58,8 @@ pub struct Game {
     pub initial: World,
     /// The mission's objective, for the briefing box.
     pub briefing: String,
+    /// The mission's movies.
+    pub movies: td_sim::campaign::Movies,
 }
 
 impl Game {

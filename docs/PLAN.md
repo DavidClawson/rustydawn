@@ -1225,7 +1225,7 @@ are parked in `docs/IDEAS.md` until one is taken up.
     buttons and text on a palette canvas, for the sidebar and menus
     later). `td-game` also takes a path to a scenario `.INI`.
   - Not yet: the announcer, the movies, and after a win the score screen
-    and the next mission.
+    and the next mission (all since come, see below).
   - `tools/oracle/playthrough.py` writes a command log that plays a
     mission with ordinary clicks (it waits for reinforcements, then sends
     everything armed at the nearest enemy). Its SCG01EA log wins in
@@ -1452,8 +1452,8 @@ are parked in `docs/IDEAS.md` until one is taken up.
     palette for the cursors and boxes, the sidebar and radar, the window's
     title. A replay after a loss starts with the money carried over again,
     and without the briefing, as `Do_Lose` does.
-  - Not yet (the map where the player picks the next country has since
-    come, see below): the movies and the endings (the game
+  - Not yet (the map where the player picks the next country and the
+    movies have since come, see below): the endings (the game
     quits after the last mission); GDI's mission 7 skipped, or the
     sabotaged building gone from it, after the airstrip is blown up in 6
     (needs the commando's charge), and the nuke's pieces carried over.
@@ -1603,4 +1603,54 @@ are parked in `docs/IDEAS.md` until one is taken up.
     - SCB03EA's figures run through to the name entry.
   - td-game loads the score screen for both sides. Nod's hasn't been
     seen in the window, for lack of a Nod win to play.
-  - Next: the movies.
+- **The movies (2026-12-10):**
+  - `td_formats::vqa`: VQA version 2 (all of TD's movies), following
+    Vanilla-Conquer's VQA player:
+    - chunks: `CBF0`/`CBFZ` (whole codebooks), `CBP0`/`CBPZ` (a codebook
+      in parts, a group of frames' worth; `CBP0` parts written straight
+      into the codebook being filled), `CPL0`/`CPLZ`, `VPT0`/`VPTZ`;
+    - 4×2 blocks: a low and a high byte plane, high 15 a solid colour,
+      else a codebook entry. Three codebook buffers; each frame draws
+      with the codebook that was whole when it began;
+    - sound: `SND0` (PCM), `SND1` (Westwood's compression), `SND2` (IMA
+      ADPCM, mono or stereo, through the AUD decoder's).
+    - All 101 named movies across `CD1`–`CD3/MOVIES.MIX` decode without
+      an error (GDI1, 549 frames, in under 0.1 s); `GameData::open`
+      also opens `CD2/` and `CD3/MOVIES.MIX`. Frames checked by eye
+      (GDI1, LOGO at 320×200, TANKKILL, LANDING); GDI1's sound saved as
+      a WAV (`td-headless vqa NAME --at 0,120 --wav out.wav`) and its
+      levels checked, not yet listened to closely.
+  - `td_assets::movie::MovieScreen`: the picture centred on a 320×200
+    page (Anim_Init's `X1`/`Y1` of -1), stretched to 640×400 by
+    `Interpolate_2X_Scale` mode 0 (odd lines black); each palette `&0x3F`
+    then 15% brighter (WINSTUB.CPP SetPalette). The `.VQP` blending
+    tables aren't in the Remaster; the original then uses a zeroed
+    table (every other column black), so the table is made with
+    `Create_Palette_Interpolation_Table` from each palette instead.
+    Palette entry 0 isn't forced to black (LANDING's borders are a dark
+    red), as in SetPalette.
+  - `td_sim::campaign::Movies`: `[Basic]` Intro, Brief, Action, Win and
+    Lose (`x` for none; Win2-4 are only written, never played).
+    `at_start` is Start_Scenario's order: below mission 20 the intro
+    (not for Nod's first mission) and, unless replaying, the briefing;
+    from 20 the briefing; then the action movie.
+  - td-game (`movie.rs`): movies are decoded on a thread, shown at the
+    interface's scale over black (the cursor hidden), with the sound
+    through the mixer's new movie track (stereo-capable, resampled, its
+    position the clock the frames follow; the wall clock for a silent
+    movie or if the two drift apart by half a second). Escape skips
+    (`BreakoutAllowed` is true); M mutes. A movie missing from the data
+    is skipped, as Play_Movie skips a file it can't find.
+    - A mission starts with its movies; the briefing box only follows
+      when there is no briefing movie (NEWMENU's Restate_Mission for a
+      missing `BriefMovie`). `--no-briefing` skips both.
+    - After the banner, the win movie, then the score screen (Do_Win);
+      the lose movie, then the replay question (Do_Lose). A replay plays
+      the intro and action movies but not the briefing.
+    - Checked in the window: SCG01EA's GDI1 and LANDING (549 frames in
+      36.6 s, 156 in 10.4 s: 15 a second), then the mission; on SCG02EA
+      with Nod's forces taken out, FLAG then the score screen; with
+      GDI's taken out, GAMEOVER then the replay box.
+  - Not yet: the fade to black before a movie, the music it leads into
+    (`TransitTheme`), the logo and intro at start-up, the choose-sides
+    movie, and the endings.

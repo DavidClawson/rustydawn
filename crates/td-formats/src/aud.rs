@@ -114,7 +114,7 @@ fn widen(b: u8) -> i16 {
 /// from the middle (0x80).
 ///
 /// port: auduncmp.cpp Audio_Unzap
-fn unzap(src: &[u8], size: usize) -> Vec<u8> {
+pub(crate) fn unzap(src: &[u8], size: usize) -> Vec<u8> {
     const TWO: [i16; 4] = [-2, -1, 0, 1];
     const FOUR: [i16; 16] = [-9, -8, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 8];
     let clamp = |s: i16| s.clamp(0, 255) as u8;
@@ -175,7 +175,7 @@ fn unzap(src: &[u8], size: usize) -> Vec<u8> {
 
 /// One channel's SOS ADPCM state, carried from chunk to chunk.
 #[derive(Debug, Clone, Copy, Default)]
-struct SosChannel {
+pub(crate) struct SosChannel {
     index: usize,
     predicted: i32,
 }
@@ -194,7 +194,7 @@ const SOS_STEP: [i32; 89] = [
 ///
 /// port: soscodec.cpp sosCODECGenerateDecompressTable,
 /// sosCODECDecompressDataTemplate<false>
-fn sos_decode(
+pub(crate) fn sos_decode(
     src: &[u8],
     dsize: usize,
     channels: usize,

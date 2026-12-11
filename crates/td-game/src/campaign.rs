@@ -2,7 +2,7 @@
 //! and the map of the world where the player picks the next, see
 //! [`crate::score`]) going on to it, with the player's money carried over
 //! as the mission allows (see [`td_sim::campaign`]). The new mission
-//! starts with its briefing.
+//! starts with its movies and briefing (see [`crate::movie`]).
 //!
 //! Not yet: after the campaign's last mission (GDI's 15, Nod's 13), where
 //! the original plays its ending, the game quits.
@@ -18,7 +18,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PrimaryWindow;
 use td_assets::GameData;
 use td_assets::radar::RadarArt;
-use td_assets::scenario_map::{TheaterArt, briefing, load_map, playable_rgba, render_view};
+use td_assets::scenario_map::{TheaterArt, briefing, load_map, movies, playable_rgba, render_view};
 use td_assets::sidebar::SidebarArt;
 use td_formats::StringTable;
 use td_sim::world::World;
@@ -27,6 +27,7 @@ use crate::cursor::{CursorShapes, cursor_frames};
 use crate::ending::{Banner, Ending, EndingArt};
 use crate::live::{Game, MapImage, MapSprite};
 use crate::map_camera::{MapCamera, MapSize};
+use crate::movie::MovieQueue;
 use crate::sidebar::Sidebar;
 use crate::sound::SoundData;
 
@@ -41,6 +42,7 @@ pub struct Mission {
     pub picture: (u32, u32, Vec<u8>),
     /// The mission's objective.
     pub briefing: String,
+    pub movies: td_sim::campaign::Movies,
 }
 
 /// Loads a mission (a campaign name, or a path to a scenario's `.INI`
@@ -59,6 +61,7 @@ pub fn load_mission(
     let (mut world, art) = load_map(data, scenario, seed)?;
     world.add_carry_over(carry);
     let briefing = briefing(data, scenario)?;
+    let movies = movies(data, scenario)?;
     let sidebar_art = SidebarArt::load(data, &world, &art.palette, strings)?;
     let radar_art = RadarArt::new(&art, world.theater);
     let page = render_view(&world, &art, Some(world.scenario.player));
@@ -71,6 +74,7 @@ pub fn load_mission(
         radar_art,
         picture,
         briefing,
+        movies,
     })
 }
 
@@ -128,7 +132,7 @@ fn advance(
     mut cameras: Query<&mut Transform, With<MapCamera>>,
     banners: Query<Entity, With<Banner>>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
-    campaign: Res<Campaign>,
+    (campaign, mut queue): (Res<Campaign>, ResMut<MovieQueue>),
     mut exit: MessageWriter<AppExit>,
 ) {
     if *ending != Ending::Advance {
@@ -201,13 +205,16 @@ fn advance(
     game.world = mission.world;
     game.art = mission.art;
     game.briefing = mission.briefing;
+    game.movies = mission.movies;
     game.pending.clear();
     game.log = None;
     game.ticks = 0;
     game.dirty = true;
-    *ending = if game.briefing.is_empty() {
-        Ending::Playing
-    } else {
-        Ending::Briefing { pressed: None }
-    };
+    *ending = queue.mission_start(
+        &sound.data,
+        &game.movies,
+        &game.world.scenario,
+        &game.briefing,
+        true,
+    );
 }

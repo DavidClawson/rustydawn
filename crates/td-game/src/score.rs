@@ -54,13 +54,15 @@ struct Running {
     image: Handle<Image>,
 }
 
-/// The score screen's picture, and the black behind it.
+/// A full-screen show's picture (the score screen's, a movie's), and the
+/// black behind it: kept at the interface's scale in the middle of the
+/// window.
 #[derive(Component)]
-struct ScoreSprite;
+pub(crate) struct ScreenSprite;
 
-/// The black behind the score screen.
+/// The black behind a full-screen show.
 #[derive(Component)]
-struct Backdrop;
+pub(crate) struct Backdrop;
 
 /// The score screen's systems, which the next mission's loading follows.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -205,14 +207,14 @@ fn start(
         Sprite::from_color(Color::BLACK, Vec2::ONE),
         Transform::from_xyz(0.0, 0.0, 8.0),
         RenderLayers::layer(UI_LAYER),
-        ScoreSprite,
+        ScreenSprite,
         Backdrop,
     ));
     commands.spawn((
         Sprite::from_image(image.clone()),
         Transform::from_xyz(0.0, 0.0, 8.5),
         RenderLayers::layer(UI_LAYER),
-        ScoreSprite,
+        ScreenSprite,
     ));
     commands.insert_resource(Running {
         messages: Mutex::new(from_show),
@@ -276,7 +278,7 @@ fn show(
     mut campaign: ResMut<Campaign>,
     mut images: ResMut<Assets<Image>>,
     mut samples: ResMut<Samples>,
-    sprites: Query<Entity, With<ScoreSprite>>,
+    sprites: Query<Entity, With<ScreenSprite>>,
 ) {
     let Some(running) = running else {
         return;
@@ -326,7 +328,7 @@ fn show(
 fn layout(
     window: Single<&Window, With<PrimaryWindow>>,
     sidebar: Res<Sidebar>,
-    mut sprites: Query<(&mut Sprite, &mut Transform, Has<Backdrop>), With<ScoreSprite>>,
+    mut sprites: Query<(&mut Sprite, &mut Transform, Has<Backdrop>), With<ScreenSprite>>,
 ) {
     let size = window.size();
     let screen = Vec2::new(640.0, 400.0) * sidebar.scale;

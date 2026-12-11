@@ -5,6 +5,7 @@ pub mod audio;
 pub mod game_data;
 pub mod locate;
 pub mod map_select;
+pub mod movie;
 pub mod radar;
 pub mod scenario_map;
 pub mod score_screen;

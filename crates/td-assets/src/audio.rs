@@ -269,10 +269,25 @@ struct Voice {
     speech: bool,
 }
 
-/// The sample player: five channels, each a sound with a priority.
+/// A movie's sound, played beside the channels.
+#[derive(Debug, Clone)]
+struct Track {
+    /// Samples, interleaved if stereo, at full scale 1.0.
+    samples: Arc<Vec<f32>>,
+    stereo: bool,
+    rate: u32,
+    /// Where in the sound, in its own sample frames.
+    at: f64,
+    /// 1.0 at full volume, 0.0 muted.
+    gain: f32,
+}
+
+/// The sample player: five channels, each a sound with a priority, and a
+/// movie's sound track.
 #[derive(Debug, Clone, Default)]
 pub struct Mixer {
     channels: [Option<Voice>; CHANNELS],
+    movie: Option<Track>,
 }
 
 impl Mixer {
@@ -329,6 +344,35 @@ impl Mixer {
         self.channels.iter().flatten().any(|v| v.speech)
     }
 
+    /// Starts a movie's sound (signed 16-bit samples, interleaved if
+    /// `stereo`), stopping any other movie's.
+    pub fn play_movie(&mut self, samples: &[i16], rate: u32, stereo: bool) {
+        self.movie = Some(Track {
+            samples: Arc::new(samples.iter().map(|&s| f32::from(s) / 32768.0).collect()),
+            stereo,
+            rate: rate.max(1),
+            at: 0.0,
+            gain: 1.0,
+        });
+    }
+
+    /// The movie's sound at full volume (the original plays it so) or muted.
+    pub fn mute_movie(&mut self, muted: bool) {
+        if let Some(track) = &mut self.movie {
+            track.gain = if muted { 0.0 } else { 1.0 };
+        }
+    }
+
+    pub fn stop_movie(&mut self) {
+        self.movie = None;
+    }
+
+    /// How far the movie's sound has played, in seconds; `None` if there
+    /// is none (or it has ended).
+    pub fn movie_time(&self) -> Option<f64> {
+        self.movie.as_ref().map(|t| t.at / f64::from(t.rate))
+    }
+
     /// How many channels are playing.
     pub fn playing(&self) -> usize {
         self.channels.iter().flatten().count()
@@ -356,6 +400,25 @@ impl Mixer {
             }
             if voice.at as usize >= samples.len() {
                 *channel = None;
+            }
+        }
+        if let Some(track) = &mut self.movie {
+            let width = if track.stereo { 2 } else { 1 };
+            let frames = track.samples.len() / width;
+            let step = f64::from(track.rate) / f64::from(OUTPUT_RATE);
+            for frame in out.as_chunks_mut::<2>().0 {
+                let i = track.at as usize;
+                if i >= frames {
+                    break;
+                }
+                let left = track.samples[i * width];
+                let right = track.samples[i * width + width - 1];
+                frame[0] += left * track.gain;
+                frame[1] += right * track.gain;
+                track.at += step;
+            }
+            if track.at as usize >= frames {
+                self.movie = None;
             }
         }
         for s in out {
@@ -394,6 +457,21 @@ mod tests {
             .map(|v| v.priority)
             .collect();
         assert_eq!(priorities, [6, 20, 5, 20, 10]);
+    }
+
+    #[test]
+    fn a_movie_plays_beside_the_channels_and_keeps_time() {
+        let mut mixer = Mixer::default();
+        mixer.play_movie(&[16384, -16384, 16384, -16384], OUTPUT_RATE, true);
+        assert_eq!(mixer.movie_time(), Some(0.0));
+        let mut out = [0.0f32; 2];
+        mixer.render(&mut out);
+        assert_eq!(out, [0.5, -0.5]);
+        assert_eq!(mixer.movie_time(), Some(1.0 / f64::from(OUTPUT_RATE)));
+        let mut out = [0.0f32; 4];
+        mixer.render(&mut out);
+        assert_eq!(out, [0.5, -0.5, 0.0, 0.0]);
+        assert_eq!(mixer.movie_time(), None);
     }
 
     #[test]

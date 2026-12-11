@@ -316,7 +316,25 @@ pub fn load_map(data: &mut GameData, scenario: &str, seed: u32) -> Result<(World
 /// `[Briefing]`, or else `MISSION.INI`. `scenario` is a campaign name or a
 /// path to an `.INI` file, as [`load_map`] takes.
 pub fn briefing(data: &mut GameData, scenario: &str) -> Result<String> {
-    let (ini, name) = if scenario.to_ascii_uppercase().ends_with(".INI") {
+    let (ini, name) = scenario_ini(data, scenario)?;
+    let missions = data.try_read("MISSION.INI")?.map(|m| Profile::new(&m));
+    Ok(td_sim::campaign::briefing_text(
+        &Profile::new(&ini),
+        missions.as_ref(),
+        &name,
+    ))
+}
+
+/// A scenario's movies (see [`td_sim::campaign::Movies`]). `scenario` is
+/// as [`load_map`] takes.
+pub fn movies(data: &mut GameData, scenario: &str) -> Result<td_sim::campaign::Movies> {
+    let (ini, _) = scenario_ini(data, scenario)?;
+    Ok(td_sim::campaign::Movies::from_ini(&Profile::new(&ini)))
+}
+
+/// A scenario's INI and its name: from the game data, or a file.
+fn scenario_ini(data: &mut GameData, scenario: &str) -> Result<(Vec<u8>, String)> {
+    Ok(if scenario.to_ascii_uppercase().ends_with(".INI") {
         let path = Path::new(scenario);
         let name = path
             .file_stem()
@@ -328,13 +346,7 @@ pub fn briefing(data: &mut GameData, scenario: &str) -> Result<String> {
         )
     } else {
         (data.read(&format!("{scenario}.INI"))?, scenario.to_string())
-    };
-    let missions = data.try_read("MISSION.INI")?.map(|m| Profile::new(&m));
-    Ok(td_sim::campaign::briefing_text(
-        &Profile::new(&ini),
-        missions.as_ref(),
-        &name,
-    ))
+    })
 }
 
 /// Loads a scenario from an `.INI` file on disk, with the `.BIN` map file beside

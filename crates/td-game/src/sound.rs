@@ -63,7 +63,7 @@ pub struct Samples(pub Vec<(&'static str, u8)>);
 
 /// The mixer, shared with the audio thread.
 #[derive(Resource, Clone)]
-struct SharedMixer(Arc<Mutex<Mixer>>);
+pub(crate) struct SharedMixer(pub(crate) Arc<Mutex<Mixer>>);
 
 pub struct SoundPlugin;
 

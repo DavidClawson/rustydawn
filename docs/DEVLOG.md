@@ -11,6 +11,32 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-10: The movies
+
+![The GDI general's briefing for the first mission, a map of the beach landing on the screen behind him](devlog/2026-12-10-movies.png)
+
+The movies are in. A mission now opens as it did in 1995: the general's
+briefing, then the hovercraft landing on the beach. Winning plays the
+mission's victory movie before the score screen, and losing plays its
+defeat movie before asking whether to try again. A replay skips the
+briefing, as the original does. Escape skips a movie.
+
+They're decoded from the game's own VQA files, all 101 of them across
+the three discs. Each frame is drawn on every other line of a double-size
+screen, with the odd lines left black, which is how the 1995 Windows game
+showed them. The palettes are brightened by the same 15%, and the
+pictures keep time with the sound.
+
+The briefing box with the mission's objective now only comes up for a
+mission that has no briefing movie, which is when the original showed it.
+
+One thing is missing from the Remastered Collection's files: each movie's
+table of blended colours, which the 1995 game used to fill in the pixels
+between the movie's own across each line. Without it the original code
+would leave every other column black too. The port works the tables out
+from each movie's palette, with the routine the 1995 game used to make
+them.
+
 ## 2026-12-10: Nod's score screen
 
 ![Nod's score screen: the scorpion logo, infantrymen over the casualty bars, and a factory going up in flames](devlog/2026-12-10-nod-score.png)

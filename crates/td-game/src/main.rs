@@ -19,13 +19,14 @@ mod cursor;
 mod ending;
 mod live;
 mod map_camera;
+mod movie;
 mod score;
 mod sidebar;
 mod sound;
 
 #[derive(Parser)]
 #[command(
-    about = "rustydawn: plays a scenario, then the campaign's next missions (OK starts a mission after its briefing; left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; the radar: left click looks there or sends the selection, right click or Map zooms; Repair or Sell, then a left click on a building (or wall) repairs or sells it, right click to stop; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
+    about = "rustydawn: plays a scenario, then the campaign's next missions (Escape skips a movie; OK starts a mission after its briefing; left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; the radar: left click looks there or sends the selection, right click or Map zooms; Repair or Sell, then a left click on a building (or wall) repairs or sells it, right click to stop; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
 )]
 struct Cli {
     /// Scenario to play, e.g. SCG01EA (GDI mission 1) or SCB05EA, or a path to
@@ -54,7 +55,7 @@ struct Cli {
     /// Seconds to wait before the screenshot.
     #[arg(long, default_value_t = 1.5)]
     screenshot_after: f32,
-    /// Start the first mission without its briefing.
+    /// Start the first mission without its movies or briefing.
     #[arg(long)]
     no_briefing: bool,
 }
@@ -129,11 +130,8 @@ fn load(
         paused: false,
         speed: cli.speed,
         dirty: false,
-        briefing: if cli.no_briefing {
-            String::new()
-        } else {
-            mission.briefing
-        },
+        briefing: mission.briefing,
+        movies: mission.movies,
     };
     let sound = sound::SoundData {
         data,
@@ -146,6 +144,18 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     // Load before opening a window, so a bad path or scenario is a plain error.
     let (picture, game, cursors, ending, sound, sidebar) = load(&cli)?;
+    let mut queue = movie::MovieQueue::default();
+    let start = if cli.no_briefing {
+        ending::Ending::Playing
+    } else {
+        queue.mission_start(
+            &sound.data,
+            &game.movies,
+            &game.world.scenario,
+            &game.briefing,
+            true,
+        )
+    };
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -167,6 +177,7 @@ fn main() -> Result<()> {
     .add_plugins(ending::EndingPlugin)
     .add_plugins(score::ScorePlugin)
     .add_plugins(campaign::CampaignPlugin)
+    .add_plugins(movie::MoviePlugin)
     .add_plugins(sound::SoundPlugin)
     .add_plugins(sidebar::SidebarPlugin)
     .insert_resource(sidebar)
@@ -178,11 +189,8 @@ fn main() -> Result<()> {
         seed: cli.seed,
         choice: 0,
     })
-    .insert_resource(if game.briefing.is_empty() {
-        ending::Ending::Playing
-    } else {
-        ending::Ending::Briefing { pressed: None }
-    })
+    .insert_resource(start)
+    .insert_resource(queue)
     .insert_resource(game)
     .add_systems(Startup, spawn_map);
     if let Some(path) = cli.screenshot {

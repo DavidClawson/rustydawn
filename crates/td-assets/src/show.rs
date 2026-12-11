@@ -182,17 +182,7 @@ impl<'a> Show<'a> {
     ///
     /// port: Interpolate_2X_Scale, Asm_Interpolate (mode 0)
     pub(crate) fn interpolate(&mut self) {
-        let table = &self.table;
-        for row in 0..200 {
-            let src = &self.pseudo.pixels[row * 320..][..320];
-            let dst = &mut self.hid.pixels[row * 2 * 640..][..640];
-            for i in 0..319 {
-                dst[2 * i] = src[i];
-                dst[2 * i + 1] = table[usize::from(src[i]) * 256 + usize::from(src[i + 1])];
-            }
-            dst[638] = src[319];
-            dst[639] = 0;
-        }
+        stretch(&self.table, &self.pseudo.pixels, &mut self.hid.pixels);
     }
 
     /// Shows the screen and waits a tick.
@@ -547,6 +537,24 @@ impl<'a> Show<'a> {
     }
 }
 
+/// Stretches a 320×200 picture onto the even lines of a 640×400 screen,
+/// each pixel followed by the colour `table` gives between it and the
+/// next; the odd lines are left as they were.
+///
+/// port: Interpolate_2X_Scale, Asm_Interpolate (mode 0)
+pub(crate) fn stretch(table: &[u8], page: &[u8], screen: &mut [u8]) {
+    for row in 0..200 {
+        let src = &page[row * 320..][..320];
+        let dst = &mut screen[row * 2 * 640..][..640];
+        for i in 0..319 {
+            dst[2 * i] = src[i];
+            dst[2 * i + 1] = table[usize::from(src[i]) * 256 + usize::from(src[i + 1])];
+        }
+        dst[638] = src[319];
+        dst[639] = 0;
+    }
+}
+
 /// The shows' random numbers (xorshift; the original's are not needed).
 pub(crate) fn random(rng: &mut u32) -> u32 {
     *rng ^= *rng << 13;
@@ -606,11 +614,18 @@ pub(crate) fn scale(
 ///
 /// port: Increase_Palette_Luminance(palette, 30, 30, 30, 63)
 pub(crate) fn brighten(palette: &Palette) -> Palette {
+    brighten_by(palette, 30)
+}
+
+/// Each colour `percent` brighter, at most 63.
+///
+/// port: Increase_Palette_Luminance(palette, percent, percent, percent, 63)
+pub(crate) fn brighten_by(palette: &Palette, percent: u32) -> Palette {
     let mut raw = [0u8; 768];
     for i in 0..256 {
         for (c, v) in palette.raw(i as u8).into_iter().enumerate() {
             let v = u32::from(v);
-            raw[i * 3 + c] = (v + v * 30 / 100).min(63) as u8;
+            raw[i * 3 + c] = (v + v * percent / 100).min(63) as u8;
         }
     }
     Palette::from_bytes(&raw).unwrap()

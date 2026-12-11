@@ -1,17 +1,16 @@
-//! The start and end of a mission. Before it starts, its briefing: the
-//! original's message box with the mission's objective, under "Mission
-//! Objective", and an OK button (the original shows it on asking; with
-//! no briefing movies yet, it stands in for them). At the end, "Mission
+//! The start and end of a mission. Before it starts, its movies (see
+//! [`crate::movie`]), and for a mission without a briefing movie its
+//! briefing: the original's message box with the mission's objective,
+//! under "Mission Objective", and an OK button. At the end, "Mission
 //! Accomplished" or "Mission Failed" across the middle of the battlefield,
 //! in the original's VCR font, for three seconds (the original also waits
-//! for the announcer to finish). After a win come the score screen and the
-//! map of the world (see [`crate::score`]), then the next mission (see
-//! [`crate::campaign`]).
-//! After a loss, the original's message box asks "Would you like to replay
-//! this mission?": Yes starts it again, No quits. Left and right move
-//! between the buttons and Enter picks one, as in the original.
-//!
-//! Not yet: the movies.
+//! for the announcer to finish). After a win come its movie, the score
+//! screen and the map of the world (see [`crate::score`]), then the next
+//! mission (see [`crate::campaign`]).
+//! After a loss, its movie, then the original's message box asks "Would
+//! you like to replay this mission?": Yes starts it again (its movies
+//! again, but not its briefing), No quits. Left and right move between
+//! the buttons and Enter picks one, as in the original.
 //!
 //! port: SCENARIO.CPP Do_Win, Do_Lose, Restate_Mission; DIALOG.CPP
 //! Fancy_Text_Print (TPF_VCR); MSGBOX.CPP CCMessageBox::Process (the input)
@@ -29,6 +28,8 @@ use td_formats::Palette;
 
 use crate::live::{Game, cursor_world};
 use crate::map_camera::MapCamera;
+use crate::movie::MovieQueue;
+use crate::sound::SoundData;
 
 /// What the ending needs from the game's data.
 #[derive(Resource)]
@@ -54,6 +55,8 @@ pub enum Ending {
     Score,
     /// The win is done with: the next mission loads.
     Advance,
+    /// Movies are playing (see [`crate::movie`]).
+    Movie,
     /// Asking whether to play again: which button is lit, and which (if
     /// any) the mouse is holding down.
     Replay {
@@ -151,6 +154,12 @@ fn banner(art: &EndingArt, won: bool) -> (usize, usize, Vec<u8>) {
     (width, height, page)
 }
 
+/// The banner, for its three seconds; then the mission's win or lose
+/// movie, before the score screen or the replay question.
+///
+/// port: SCENARIO.CPP Do_Win, Do_Lose (the banner, `Play_Movie(WinMovie)`,
+/// `Play_Movie(LoseMovie)`)
+#[allow(clippy::too_many_arguments)]
 fn start_banner(
     mut commands: Commands,
     game: Res<Game>,
@@ -158,6 +167,8 @@ fn start_banner(
     time: Res<Time>,
     mut ending: ResMut<Ending>,
     mut images: ResMut<Assets<Image>>,
+    mut queue: ResMut<MovieQueue>,
+    sound: Res<SoundData>,
 ) {
     match *ending {
         Ending::Playing => {
@@ -182,20 +193,26 @@ fn start_banner(
             *ending = if left > 0.0 {
                 Ending::Banner { won, left }
             } else if won {
-                Ending::Over { won }
+                queue.play(
+                    &sound.data,
+                    vec![game.movies.win.clone()],
+                    Ending::Over { won },
+                )
             } else {
                 // CCMessageBox lights its first button.
-                Ending::Replay {
+                let replay = Ending::Replay {
                     current: 0,
                     pressed: None,
-                }
+                };
+                queue.play(&sound.data, vec![game.movies.lose.clone()], replay)
             };
         }
         Ending::Briefing { .. }
         | Ending::Over { .. }
         | Ending::Replay { .. }
         | Ending::Score
-        | Ending::Advance => {}
+        | Ending::Advance
+        | Ending::Movie => {}
     }
 }
 
@@ -236,6 +253,8 @@ fn dialog(
     cameras: Query<(&Camera, &GlobalTransform), With<MapCamera>>,
     mut dialogs: Query<(Entity, &mut Dialog, &mut Sprite)>,
     banners: Query<Entity, With<Banner>>,
+    mut queue: ResMut<MovieQueue>,
+    sound: Res<SoundData>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let (briefing, mut current, mut pressed) = match *ending {
@@ -339,7 +358,14 @@ fn dialog(
             for banner in &banners {
                 commands.entity(banner).despawn();
             }
-            *ending = Ending::Playing;
+            // Start_Scenario(ScenarioName, false): no briefing.
+            *ending = queue.mission_start(
+                &sound.data,
+                &game.movies,
+                &game.world.scenario,
+                &game.briefing,
+                false,
+            );
         }
         Some(_) => {
             exit.write(AppExit::Success);

@@ -14,8 +14,9 @@ layered on top. See [`docs/PLAN.md`](docs/PLAN.md).
 > illustrate the project.
 
 **Status:** GDI's first missions play from start to finish, with the 1995
-sidebar, cursors and sounds. A win leads to the score screen, then the map of
-the world where you pick the next mission, then its briefing. An oracle runs
+sidebar, cursors, sounds and movies. A win leads to its movie, the score
+screen, then the map of the world where you pick the next mission, then its
+briefing. An oracle runs
 the real game headless from your install (`tools/oracle`), so rustydawn can be
 diffed against it tick by tick: every object, the random number generators and
 every sound. The test maps match it throughout (one has a known limit), and the
@@ -24,14 +25,14 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-10: Nod's score screen](docs/DEVLOG.md#2026-12-10-nods-score-screen)**
+**[2026-12-10: The movies](docs/DEVLOG.md#2026-12-10-the-movies)**
 
-[![Nod's score screen: the scorpion logo, infantrymen over the casualty bars, and a factory going up in flames](docs/devlog/2026-12-10-nod-score.png)](docs/DEVLOG.md#2026-12-10-nods-score-screen)
+[![The GDI general's briefing for the first mission, a map of the beach landing on the screen behind him](docs/devlog/2026-12-10-movies.png)](docs/DEVLOG.md#2026-12-10-the-movies)
 
-Nod's wins get their own score screen: the scorpion dissolves in, infantrymen
-fall as the casualty bars pass them, and a commando blows up a factory. Earlier
-the same day came the map of the world, where you pick the next mission.
-[More in the dev log.](docs/DEVLOG.md)
+The movies are in: the briefings, the action scenes before a mission, and the
+victory and defeat movies after it, decoded from the game's own files and shown
+the 1995 way, on every other line. Earlier the same day came Nod's score screen
+and the map of the world. [More in the dev log.](docs/DEVLOG.md)
 
 ## Building
 
