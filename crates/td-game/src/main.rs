@@ -26,7 +26,7 @@ mod sound;
 
 #[derive(Parser)]
 #[command(
-    about = "rustydawn: plays a scenario (left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
+    about = "rustydawn: plays a scenario (left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; the radar: left click looks there or sends the selection, right click or Map zooms; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
 )]
 struct Cli {
     /// Scenario to play, e.g. SCG01EA (GDI mission 1) or SCB05EA, or a path to
@@ -110,7 +110,8 @@ fn load(
     let sidebar_art =
         td_assets::sidebar::SidebarArt::load(&mut data, &map, &art.palette, &ending.ui.strings)?;
     let trans = td_formats::IconSet::from_bytes(data.read("TRANS.ICN")?)?;
-    let sidebar = sidebar::Sidebar::new(&map, sidebar_art, trans);
+    let radar_art = td_assets::radar::RadarArt::new(&art, map.theater);
+    let sidebar = sidebar::Sidebar::new(&map, sidebar_art, radar_art, trans);
     let page = render_view(&map, &art, Some(map.scenario.player));
     let (width, height, rgba) = playable_rgba(&page, &map.bounds, &art.palette);
     let picture = MapPicture {

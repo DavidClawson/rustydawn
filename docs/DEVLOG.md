@@ -11,6 +11,29 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-10: The radar
+
+![A GDI base with the radar open, zoomed in on the base](devlog/2026-12-10-radar.png)
+
+Build a Communications Center and keep the power up, and the radar opens
+with its animation and hum. If the power runs short, or you lose the
+building, it closes again.
+
+The radar shrinks the map's own ground tiles to fit its window. On top of
+that:
+- buildings are blocks in their side's colour;
+- trees, Tiberium and walls are tiny icons;
+- soldiers are single dots and vehicles fill their cell;
+- four green corners mark your view.
+
+Click the radar to look somewhere else. With units selected, a click sends
+them there. The Map button zooms out to the whole map.
+
+It starts zoomed in, as the released source does. The source has a quirk
+there: on the first mission of a session it never sets the zoom at all.
+That never showed in the original, because the Communications Center can't
+be built until the third mission.
+
 ## 2026-12-10: The sidebar
 
 ![A GDI base with the sidebar out and a power plant's placement grid](devlog/2026-12-10-sidebar.png)
@@ -51,4 +74,4 @@ match. All but one of the test maps match it throughout. The campaign
 missions mostly match through their first thousand ticks, and a few known
 divergences are still being chased.
 
-Next: the radar map, Repair and Sell, and the computer's bases.
+Next: Repair and Sell, and the computer's bases.

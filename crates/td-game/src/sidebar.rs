@@ -11,6 +11,9 @@
 //!   done.
 //! - The arrows under a strip (or the mouse wheel over it) scroll it.
 //! - The Sidebar tab, or the Tab key, puts the sidebar away and back.
+//! - The radar (with a Communications Center and the power for it): a left
+//!   click moves the view there, or with something selected sends it there;
+//!   a right click, or the Map button, zooms it in and out.
 //! - With a building picked up, the map shows where it would go, its
 //!   concrete apron (bib) and all, from the cell under the mouse down and
 //!   right: white where it may, red where not. Left click puts it there,
@@ -19,7 +22,8 @@
 //! port: SIDEBAR.CPP StripClass::SelectClass::Action (what a click on a
 //! picture does), SidebarClass::AI (the Tab key), TAB.CPP TabClass
 //! (the Sidebar tab); DISPLAY.CPP DisplayClass::Set_Cursor_Pos (the
-//! footprint under the mouse), Mouse_Right_Press (putting it back)
+//! footprint under the mouse), Mouse_Right_Press (putting it back);
+//! RADAR.CPP RadarClass::TacticalClass::Action (clicks on the radar)
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
@@ -28,11 +32,14 @@ use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PrimaryWindow;
+use td_assets::radar::{RadarArt, RadarSpot, Tactical};
 use td_assets::sidebar::{Hit, SCREEN_H, SidebarArt, SidebarView};
 use td_assets::ui::Canvas;
 use td_data::BuildKind;
 use td_formats::IconSet;
+use td_sim::click::Cursor;
 use td_sim::command::Command;
+use td_sim::coord::cell_coord;
 use td_sim::map::CellNumber;
 use td_sim::sidebar::Construction;
 use td_sim::world::World;
@@ -50,13 +57,16 @@ pub(crate) const UI_LAYER: usize = 1;
 pub struct Sidebar {
     pub view: SidebarView,
     art: SidebarArt,
+    radar_art: RadarArt,
+    /// The map's view, for the radar's corners.
+    pub(crate) tactical: Tactical,
     /// `TRANS.ICN`: the placement cursor's hatching.
     trans: IconSet,
     image: Handle<Image>,
     /// Window pixels to a pixel of the original's screen.
     pub(crate) scale: f32,
     /// The original's screen, stretched to the window's shape.
-    size: (i32, i32),
+    pub(crate) size: (i32, i32),
     /// A finished building picked up to put down: its type.
     pub placing: Option<i8>,
     /// Where it would go now: the footprint's top-left cell.
@@ -67,10 +77,12 @@ pub struct Sidebar {
 }
 
 impl Sidebar {
-    pub fn new(world: &World, art: SidebarArt, trans: IconSet) -> Self {
+    pub fn new(world: &World, art: SidebarArt, radar_art: RadarArt, trans: IconSet) -> Self {
         Self {
             view: SidebarView::new(world),
             art,
+            radar_art,
+            tactical: Tactical::default(),
             trans,
             image: Handle::default(),
             scale: 1.0,
@@ -112,7 +124,7 @@ impl Plugin for SidebarPlugin {
             .add_systems(PreUpdate, layout)
             .add_systems(
                 Update,
-                (follow_game, input, placement, draw)
+                (follow_game, track_view, input, radar_input, placement, draw)
                     .chain()
                     .before(crate::live::click),
             );
@@ -221,8 +233,8 @@ fn follow_game(game: Res<Game>, mut sidebar: ResMut<Sidebar>, mut ui_sounds: Res
         sidebar.placing = None;
     } else {
         for _ in sidebar.seen..ticks {
-            // The credits tick as they count.
-            if let Some(sound) = sidebar.view.ai(&game.world) {
+            // The credits tick as they count; the radar hums on and off.
+            for sound in sidebar.view.ai(&game.world) {
                 ui_sounds.effect(sound);
             }
         }
@@ -282,6 +294,10 @@ fn input(
                 sidebar.view.pressed = Some(hit);
             }
             Hit::SidebarTab => sidebar.view.active = !sidebar.view.active,
+            Hit::MapButton if sidebar.view.radar.active => {
+                sidebar.view.radar.toggle_zoom();
+                sidebar.view.pressed = Some(hit);
+            }
             Hit::Cameo(column, slot) => {
                 left_click(&mut sidebar, &mut game, &mut ui_sounds, column, slot)
             }
@@ -410,6 +426,164 @@ fn placement(
     }
 }
 
+/// The map's view in leptons, from its camera: what the radar's corners
+/// show.
+fn view_of(
+    world: &World,
+    map_view: &MapView,
+    window: &Window,
+    (transform, projection): (&Transform, &Projection),
+    picture: Vec2,
+) -> Option<Tactical> {
+    let Projection::Orthographic(ortho) = projection else {
+        return None;
+    };
+    let shown = if map_view.0.is_empty() {
+        window.size()
+    } else {
+        map_view.0.size()
+    };
+    let half = shown * ortho.scale / 2.0;
+    let centre = transform.translation.truncate();
+    // The map picture is centred on the origin, y up, 24 pixels a cell.
+    let left = centre.x - half.x + picture.x / 2.0;
+    let top = picture.y / 2.0 - (centre.y + half.y);
+    let b = world.bounds;
+    let lepton = |pixel: f32| (pixel * 256.0 / 24.0).round() as i32;
+    Some(Tactical {
+        x: b.x * 256 + lepton(left),
+        y: b.y * 256 + lepton(top),
+        width: lepton(half.x * 2.0),
+        height: lepton(half.y * 2.0),
+    })
+}
+
+/// Keeps the radar's corners on the view.
+fn track_view(
+    window: Single<&Window, With<PrimaryWindow>>,
+    camera: Single<(&Transform, &Projection), With<MapCamera>>,
+    map_view: Res<MapView>,
+    images: Res<Assets<Image>>,
+    map_image: Res<MapImage>,
+    game: Res<Game>,
+    mut sidebar: ResMut<Sidebar>,
+) {
+    let picture = images
+        .get(&map_image.0)
+        .map_or(Vec2::ZERO, |i| i.size().as_vec2());
+    let (transform, projection) = *camera;
+    let Some(tactical) = view_of(
+        &game.world,
+        &map_view,
+        &window,
+        (transform, projection),
+        picture,
+    ) else {
+        return;
+    };
+    if tactical != sidebar.tactical {
+        sidebar.tactical = tactical;
+        if sidebar.view.radar.active {
+            sidebar.dirty = true;
+        }
+    }
+}
+
+/// What the cursor would be over a cell of the radar with something
+/// selected: only moving and attacking make sense there; over one of the
+/// selection, nothing; elsewhere, "can't move there".
+///
+/// port: RADAR.CPP RadarClass::TacticalClass::Action (the action)
+pub(crate) fn radar_action(
+    world: &mut World,
+    cell: CellNumber,
+) -> (Cursor, Option<td_sim::layer::ObjectRef>) {
+    let player = world.scenario.player;
+    let coord = cell_coord(cell);
+    let object = world.cells[usize::from(cell)]
+        .is_visible(player)
+        .then(|| world.close_object(coord))
+        .flatten();
+    match world.hover(coord) {
+        c @ (Cursor::CanMove | Cursor::NoMove | Cursor::CanAttack) => (c, object),
+        _ if object.is_some_and(|o| world.selection.contains(&o)) => (Cursor::Normal, None),
+        _ => (Cursor::NoMove, object),
+    }
+}
+
+/// Clicks on the radar: with nothing selected a left click moves the view
+/// there and a right click zooms; with something selected a left click
+/// sends it there.
+///
+/// port: RADAR.CPP RadarClass::TacticalClass::Action
+#[allow(clippy::too_many_arguments)]
+fn radar_input(
+    window: Single<&Window, With<PrimaryWindow>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    mut camera: Single<(&mut Transform, &Projection), With<MapCamera>>,
+    map_view: Res<MapView>,
+    images: Res<Assets<Image>>,
+    map_image: Res<MapImage>,
+    mut sidebar: ResMut<Sidebar>,
+    mut game: ResMut<Game>,
+) {
+    let left = mouse.just_pressed(MouseButton::Left);
+    let right = mouse.just_pressed(MouseButton::Right);
+    if !(left || right) || !sidebar.view.active || game.world.game_over.is_some() {
+        return;
+    }
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    let scale = sidebar.scale;
+    let (x, y) = ((cursor.x / scale) as i32, (cursor.y / scale) as i32);
+    let width = sidebar.size.0;
+    let tactical = sidebar.tactical;
+    let Some(RadarSpot::Cell(cell)) = sidebar.view.radar.spot(&game.world, &tactical, width, x, y)
+    else {
+        return;
+    };
+    if !game.world.selection.is_empty() {
+        if left {
+            let (action, object) = radar_action(&mut game.world, cell);
+            match (action, object) {
+                (Cursor::CanAttack, Some(o)) => game.pending.push(Command::Click(o)),
+                (Cursor::CanAttack | Cursor::CanMove | Cursor::NoMove, _) => {
+                    game.pending.push(Command::Move(cell))
+                }
+                _ => {}
+            }
+        }
+        return;
+    }
+    if right {
+        sidebar.view.radar.toggle_zoom();
+        sidebar.dirty = true;
+        return;
+    }
+    let (lx, ly) = sidebar.view.radar.centre_on(&game.world, &tactical, cell);
+    // The view's new top-left, from leptons to the map picture's pixels.
+    let picture = images
+        .get(&map_image.0)
+        .map_or(Vec2::ZERO, |i| i.size().as_vec2());
+    let (transform, projection) = &mut *camera;
+    let Projection::Orthographic(ortho) = &**projection else {
+        return;
+    };
+    let shown = if map_view.0.is_empty() {
+        window.size()
+    } else {
+        map_view.0.size()
+    };
+    let half = shown * ortho.scale / 2.0;
+    let b = game.world.bounds;
+    let left_px = lx as f32 * 24.0 / 256.0 - (b.x * 24) as f32;
+    let top_px = ly as f32 * 24.0 / 256.0 - (b.y * 24) as f32;
+    transform.translation.x = left_px + half.x - picture.x / 2.0;
+    transform.translation.y = picture.y / 2.0 - top_px - half.y;
+    sidebar.dirty = true;
+}
+
 fn draw(mut sidebar: ResMut<Sidebar>, game: Res<Game>, mut images: ResMut<Assets<Image>>) {
     if !sidebar.dirty || sidebar.size.0 == 0 {
         return;
@@ -417,7 +591,10 @@ fn draw(mut sidebar: ResMut<Sidebar>, game: Res<Game>, mut images: ResMut<Assets
     sidebar.dirty = false;
     let (w, h) = sidebar.size;
     let mut canvas = Canvas::new(w, h, (0, 0));
-    sidebar.view.draw(&sidebar.art, &game.world, &mut canvas);
+    let radar = (&sidebar.radar_art, &game.art, &sidebar.tactical);
+    sidebar
+        .view
+        .draw(&sidebar.art, &game.world, Some(radar), &mut canvas);
     let rgba = game.art.palette.to_rgba(&canvas.pixels, true);
     let Some(mut image) = images.get_mut(&sidebar.image) else {
         return;

@@ -436,7 +436,8 @@ pub struct Screen<'a> {
 
 /// The 1995 game's screen: the map under the tab bar from the view's cell
 /// (kept over the map), and the sidebar (settled, as if it had been out a
-/// while); with a waiting building's placement cursor, if asked.
+/// while, its radar open if the player has one); with a waiting building's
+/// placement cursor, if asked.
 fn save_screen(
     data: &mut GameData,
     world: &World,
@@ -480,8 +481,22 @@ fn save_screen(
             }
         }
     }
+    // The radar shows the same view, if it's on.
+    let radar_art = td_assets::radar::RadarArt::new(art, world.theater);
+    let lepton = |px: i32| px * 256 / 24;
+    let tactical = td_assets::radar::Tactical {
+        x: b.x * 256 + lepton(ox as i32),
+        y: b.y * 256 + lepton(oy as i32),
+        width: lepton(right - left),
+        height: lepton(bottom - top),
+    };
     let mut canvas = td_assets::ui::Canvas::new(w, h, (0, 0));
-    view.draw(&sidebar_art, world, &mut canvas);
+    view.draw(
+        &sidebar_art,
+        world,
+        Some((&radar_art, art, &tactical)),
+        &mut canvas,
+    );
     let over = art.palette.to_rgba(&canvas.pixels, true);
     for (to, from) in rgba.chunks_mut(4).zip(over.chunks(4)) {
         if from[3] != 0 {

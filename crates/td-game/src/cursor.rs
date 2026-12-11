@@ -17,14 +17,14 @@ use td_sim::click::Cursor;
 use crate::ending::Ending;
 use crate::live::{Game, MapImage, cursor_world, map_pixel};
 use crate::map_camera::{EdgeScroll, MapCamera, MapView, edge_scroll};
-use crate::sidebar::{Sidebar, UI_LAYER};
+use crate::sidebar::{Sidebar, UI_LAYER, radar_action};
+use td_assets::radar::RadarSpot;
 
 /// One cursor: its first frame in `MOUSE.SHP`, how many frames it cycles
 /// through, how long each shows (in sixtieths of a second; 0 for a still
 /// cursor), and its hotspot.
 ///
-/// port: MOUSE.CPP MouseClass::MouseStruct (without the small radar
-/// versions)
+/// port: MOUSE.CPP MouseClass::MouseStruct
 struct Control {
     start: usize,
     count: usize,
@@ -74,18 +74,50 @@ fn scroll_control(facing: u8, can: bool) -> Control {
     }
 }
 
-/// What the cursor shows: a click's cursor or a scroll arrow.
+/// The small versions of the cursors, shown over the radar (the same
+/// cursor where there's no small one).
+///
+/// port: MOUSE.CPP MouseClass::MouseControl (`SmallFrame`)
+fn small_control(cursor: Cursor) -> Control {
+    let small = |start, count, rate, hot| Control {
+        start,
+        count,
+        rate,
+        hot,
+    };
+    match cursor {
+        Cursor::Normal => small(86, 1, 0, (0, 0)),
+        Cursor::NoMove => small(27, 1, 0, (15, 12)),
+        Cursor::CanMove => small(26, 1, 0, (15, 12)),
+        Cursor::CanAttack => small(140, 8, 4, (15, 12)),
+        Cursor::Deploy | Cursor::CanSelect => control(cursor),
+    }
+}
+
+/// What the cursor shows: a click's cursor, a scroll arrow, or over the
+/// radar, the radar's own cursor (small unless zoomed in) or a click's
+/// small one.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
     Click(Cursor),
     Scroll(u8, bool),
+    Radar(bool),
+    Small(Cursor),
 }
 
 impl Shape {
+    /// port: MOUSE.CPP MouseClass::MouseControl (`MOUSE_RADAR_CURSOR`)
     fn control(self) -> Control {
         match self {
             Shape::Click(cursor) => control(cursor),
             Shape::Scroll(facing, can) => scroll_control(facing, can),
+            Shape::Radar(small) => Control {
+                start: if small { 151 } else { 87 },
+                count: 1,
+                rate: 0,
+                hot: (0, 0),
+            },
+            Shape::Small(cursor) => small_control(cursor),
         }
     }
 }
@@ -202,11 +234,33 @@ fn update_cursor(
         .then(|| cursor_world(window, camera, camera_transform))
         .flatten()
         .and_then(|w| map_pixel(w, size));
+    // Over the radar's map.
+    let (ux, uy) = (
+        (mouse.x / sidebar.scale) as i32,
+        (mouse.y / sidebar.scale) as i32,
+    );
+    let spot = if sidebar.view.active && sidebar.placing.is_none() {
+        let width = sidebar.size.0;
+        sidebar
+            .view
+            .radar
+            .spot(&game.world, &sidebar.tactical, width, ux, uy)
+    } else {
+        None
+    };
     let cursor = match *ending {
-        Ending::Playing => match (scroll.cursor, pixel) {
-            (Some((facing, can)), _) => Shape::Scroll(facing, can),
-            (None, Some(pixel)) => Shape::Click(game.hover(pixel)),
-            (None, None) => Shape::Click(Cursor::Normal),
+        Ending::Playing => match (scroll.cursor, spot, pixel) {
+            (Some((facing, can)), _, _) => Shape::Scroll(facing, can),
+            (None, Some(RadarSpot::Cell(cell)), _) => {
+                if game.world.selection.is_empty() {
+                    Shape::Radar(!sidebar.view.radar.zoomed)
+                } else {
+                    Shape::Small(radar_action(&mut game.world, cell).0)
+                }
+            }
+            (None, Some(RadarSpot::Edge), _) => Shape::Click(Cursor::Normal),
+            (None, None, Some(pixel)) => Shape::Click(game.hover(pixel)),
+            (None, None, None) => Shape::Click(Cursor::Normal),
         },
         // The original hides the mouse while the banner is up.
         Ending::Banner { .. } => {

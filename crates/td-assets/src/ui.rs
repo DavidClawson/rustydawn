@@ -62,14 +62,14 @@ impl Canvas {
         }
     }
 
-    fn put(&mut self, x: i32, y: i32, color: u8) {
+    pub(crate) fn put(&mut self, x: i32, y: i32, color: u8) {
         if (0..self.width).contains(&x) && (0..self.height).contains(&y) {
             self.pixels[(y * self.width + x) as usize] = color;
         }
     }
 
     /// A horizontal or vertical line, both ends included.
-    fn line(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, color: u8) {
+    pub(crate) fn line(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, color: u8) {
         for y in y1.min(y2)..=y1.max(y2) {
             for x in x1.min(x2)..=x1.max(x2) {
                 self.put(x, y, color);

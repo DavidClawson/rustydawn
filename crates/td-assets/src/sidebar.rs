@@ -12,9 +12,10 @@
 //! bar's movement and the credits counter are the interface's own, and move
 //! once a game tick, as the original's did.
 //!
-//! Not yet: the radar map itself (the frame shows it empty), the Repair and
-//! Sell modes, the help text over a picture, the special weapons, and the
-//! credits counter's ticking sound.
+//! The radar in the sidebar's top is [`crate::radar`]'s.
+//!
+//! Not yet: the Repair and Sell modes, the help text over a picture, and the
+//! special weapons.
 //!
 //! port: SIDEBAR.CPP (the 1995 SidebarClass and StripClass drawing and
 //! input), POWER.CPP PowerClass, TAB.CPP TabClass, CREDITS.CPP CreditClass,
@@ -69,10 +70,12 @@ const POWER_STEP_FACTOR: i32 = 6;
 /// `PipEnum`: the "Ready" and "Hold" tags in `HPIPS.SHP`.
 const PIP_READY: u16 = 3;
 const PIP_HOLDING: u16 = 4;
-/// `RadarClass`: the frame of `HRADAR` showing the radar there but off.
-const MAX_RADAR_FRAMES: u16 = 41;
 /// `ShapeButtonClass` frames.
+const PRESSED_SHAPE: u16 = 1;
 const DISABLED_SHAPE: u16 = 2;
+/// The Map button's place (`SidebarClass::One_Time`: `Zoom`), as the
+/// 640-wide screen has it; its size is its shape's.
+const MAP_BUTTON: (i32, i32) = (480 + 110, 160);
 /// Colours (WWSTD.H `ColorType`).
 const BLACK: u8 = 12;
 const GREEN: u8 = 3;
@@ -228,6 +231,10 @@ pub enum Hit {
     /// A strip's up or down button.
     Up(usize),
     Down(usize),
+    /// The radar's window.
+    Radar,
+    /// The Map button (zooms the radar).
+    MapButton,
     /// Elsewhere on the sidebar.
     Sidebar,
 }
@@ -405,6 +412,7 @@ pub struct SidebarView {
     credits: Credits,
     /// A scroll button held down, drawn pressed.
     pub pressed: Option<Hit>,
+    pub radar: crate::radar::RadarView,
 }
 
 impl SidebarView {
@@ -413,19 +421,22 @@ impl SidebarView {
     pub fn new(world: &World) -> Self {
         let mut view = Self::default();
         view.ai(world);
+        // The radar opens on the first tick, heard.
+        view.radar = crate::radar::RadarView::default();
         let player = world.scenario.player;
         view.credits.ai(world.available_money(player), true);
         view
     }
 
     /// One game tick of the interface: the sidebar comes out for something
-    /// new, the strips scroll, and the power bar and credits move. Returns
-    /// the sound the credits make as they count (`"UP"` or `"DOWN"`, the
-    /// effects' names), if they moved.
+    /// new, the strips scroll, the power bar and credits move, and the
+    /// radar goes on or off. Returns the sounds to play (the effects'
+    /// names): the credits counting (`"UP"` or `"DOWN"`) and the radar.
     ///
     /// port: SIDEBAR.CPP SidebarClass::Add (`Activate(1)`), StripClass::AI;
-    /// POWER.CPP PowerClass::AI; CREDITS.CPP CreditClass::AI
-    pub fn ai(&mut self, world: &World) -> Option<&'static str> {
+    /// POWER.CPP PowerClass::AI; CREDITS.CPP CreditClass::AI; RADAR.CPP
+    /// RadarClass::AI
+    pub fn ai(&mut self, world: &World) -> Vec<&'static str> {
         let entries: Vec<(BuildKind, i8)> = world
             .sidebar
             .columns
@@ -444,8 +455,12 @@ impl SidebarView {
             self.power.ai(world.power[player as usize]);
             self.drain.ai(world.drain[player as usize]);
         }
-        let moved = self.credits.ai(world.available_money(player), false);
-        moved.map(|up| if up { "UP" } else { "DOWN" })
+        let mut sounds = Vec::new();
+        if let Some(up) = self.credits.ai(world.available_money(player), false) {
+            sounds.push(if up { "UP" } else { "DOWN" });
+        }
+        sounds.extend(self.radar.ai(world, self.active));
+        sounds
     }
 
     /// Asks a strip to scroll a step.
@@ -487,6 +502,14 @@ impl SidebarView {
             return Hit::Map;
         }
         let dx = width - SCREEN_W;
+        let (mx, my) = (MAP_BUTTON.0 + dx, MAP_BUTTON.1);
+        if (mx..mx + 49).contains(&x) && (my..my + 16).contains(&y) {
+            return Hit::MapButton;
+        }
+        let (rx, ry) = (width - SIDEBAR_WIDTH + 16, RAD_Y + 7);
+        if (rx..rx + 128).contains(&x) && (ry..ry + 128).contains(&y) {
+            return Hit::Radar;
+        }
         for (column, (cx, cy)) in columns().into_iter().enumerate() {
             let (cx, cy) = (cx + dx, cy);
             let (ux, uy) = (
@@ -512,12 +535,21 @@ impl SidebarView {
     }
 
     /// Draws the tabs and (if out) the sidebar onto a screen-sized canvas
-    /// of colour 0.
+    /// of colour 0, the radar with it if given its art and the view.
     ///
     /// port: TAB.CPP TabClass::Draw_It, SIDEBAR.CPP SidebarClass::Draw_It,
-    /// StripClass::Draw_It, POWER.CPP PowerClass::Draw_It, RADAR.CPP
-    /// RadarClass::Draw_It (the frame)
-    pub fn draw(&self, art: &SidebarArt, world: &World, canvas: &mut Canvas) {
+    /// StripClass::Draw_It, POWER.CPP PowerClass::Draw_It
+    pub fn draw(
+        &self,
+        art: &SidebarArt,
+        world: &World,
+        radar: Option<(
+            &crate::radar::RadarArt,
+            &crate::scenario_map::TheaterArt,
+            &crate::radar::Tactical,
+        )>,
+        canvas: &mut Canvas,
+    ) {
         let (w, h) = (canvas.width, canvas.height);
         let dx = w - SCREEN_W;
         let all = (0, 0, w, h);
@@ -525,15 +557,23 @@ impl SidebarView {
             let x0 = w - SIDEBAR_WIDTH;
             canvas.fill(x0, TAB_HEIGHT, w - 1, h - 1, BLACK);
             self.draw_power(art, world, canvas, x0);
-            // The radar: there but off, or not there.
-            if let Some(radar) = &art.radar {
-                let player = world.scenario.player;
-                let has_radar = world
-                    .buildings
-                    .iter()
-                    .any(|(_, b)| b.house == player && !b.is_in_limbo && b.class().name == "HQ");
-                let frame = if has_radar { MAX_RADAR_FRAMES } else { 0 };
-                canvas.shape(radar, frame, (x0, RAD_Y + 1), all, None);
+            match radar {
+                Some((radar_art, theater, tactical)) => {
+                    let frames = art.radar.as_ref();
+                    self.radar
+                        .draw(frames, (radar_art, theater), world, tactical, canvas);
+                }
+                // Without the map: the frame, shut or empty.
+                None => {
+                    if let Some(frames) = &art.radar {
+                        let frame = if self.radar.active {
+                            crate::radar::RADAR_ACTIVATED_FRAME
+                        } else {
+                            0
+                        };
+                        canvas.shape(frames, frame, (x0, RAD_Y + 1), all, None);
+                    }
+                }
             }
             canvas.fill(x0, 157, w - 1, 157, 0);
             canvas.shape(&art.side1, 0, (x0, 158), all, None);
@@ -543,8 +583,21 @@ impl SidebarView {
             }
             canvas.shape(&art.repair, 0, (484 + dx, 160), all, None);
             canvas.shape(&art.sell, 0, (537 + dx, 160), all, None);
-            // Map: there's no radar to zoom yet.
-            canvas.shape(&art.map, DISABLED_SHAPE, (590 + dx, 160), all, None);
+            // Map: there's only something to zoom with the radar on.
+            let map_frame = if !self.radar.active {
+                DISABLED_SHAPE
+            } else if self.pressed == Some(Hit::MapButton) {
+                PRESSED_SHAPE
+            } else {
+                0
+            };
+            canvas.shape(
+                &art.map,
+                map_frame,
+                (MAP_BUTTON.0 + dx, MAP_BUTTON.1),
+                all,
+                None,
+            );
         }
         // The tab bar.
         canvas.fill(0, 0, w - 1, TAB_HEIGHT - 2, BLACK);

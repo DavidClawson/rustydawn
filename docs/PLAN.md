@@ -1355,3 +1355,26 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - `td-headless run --screen FILE` saves the screen at the end of a run.
   - Not yet: the radar map, Repair, Sell, the Options menu, the help text
     under the mouse, aircraft, the primary factory, the special weapons.
+- **The radar (2026-12-10):**
+  - `td_assets::radar`, from RADAR.CPP: with a Communications Center (or
+    Advanced) and the power for it, the radar opens (its frame's animation,
+    with the "radar on" hum the DLL leaves to the interface) and closes
+    again when the power runs short or the building goes, as the house's
+    logic decided each tick. It shows the map shrunk into its 128×128
+    window: the ground as its own tiles scaled down (`Linear_Scale_To_Linear`
+    sampling), buildings as blocks of their house's colour, trees, Tiberium
+    and walls as 3×3 icons built as `Get_Radar_Icon` builds them (through
+    `FadingBrighten` and `FadingGreen`), soldiers as a dot where they stand,
+    vehicles filling their cell, cloaked enemies hidden, the shroud black,
+    and the view as four green corners that close in after a click.
+  - Left click on the radar moves the view there; with something selected
+    it sends it there (only moving and attacking: anything else is "can't
+    move there"), with the radar's small cursors. Right click, or the Map
+    button (lit only with the radar on), zooms in to 6 pixels a cell, the
+    radar then following the view.
+  - It starts zoomed in, as the source does from the second mission loaded
+    on (`Init_Clear` turns zoom off, then toggles it). The first mission
+    loaded would leave the zoom unset, but the Communications Center isn't
+    buildable until mission 3, so the original never shows it. Vanilla
+    Conquer starts on the whole map instead; that could be an option.
+  - Not yet: the multiplayer player-names page.

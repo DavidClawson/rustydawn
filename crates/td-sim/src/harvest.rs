@@ -162,7 +162,7 @@ impl World {
     }
 
     /// The building in a cell, if any (C++ `CellClass::Cell_Building`).
-    pub(crate) fn cell_building(&self, cell: CellNumber) -> Option<ObjectRef> {
+    pub fn cell_building(&self, cell: CellNumber) -> Option<ObjectRef> {
         self.occupiers(cell)
             .find(|o| matches!(o, ObjectRef::Building(_)))
     }

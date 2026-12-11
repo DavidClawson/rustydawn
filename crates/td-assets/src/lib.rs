@@ -4,6 +4,7 @@
 pub mod audio;
 pub mod game_data;
 pub mod locate;
+pub mod radar;
 pub mod scenario_map;
 pub mod sidebar;
 pub mod ui;
