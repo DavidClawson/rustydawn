@@ -31,7 +31,7 @@ pub const TRIGGER_MAX: usize = 80;
 /// What a trigger waits for, in the order of the original's `EventType`.
 ///
 /// port: DEFINES.H EventType, TRIGGER.CPP EventText
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Event {
     None,
     /// The house moves into one of the trigger's cells, or captures its
@@ -97,7 +97,7 @@ impl Event {
 /// What a trigger does, in the order of the original's `ActionType`.
 ///
 /// port: TRIGGER.H TriggerClass::ActionType, TRIGGER.CPP ActionText
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Action {
     None,
     Win,
@@ -170,7 +170,7 @@ pub const PERSISTANT: i32 = 2;
 const WAYPT_DROP_ZONE: usize = 25;
 
 /// port: TRIGGER.H TriggerClass
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Trigger {
     /// Its name, at most four characters.
     pub name: String,
@@ -351,7 +351,7 @@ pub const WAYPT_COUNT: usize = 28;
 pub const WAYPT_REINF: usize = 27;
 
 /// What sprang a trigger: an object, a cell, or a house.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Source {
     Object(ObjectRef),
     Cell(CellNumber),

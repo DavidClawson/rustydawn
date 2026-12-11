@@ -96,7 +96,7 @@ pub enum Command {
 /// An order on its way to an object.
 ///
 /// port: EVENT.H EventClass (the single-player orders)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Event {
     /// A new mission, with what to attack and where to go (`MEGAMISSION`).
     MegaMission {

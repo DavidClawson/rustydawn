@@ -15,7 +15,7 @@ use crate::stage::Stage;
 use crate::world::World;
 
 /// A placed tree or rock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TerrainObject {
     pub ttype: i8,
     /// The top-left corner of its first cell: terrain snaps to cell corners.

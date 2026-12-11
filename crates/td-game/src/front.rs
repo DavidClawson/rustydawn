@@ -3,8 +3,9 @@
 //! music. Start New Game goes on to choosing a side, then that side's
 //! first briefing and its first mission. Intro & Sneak Peek plays the
 //! introduction and the trailers, then comes back to the menu. Exit Game
-//! fades out and quits. The buttons for what isn't here yet (the Covert
-//! Operations, the internet, loading a game, multiplayer) say so.
+//! fades out and quits. Load Mission puts up the list of saved games over
+//! the title, and goes on with the one picked. The buttons for what isn't
+//! here yet (the Covert Operations, the internet, multiplayer) say so.
 //!
 //! The first time the game is run it goes straight from the introduction
 //! to choosing a side, as the original does after it's installed; a note
@@ -45,6 +46,8 @@ pub enum Outcome {
     Menu(MenuChoice),
     /// The side chosen.
     Side(House),
+    /// A saved game, to go on with.
+    Load(Box<(td_assets::save::SaveInfo, td_assets::save::SavedGame)>),
     /// The menu has faded out: the game quits.
     Quit,
 }
@@ -65,6 +68,7 @@ pub struct Art {
     menu: MenuArt,
     sides: SideArt,
     ui: UiArt,
+    options: td_assets::options::OptionsArt,
 }
 
 #[derive(Resource, Clone)]
@@ -77,6 +81,7 @@ impl FrontArt {
             menu: MenuArt::load(data, &strings)?,
             sides: SideArt::load(data, &strings)?,
             ui: UiArt::load(data)?,
+            options: td_assets::options::OptionsArt::load(data)?,
         })))
     }
 }
@@ -190,10 +195,22 @@ fn menu(art: &Art, host: &mut dyn Host) -> Outcome {
                 fade_out_menu(&art.menu, &art.ui, host);
                 return Outcome::Quit;
             }
-            MenuChoice::NewMissions
-            | MenuChoice::Internet
-            | MenuChoice::LoadMission
-            | MenuChoice::Multiplayer => {
+            MenuChoice::LoadMission => {
+                let palette = art.menu.palette();
+                let look = td_assets::options::Look {
+                    ui: &art.ui,
+                    art: &art.options,
+                    palette: &palette,
+                    in_main_loop: false,
+                    behind: &art.menu.title.pixels,
+                };
+                let dir = crate::options::saves_dir();
+                if let Some(loaded) = td_assets::options::load_from_menu(&look, &dir, host) {
+                    host.theme(Song::None);
+                    return Outcome::Load(loaded);
+                }
+            }
+            MenuChoice::NewMissions | MenuChoice::Internet | MenuChoice::Multiplayer => {
                 notice(&art.menu, &art.ui, b"Not available yet.", host);
             }
         }
@@ -203,18 +220,22 @@ fn menu(art: &Art, host: &mut dyn Host) -> Outcome {
 /// Acts on what a show came to.
 fn finish(
     mut commands: Commands,
-    done: Option<Res<ShowDone>>,
+    done: Option<ResMut<ShowDone>>,
     mut ending: ResMut<Ending>,
     mut queue: ResMut<MovieQueue>,
     sound: Res<SoundData>,
     mut campaign: ResMut<Campaign>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let Some(ShowDone::Front(outcome)) = done.as_deref() else {
+    let Some(mut done) = done else {
         return;
     };
+    let ShowDone::Front(outcome) = &mut *done else {
+        return;
+    };
+    let outcome = std::mem::replace(outcome, Outcome::Quit);
     commands.remove_resource::<ShowDone>();
-    match *outcome {
+    match outcome {
         Outcome::Menu(MenuChoice::StartNewGame) => *ending = Ending::Front(Step::Sides),
         Outcome::Menu(_) => {
             let names = TRAILERS.iter().map(|n| n.to_string()).collect();
@@ -227,6 +248,10 @@ fn finish(
         Outcome::Side(house) => {
             info!("chose {house:?}");
             campaign.new_game = Some(house);
+            *ending = Ending::Advance;
+        }
+        Outcome::Load(loaded) => {
+            campaign.load = Some(loaded);
             *ending = Ending::Advance;
         }
         Outcome::Quit => {

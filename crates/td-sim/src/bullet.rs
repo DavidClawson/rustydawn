@@ -33,7 +33,7 @@ const BULLET_GRENADE: u8 = 11;
 const WARHEAD_AP: u8 = 2;
 
 /// A projectile in flight.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Bullet {
     /// Its BulletType number: an index into [`BULLETS`].
     pub btype: u8,

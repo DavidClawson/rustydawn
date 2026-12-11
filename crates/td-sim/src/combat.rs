@@ -86,7 +86,7 @@ pub(crate) const SMUDGE_SCORCH1: i8 = 6;
 
 /// A soldier's, vehicle's, building's or aircraft's weapon state (C++
 /// TechnoClass and CrewClass members).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Arms {
     /// Ticks until it can fire again (C++ `Arm`).
     pub arm: i32,

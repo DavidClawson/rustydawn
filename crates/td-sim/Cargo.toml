@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde.workspace = true
 td-data.workspace = true
 td-formats.workspace = true
 thiserror.workspace = true

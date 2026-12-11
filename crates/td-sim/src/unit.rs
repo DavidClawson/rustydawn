@@ -27,7 +27,7 @@ use crate::stage::Stage;
 use crate::target::Target;
 use crate::world::World;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Unit {
     pub utype: i8,
     pub house: House,

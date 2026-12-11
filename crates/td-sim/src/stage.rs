@@ -3,7 +3,7 @@
 //!
 //! port: STAGE.H StageClass
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Stage {
     /// The current frame (C++ `Stage`).
     pub stage: u16,

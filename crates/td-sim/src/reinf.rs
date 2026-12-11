@@ -29,7 +29,7 @@ use crate::unit::Unit;
 use crate::world::World;
 
 /// Where reinforcements come from (C++ `SourceType`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Source {
     North,
     East,

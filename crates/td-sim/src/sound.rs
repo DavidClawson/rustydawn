@@ -23,7 +23,7 @@ use crate::layer::ObjectRef;
 use crate::world::World;
 
 /// Something heard.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Sound {
     /// A sound effect (an index into [`SOUND_EFFECTS`]). `coord` is where on
     /// the map it comes from, or `None` for one heard the same wherever the

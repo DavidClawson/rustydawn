@@ -7,7 +7,7 @@ use crate::house::House;
 
 /// The scenario number and variant (from its file name, `SC` + side + number +
 /// direction + variant, e.g. `SCG08EB`) and the player's house (from its INI).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ScenarioInfo {
     /// `[Basic] Player`, GoodGuy if absent or unknown. Its "act like" house is
     /// itself outside the Jurassic missions, which aren't ported.

@@ -9,7 +9,9 @@
 //! port: MISSION.CPP MissionClass, FTIMER.H TCountDownTimerClass
 
 /// port: DEFINES.H MissionType
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Mission {
     Sleep,
     Attack,
@@ -105,7 +107,7 @@ impl Mission {
 /// so it needs no ticking.
 ///
 /// port: FTIMER.H TCountDownTimerClass
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Countdown {
     started: i32,
     delay: i32,
@@ -134,7 +136,7 @@ impl Countdown {
 ///
 /// port: MISSION.H MissionClass (Mission, SuspendedMission, MissionQueue,
 /// Status, Timer)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Missions {
     /// What it is doing; `None` before its first mission starts.
     pub current: Option<Mission>,

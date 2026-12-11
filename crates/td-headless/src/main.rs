@@ -143,6 +143,28 @@ enum Command {
         #[arg(long = "click")]
         clicks: Vec<String>,
     },
+    /// Play a scenario for a while, then open the Options menu over it
+    /// without a window, saving frames as PNG files.
+    Options {
+        scenario: String,
+        /// Ticks to play first.
+        #[arg(long, default_value_t = 30)]
+        ticks: u32,
+        /// Where games are saved.
+        #[arg(long)]
+        saves: PathBuf,
+        /// Where to save frames: OUT-TICK.png for each `--at`.
+        #[arg(long, default_value = "options.png")]
+        png: PathBuf,
+        /// The ticks (1/60 s) to save.
+        #[arg(long, value_delimiter = ',')]
+        at: Vec<u32>,
+        /// Clicks, `TICK:X,Y` on the 640×400 screen, `TICK:rclick`, keys
+        /// (`TICK:up`, `down`, `left`, `right`, `return`, `escape`,
+        /// `backspace`), or typing, `TICK:type=TEXT`.
+        #[arg(long = "click")]
+        clicks: Vec<String>,
+    },
     /// Run Nod's choice of target, after its last mission, without a window,
     /// saving frames as PNG files.
     Finale {
@@ -465,6 +487,17 @@ fn main() -> Result<()> {
         Command::Front { png, at, clicks } => {
             let mut data = open_data(cli.data)?;
             score::front(&mut data, &png, &at, &clicks)
+        }
+        Command::Options {
+            scenario,
+            ticks,
+            saves,
+            png,
+            at,
+            clicks,
+        } => {
+            let mut data = open_data(cli.data)?;
+            score::options(&mut data, &scenario, ticks, &saves, &png, &at, &clicks)
         }
         Command::Finale { png, at, clicks } => {
             let mut data = open_data(cli.data)?;

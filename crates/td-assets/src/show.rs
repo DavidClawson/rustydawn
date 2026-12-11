@@ -24,11 +24,16 @@ pub enum Key {
     Char(u8),
     Backspace,
     Return,
-    /// The arrow keys, up and down.
+    /// The arrow keys.
     Up,
     Down,
+    Left,
+    Right,
+    Escape,
     /// A left click, where the mouse was on the 640×400 screen.
     Click(i32, i32),
+    /// A right click, anywhere.
+    RightClick,
     /// Anything else: it skips ahead, but types nothing.
     Other,
 }

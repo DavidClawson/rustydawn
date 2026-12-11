@@ -36,7 +36,7 @@ pub const CENTER_OFFSET: [Coordinate; 9] = [
     0x0280_0280,
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Building {
     pub btype: i8,
     pub house: House,

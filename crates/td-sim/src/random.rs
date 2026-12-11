@@ -14,7 +14,7 @@
 /// The Microsoft C runtime's `rand()`: the runtime the Remastered DLL builds with.
 ///
 /// port: MSVC CRT rand/srand (used by WIN32LIB/IRANDOM.CPP IRandom)
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CrtRand {
     state: u32,
     calls: u32,
@@ -65,7 +65,7 @@ impl CrtRand {
 /// wrapping byte index.
 ///
 /// port: RAND.CPP Sim_Random (`_randvals`, `SimRandIndex`)
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SimRandom {
     index: u8,
 }
@@ -127,7 +127,7 @@ impl SimRandom {
 /// The Westwood library's own byte generator (`Random()`), a shift register
 /// over `RandNumb`. The single-player game never seeds it, so it starts at
 /// the library's constant. Only the blossom tree's spores use it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct WwRandom {
     state: u32,
 }

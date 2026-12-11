@@ -41,7 +41,7 @@ const PIXEL_LEPTON_W: i32 = 10;
 
 /// A vehicle's progress along its track (C++ DriveClass and TurretClass
 /// members).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Drive {
     /// Which entry of [`TRACK_CONTROL`] it is driving, -1 for none (C++
     /// `TrackNumber`).

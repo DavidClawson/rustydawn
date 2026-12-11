@@ -55,8 +55,9 @@ pub enum LoadError {
     Templates,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct World {
+    #[serde(with = "crate::save::boxed_array")]
     pub cells: Box<[Cell; MAP_CELL_TOTAL]>,
     pub bounds: MapBounds,
     pub theater: Theater,
@@ -103,6 +104,7 @@ pub struct World {
     pub houses: [crate::house::HouseState; House::ALL.len()],
     /// Each house's threat map (C++ `HouseClass::Regions`); see
     /// [`crate::threat`].
+    #[serde(with = "crate::save::arrays")]
     pub regions: Vec<[i32; crate::threat::MAP_TOTAL_REGIONS]>,
     /// The scenario's team types (C++ `TeamTypes`).
     pub team_types: Heap<crate::team::TeamType>,

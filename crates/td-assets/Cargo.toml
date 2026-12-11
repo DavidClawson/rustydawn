@@ -11,6 +11,9 @@ td-formats.workspace = true
 td-data.workspace = true
 td-sim.workspace = true
 anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+flate2.workspace = true
 
 [lints]
 workspace = true

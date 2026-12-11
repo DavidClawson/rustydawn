@@ -8,7 +8,7 @@ use crate::map::CellNumber;
 use crate::world::World;
 
 /// C++ `TARGET`. `TARGET_NONE` is `None` in an `Option<Target>`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Target {
     Object(ObjectRef),
     Cell(CellNumber),

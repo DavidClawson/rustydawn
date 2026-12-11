@@ -37,7 +37,7 @@ pub fn cell_y(cell: CellNumber) -> u16 {
 /// the sim grows.
 ///
 /// port: CELL.H CellClass
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Cell {
     /// Terrain template number, or [`TEMPLATE_NONE`] for plain clear ground.
     pub ttype: u8,
@@ -413,7 +413,7 @@ pub fn clear_icon(cell: CellNumber) -> u8 {
 /// The playable rectangle, in cells.
 ///
 /// port: MAP.CPP MapCellX/MapCellY/MapCellWidth/MapCellHeight
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MapBounds {
     pub x: i32,
     pub y: i32,

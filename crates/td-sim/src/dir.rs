@@ -65,7 +65,7 @@ pub const HUMAN_SHAPE: [u16; 32] = [
 /// A direction that turns towards a desired one a little each tick.
 ///
 /// port: FACING.H FacingClass, FACING.CPP
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Facing {
     pub current: Dir,
     pub desired: Dir,

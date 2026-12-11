@@ -41,7 +41,7 @@ const MAX_TEAM_CLASSCOUNT: usize = 5;
 /// A team's mission, in the order of the original's `TeamMissionType`.
 ///
 /// port: TEAMTYPE.H TeamMissionType, TEAMTYPE.CPP TeamTypeClass::TMissions
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TeamMission {
     AttackBase,
     AttackUnits,
@@ -102,7 +102,8 @@ impl TeamMission {
 }
 
 /// A kind of team member.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(into = "crate::save::SavedType", try_from = "crate::save::SavedType")]
 pub enum MemberType {
     Infantry(&'static InfantryType),
     Unit(&'static UnitType),
@@ -125,7 +126,7 @@ impl MemberType {
 }
 
 /// One step of a team's mission list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TeamMissionStep {
     /// `None` for a name the game doesn't know.
     pub mission: Option<TeamMission>,
@@ -135,7 +136,7 @@ pub struct TeamMissionStep {
 }
 
 /// port: TEAMTYPE.H TeamTypeClass
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TeamType {
     /// Its name, at most eight characters (C++ `IniName`).
     pub name: String,
@@ -357,7 +358,7 @@ mod tests {
 /// A team under way.
 ///
 /// port: TEAM.H TeamClass
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Team {
     /// Its team type (C++ `Class`).
     pub class: usize,

@@ -1882,3 +1882,43 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - Not yet: things past the playable area are hidden by the shroud
     chunks but not clipped as the original's view was; zooming at 1.5×
     can put a sprite's edge between screen pixels.
+- **Saving and loading (2026-12-11):**
+  - The whole `World` derives serde. References into the static tables
+    are saved as their places (`td_sim::save`: `InTable` for building,
+    vehicle, infantry and aircraft types; `Product` and `MemberType` as
+    `SavedType`), and arrays longer than serde's 32 as lists. Heap slots
+    and object references were numbers already, so nothing else changes
+    shape.
+  - `td_assets::save`: `SAVEGAME.NNN` files hold a header line, a line of
+    JSON with what the list shows (`SaveInfo`: description, scenario,
+    number, side, format), then gzipped JSON of `SavedGame` (seed,
+    carried money, ticks, the world, and the view's place). A save is
+    written beside its file and moved over it. Loading reloads the
+    mission's art through `load_mission` with the saved seed and carried
+    money, which also rebuilds the copy Restart starts from; then the
+    saved world takes the fresh one's place. `FORMAT` marks saves this
+    build can load; others are listed "(old)" and refused, as the
+    original did. About 40 KB a save.
+  - Checked: `a_saved_game_plays_on_as_it_would_have` saves SCG08EA and
+    SCB05EA after 6000 ticks and FIGHT.INI mid-battle (shots in the air),
+    reads each back equal, and plays both copies 1500 ticks more: equal
+    again. `the_options_menu_saves_and_loads` drives the menu with
+    scripted clicks and typing.
+  - `td_assets::options`: GOPTIONS.CPP's Options menu, LOADDLG.CPP's Load,
+    Save and Delete dialogs (with LIST.CPP's list box and its SLIDER.CPP
+    scroll bar, EDIT.CPP's description box), Restate_Mission, the abort
+    box (CCMessageBox now has its third button) and Do_Restart's box.
+    `td-headless options` runs them without a window. The 1995 message
+    box returned a `bool`, so Cancel in the abort box restarted the
+    mission as Restart did; this follows the Remaster's `int`. Not
+    ported: the version number in the Options box, dragging a list's
+    thumb, and Game Controls (it says so).
+  - td-game: the Options tab, Space or Escape open the menu over the paused
+    game (`start_overlay`: colour 0 see-through, no black behind). Abort
+    says "Battle control terminated" and goes back to the main menu (or
+    quits, with a scenario named). The main menu's Load Mission and
+    `--load N|PATH` go through `Campaign::load` and `advance`, as a
+    mission does, then straight into the game with whatever music comes.
+  - Known gap, reported while this was built: engineers can't capture
+    buildings (`click.rs` turns their attack into nothing; Mission
+    Capture isn't ported).

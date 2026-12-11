@@ -27,15 +27,15 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: Bevy draws the map](docs/DEVLOG.md#2026-12-11-bevy-draws-the-map)**
+**[2026-12-11: Saving and loading](docs/DEVLOG.md#2026-12-11-saving-and-loading)**
 
-The graphics card draws the map now: the ground as tiles repainted only when
-they change, and every unit and building as a sprite of its own. Units glide
-between the game's steps, and shadows are see-through; `--stepped` and
-`--classic-drawing` bring back the 1995 look. Earlier the same day: both
-campaigns' endings, and the front of the game.
+[![The Options menu over a paused mission: Load, Save and Delete Mission, Game Controls, Abort Mission, Resume Mission and Restate](docs/devlog/2026-12-11-options.png)](docs/DEVLOG.md#2026-12-11-saving-and-loading)
 
-[![Nod's last choice: a satellite's view of the White House, the Eiffel Tower, Big Ben and the Brandenburg Gate in four parts, "Select a target" beneath](docs/devlog/2026-12-11-endings.png)](docs/DEVLOG.md#2026-12-11-the-endings)
+The Options tab (or Space, or Escape) brings up the original's Options menu:
+save a mission under a name, load or delete saves, see the objective again,
+abort or restart. A loaded game plays on exactly as if it had never stopped.
+Earlier the same day: the graphics card took over drawing the map, both
+campaigns' endings arrived, and the game got its front.
 [More in the dev log.](docs/DEVLOG.md)
 
 ## Building
@@ -56,6 +56,8 @@ cargo run -p td-game -- SCG01EA
 
 Units glide between the game's steps; `--stepped` makes them step as they did
 in 1995, and `--classic-drawing` draws the map exactly as the original did.
+Games are saved from the Options menu into `rustydawn/saves` in your user data
+folder; `--load 3` goes straight back into save number 3.
 
 If something looks wrong in a game, play it with `--record orders.cmd`. The file
 holds every order you gave, tick by tick, so the game can be played again

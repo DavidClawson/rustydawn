@@ -6,7 +6,9 @@
 //! port: HDATA.CPP, HOUSE.CPP HouseClass::Remap_Table, CONST.CPP Remap*
 
 /// port: DEFINES.H HousesType
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum House {
     Good,
     Bad,
@@ -189,7 +191,7 @@ pub fn read_allies(ini: &td_formats::Profile) -> [u16; House::ALL.len()] {
 /// field by field on the [`crate::world::World`]).
 ///
 /// port: HOUSE.H HouseClass (those fields)
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HouseState {
     /// The map edge its reinforcements come in by (C++ `Edge`).
     pub edge: crate::reinf::Source,

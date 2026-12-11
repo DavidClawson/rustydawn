@@ -124,3 +124,57 @@ pub const TXT_ESTABLISHING_TRADITIONAL_BOUNDARIES: usize = 746;
 pub const TXT_FOR_VISUAL_REFERENCE: usize = 747;
 /// "ENHANCING IMAGE"
 pub const TXT_ENHANCING_IMAGE: usize = 748;
+/// "Cancel"
+pub const TXT_CANCEL: usize = 27;
+/// "Save Mission"
+pub const TXT_SAVE_MISSION: usize = 54;
+/// "Delete Mission"
+pub const TXT_DELETE_MISSION: usize = 55;
+/// "Load"
+pub const TXT_LOAD_BUTTON: usize = 56;
+/// "Save"
+pub const TXT_SAVE_BUTTON: usize = 57;
+/// "Delete"
+pub const TXT_DELETE_BUTTON: usize = 58;
+/// "Game Controls"
+pub const TXT_GAME_CONTROLS: usize = 59;
+/// "Resume Mission"
+pub const TXT_RESUME_MISSION: usize = 61;
+/// "Abort Mission"
+pub const TXT_QUIT_MISSION: usize = 63;
+/// "Options"
+pub const TXT_OPTIONS: usize = 65;
+/// "Do you want to abort the mission?"
+pub const TXT_CONFIRM_EXIT: usize = 216;
+/// "Mission Description"
+pub const TXT_MISSION_DESCRIPTION: usize = 217;
+/// "Error loading game!"
+pub const TXT_ERROR_LOADING_GAME: usize = 244;
+/// "Obsolete saved game."
+pub const TXT_OBSOLETE_SAVEGAME: usize = 245;
+/// "You must enter a description!"
+pub const TXT_MUSTENTER_DESCRIPTION: usize = 246;
+/// "Error saving game!"
+pub const TXT_ERROR_SAVING_GAME: usize = 247;
+/// "Delete this file?"
+pub const TXT_DELETE_FILE_QUERY: usize = 248;
+/// "[EMPTY SLOT]"
+pub const TXT_EMPTY_SLOT: usize = 249;
+/// "Restate"
+pub const TXT_RESTATE_MISSION: usize = 636;
+/// "No saved games available."
+pub const TXT_NO_SAVES: usize = 648;
+/// "(old)"
+pub const TXT_OLD_GAME: usize = 692;
+/// "Game Saved"
+pub const TXT_GAME_WAS_SAVED: usize = 699;
+/// "Abort"
+pub const TXT_ABORT: usize = 704;
+/// "Restart"
+pub const TXT_RESTART: usize = 705;
+/// "Mission is loading.\rPlease wait..."
+pub const TXT_LOADING: usize = 707;
+/// "Video"
+pub const TXT_VIDEO: usize = 642;
+/// "Mission is restarting.\rPlease wait..."
+pub const TXT_RESTARTING: usize = 706;

@@ -43,7 +43,7 @@ pub const ANIM_CHEM_BALL: i8 = 77;
 /// The first scorch mark's SmudgeType number; there are six in a row.
 const SMUDGE_SCORCH1: i8 = 6;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Anim {
     /// The AnimType number; chaining changes it.
     pub atype: i8,

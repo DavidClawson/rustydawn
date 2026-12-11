@@ -5,7 +5,7 @@
 use crate::coord::Coordinate;
 
 /// Which object a layer entry refers to: its slot in the matching heap.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ObjectRef {
     Terrain(usize),
     Unit(usize),
@@ -16,14 +16,14 @@ pub enum ObjectRef {
     Bullet(usize),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LayerEntry {
     /// The object's sort coordinate when it was added or last sorted.
     pub sort_y: Coordinate,
     pub object: ObjectRef,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Layer {
     entries: Vec<LayerEntry>,
 }

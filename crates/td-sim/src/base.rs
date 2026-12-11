@@ -16,8 +16,9 @@ use crate::world::World;
 /// One building of the plan.
 ///
 /// port: BASE.H BaseNodeClass
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BaseNode {
+    #[serde(with = "crate::save::table")]
     pub class: &'static BuildingType,
     pub coord: Coordinate,
 }

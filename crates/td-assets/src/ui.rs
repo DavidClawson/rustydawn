@@ -253,8 +253,8 @@ const CC_GREEN: usize = 3;
 /// port: DIALOG.CPP Simple_Text_Print (_textfontpal, _textpalmedium,
 /// _textpalbright)
 const GREEN_GRADIENT: [u8; 16] = [0, 159, 0, 0, 0, 0, 0, 0, 0, 0, 0, 142, 143, 159, 41, 167];
-const GREEN_MEDIUM: u8 = 41;
-const GREEN_BRIGHT: u8 = 4;
+pub(crate) const GREEN_MEDIUM: u8 = 41;
+pub(crate) const GREEN_BRIGHT: u8 = 4;
 
 /// The 6-point gradient font in green, without a shadow: in its gradient,
 /// or flat in `shade`.
@@ -291,6 +291,8 @@ pub enum BoxStyle {
     GreenRaised,
     /// A dialog's frame.
     GreenBorder,
+    /// A list or text box: black, edged in green.
+    GreenBox,
 }
 
 /// Draws a box filled with the dialog texture, edged in its style's colours.
@@ -299,7 +301,7 @@ pub enum BoxStyle {
 ///
 /// port: DIALOG.CPP Draw_Box (BOXSTYLE_GREEN_DOWN, _RAISED and _BORDER,
 /// filled; `InMainLoop` picks the texture frame)
-fn draw_box(
+pub(crate) fn draw_box(
     canvas: &mut Canvas,
     art: &UiArt,
     (x, y, w, h): (i32, i32, i32, i32),
@@ -307,6 +309,11 @@ fn draw_box(
     in_main_loop: bool,
 ) {
     let (w, h) = (w - 1, h - 1);
+    if style == BoxStyle::GreenBox {
+        canvas.fill(x, y, x + w, y + h, crate::show::BLACK);
+        canvas.rect(x, y, x + w, y + h, 14);
+        return;
+    }
     canvas.texture_fill(x, y, w, h, &art.texture, u16::from(in_main_loop));
     let (shadow, highlight, corner) = match style {
         BoxStyle::GreenDown => (14, 12, 13),
@@ -315,6 +322,7 @@ fn draw_box(
             canvas.rect(x + 1, y + 1, x + w - 1, y + h - 1, 14);
             return;
         }
+        BoxStyle::GreenBox => unreachable!(),
     };
     canvas.line(x, y + h, x + w, y + h, shadow);
     canvas.line(x + w, y, x + w, y + h, shadow);
@@ -377,6 +385,57 @@ pub fn dialog_box(
     canvas.shape_centred(&art.options, 1, x + w - 14, y + 11);
 }
 
+/// The ornaments a dialog's caption brings (C++ `OptionControlType`): the
+/// first of the two `OPTIONS.SHP` frames for its top corners.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ornament {
+    /// Small dialog boxes (OPTION_DIALOG).
+    Dialog = 0,
+    /// The options and game controls (OPTION_CONTROLS).
+    Controls = 2,
+    /// Loading, saving and deleting games (OPTION_DELETE).
+    Delete = 4,
+}
+
+/// A dialog's frame, filled with the texture, with its caption's ornaments
+/// at its top corners and the caption (if any) centred along its top,
+/// underlined.
+///
+/// port: DIALOG.CPP Dialog_Box; GOPTIONS.CPP Draw_Caption
+pub fn caption_box(
+    canvas: &mut Canvas,
+    art: &UiArt,
+    (x, y, w, h): (i32, i32, i32, i32),
+    caption: Option<&[u8]>,
+    ornament: Ornament,
+    in_main_loop: bool,
+) {
+    const FACTOR: i32 = 2;
+    draw_box(
+        canvas,
+        art,
+        (x, y, w, h),
+        BoxStyle::GreenBorder,
+        in_main_loop,
+    );
+    let frame = ornament as u16;
+    canvas.shape_centred(&art.options, frame, x + 12, y + 11);
+    canvas.shape_centred(&art.options, frame + 1, x + w - 14, y + 11);
+    if let Some(caption) = caption {
+        let text = green_text(&art.grad6, None);
+        let length = text.width(caption);
+        canvas.print(&text, caption, x + w / 2 - (length >> 1), y + 5 * FACTOR);
+        let line = y + text.line_height() + 5 * FACTOR;
+        canvas.line(
+            x + w / 2 - length / 2,
+            line,
+            x + w / 2 + length / 2,
+            line,
+            CC_GREEN as u8,
+        );
+    }
+}
+
 /// A button with its label centred in green: raised, or pushed in; the
 /// label bright when the button is lit (or pushed in).
 ///
@@ -414,14 +473,13 @@ pub struct MessageBox {
     pub buttons: Vec<(i32, i32, i32, i32)>,
 }
 
-/// Draws a message box with up to two buttons, as `CCMessageBox::Process`
+/// Draws a message box with up to three buttons, as `CCMessageBox::Process`
 /// lays it out: centred on the screen, its caption (if any) underlined
 /// along the top, the text near its top left, the buttons along its
-/// bottom. Of two buttons, `current` is lit (a lone button never is), and
-/// `pressed` (if any) is drawn pushed in. `in_main_loop` picks the texture
-/// (see [`dialog_box`]).
-///
-/// Not ported: a third button.
+/// bottom (the first at the left, the second at the right, a third in the
+/// middle, as wide as its label). Of two or more buttons, `current` is lit
+/// (a lone button never is), and `pressed` (if any) is drawn pushed in.
+/// `in_main_loop` picks the texture (see [`dialog_box`]).
 ///
 /// port: MSGBOX.CPP CCMessageBox::Process, GOPTIONS.CPP Draw_Caption
 pub fn message_box(
@@ -437,7 +495,8 @@ pub fn message_box(
     let text = green_text(&art.grad6, None);
     let mut bwidth = 0;
     let bheight = text.line_height() + 2 * FACTOR;
-    for b in buttons {
+    // The third button doesn't count: it's as wide as its own label.
+    for b in buttons.iter().take(2) {
         bwidth = bwidth.max((text.width(b) + 8 * FACTOR).max(30 * FACTOR));
     }
     let (message, width, height) = format_window_string(&text, message, 255 * FACTOR);
@@ -468,13 +527,17 @@ pub fn message_box(
     let button_height = text.line_height() + 2;
     let y = height - (bheight + 5 * FACTOR);
     let mut rects = Vec::new();
-    for (i, label) in buttons.iter().enumerate() {
-        let x = match (buttons.len(), i) {
-            (1, _) => (width - bwidth) >> 1,
-            (_, 0) => 10 * FACTOR,
-            _ => width - (bwidth + 10 * FACTOR),
+    for (i, label) in buttons.iter().enumerate().take(3) {
+        let (x, w) = match (buttons.len(), i) {
+            (1, _) => ((width - bwidth) >> 1, bwidth),
+            (_, 0) => (10 * FACTOR, bwidth),
+            (_, 1) => (width - (bwidth + 10 * FACTOR), bwidth),
+            _ => {
+                let w = text.width(label) + 8;
+                ((width - w) >> 1, w)
+            }
         };
-        let rect = (x, y, bwidth, button_height);
+        let rect = (x, y, w, button_height);
         // CCMessageBox turns a button on only when there are two.
         let lit = buttons.len() > 1 && i == current;
         let down = pressed == Some(i);

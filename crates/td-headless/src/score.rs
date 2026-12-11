@@ -249,12 +249,24 @@ pub fn map(
 fn parse_clicks(clicks: &[String]) -> Result<Vec<(u32, Key)>> {
     let mut keys = Vec::new();
     for spec in clicks {
-        let parse = || -> Option<(u32, Key)> {
+        let mut parse = || -> Option<(u32, Key)> {
             let (tick, at) = spec.split_once(':')?;
             let key = match at {
                 "up" => Key::Up,
                 "down" => Key::Down,
+                "left" => Key::Left,
+                "right" => Key::Right,
                 "return" => Key::Return,
+                "escape" => Key::Escape,
+                "backspace" => Key::Backspace,
+                "rclick" => Key::RightClick,
+                _ if at.starts_with("type=") => {
+                    let tick: u32 = tick.parse().ok()?;
+                    for (i, c) in at["type=".len()..].bytes().enumerate() {
+                        keys.push((tick + i as u32, Key::Char(c)));
+                    }
+                    return Some((tick, Key::Other));
+                }
                 _ => {
                     let (x, y) = at.split_once(',')?;
                     Key::Click(x.parse().ok()?, y.parse().ok()?)
@@ -262,7 +274,10 @@ fn parse_clicks(clicks: &[String]) -> Result<Vec<(u32, Key)>> {
             };
             Some((tick.parse().ok()?, key))
         };
-        keys.push(parse().with_context(|| format!("a click is TICK:X,Y, not {spec:?}"))?);
+        let key = parse().with_context(|| format!("a click is TICK:X,Y, not {spec:?}"))?;
+        if key.1 != Key::Other {
+            keys.push(key);
+        }
     }
     Ok(keys)
 }
@@ -311,5 +326,83 @@ pub fn finale(data: &mut GameData, out: &Path, shots: &[u32], clicks: &[String])
     let target = td_assets::finale::choose_target(&art, &mut host);
     println!("# target {target} (NODEND{target}) at tick {}", host.now);
     host.report();
+    Ok(())
+}
+
+/// Plays `scenario` for `ticks`, then opens the Options menu over it
+/// without a window, saving frames; games are saved to and loaded from
+/// `saves`.
+#[allow(clippy::too_many_arguments)]
+pub fn options(
+    data: &mut GameData,
+    scenario: &str,
+    ticks: u32,
+    saves: &Path,
+    out: &Path,
+    shots: &[u32],
+    clicks: &[String],
+) -> Result<()> {
+    use td_assets::options::{Choice, Mission, OptionsArt, Playing, game_options};
+    use td_assets::save::{FORMAT, SaveInfo, SavedGame};
+    let ui = td_assets::ui::UiArt::load(data)?;
+    let art = OptionsArt::load(data)?;
+    let (_, world, theater) = crate::run::run_lines(
+        data,
+        scenario,
+        ticks,
+        false,
+        ticks.max(1),
+        &CommandLog::default(),
+        None,
+    )?;
+    let briefing = td_assets::scenario_map::briefing(data, scenario)?;
+    let game = SavedGame {
+        seed: 1,
+        carry: 0,
+        ticks,
+        world,
+        view: None,
+    };
+    let mission = Mission {
+        playing: Playing {
+            info: SaveInfo {
+                format: FORMAT,
+                description: String::new(),
+                scenario: scenario.to_string(),
+                number: game.world.scenario.number,
+                house: game.world.scenario.player,
+            },
+            game: &game,
+        },
+        briefing: briefing.as_bytes(),
+        has_movie: true,
+    };
+    let mut host = Recorder {
+        now: 0,
+        shots,
+        out,
+        keys: parse_clicks(clicks)?,
+        limit: 100_000,
+        limit_key: Key::Other,
+        sounds: Vec::new(),
+    };
+    let choice = game_options(&ui, &art, &theater.palette, saves, &mission, &mut host);
+    let what = match choice {
+        Choice::Resume => "resume".to_string(),
+        Choice::Restate => "restate".to_string(),
+        Choice::Abort => "abort".to_string(),
+        Choice::Restart => "restart".to_string(),
+        Choice::Load(loaded) => {
+            let (info, saved) = *loaded;
+            format!(
+                "load {:?} ({}, tick {}, the same world as now: {})",
+                info.description,
+                info.scenario,
+                saved.ticks,
+                saved.world == game.world
+            )
+        }
+    };
+    println!("# {what} at tick {}", host.now);
     Ok(())
 }

@@ -10,7 +10,7 @@
 
 use std::ops::{Index, IndexMut};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Heap<T> {
     /// Every slot, used or not (C++ `Buffer` with `FreeFlag`).
     slots: Vec<Option<T>>,

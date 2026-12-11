@@ -17,6 +17,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PrimaryWindow;
 use td_assets::GameData;
 use td_assets::radar::RadarArt;
+use td_assets::save::{SaveInfo, SavedGame};
 use td_assets::scenario_map::{CELL_PIXELS, TheaterArt, briefing, load_map, movies};
 use td_assets::sidebar::SidebarArt;
 use td_formats::StringTable;
@@ -109,6 +110,8 @@ pub struct Campaign {
     pub choice: usize,
     /// A new game, begun by choosing this side: its first mission is next.
     pub new_game: Option<House>,
+    /// A saved game, to go on with next.
+    pub load: Option<Box<(SaveInfo, SavedGame)>>,
 }
 
 pub struct CampaignPlugin;
@@ -162,28 +165,41 @@ fn advance(
         low + (state % (high - low + 1).max(1) as u32) as i32
     };
     let new_game = campaign.new_game.take();
-    let names = match new_game {
-        // Scenario 1, east (INIT.CPP: `ScenDir = SCEN_DIR_EAST`).
-        Some(House::Good) => vec!["SCG01EA".to_string()],
-        Some(_) => vec!["SCB01EA".to_string()],
-        None => {
-            let data = RefCell::new(&mut sound.data);
-            let exists = |name: &str| data.borrow_mut().try_read(name).ok().flatten().is_some();
-            td_sim::campaign::next_missions(&game.world.scenario, &exists, &mut pick)
-        }
+    let loaded = campaign.load.take();
+    if let Some(loaded) = &loaded {
+        campaign.seed = loaded.1.seed;
+    }
+    let names = match (&loaded, new_game) {
+        (Some(loaded), _) => vec![loaded.0.scenario.clone()],
+        (None, new_game) => match new_game {
+            // Scenario 1, east (INIT.CPP: `ScenDir = SCEN_DIR_EAST`).
+            Some(House::Good) => vec!["SCG01EA".to_string()],
+            Some(_) => vec!["SCB01EA".to_string()],
+            None => {
+                let data = RefCell::new(&mut sound.data);
+                let exists = |name: &str| data.borrow_mut().try_read(name).ok().flatten().is_some();
+                td_sim::campaign::next_missions(&game.world.scenario, &exists, &mut pick)
+            }
+        },
     };
     let Some(name) = names.get(campaign.choice).or(names.first()) else {
         info!("the campaign is over");
         exit.write(AppExit::Success);
         return;
     };
-    let carry = if new_game.is_some() {
-        0
-    } else {
-        game.world.carry_over_money()
+    let carry = match (&loaded, new_game) {
+        (Some(loaded), _) => loaded.1.carry,
+        (None, Some(_)) => 0,
+        (None, None) => game.world.carry_over_money(),
     };
-    info!("on to {name}, carrying over {carry} credits");
-    let mission = match load_mission(
+    match &loaded {
+        Some(loaded) => info!(
+            "loading {:?}: {name} at tick {}",
+            loaded.0.description, loaded.1.ticks
+        ),
+        None => info!("on to {name}, carrying over {carry} credits"),
+    }
+    let mut mission = match load_mission(
         &mut sound.data,
         &ending_art.ui.strings,
         name,
@@ -198,6 +214,27 @@ fn advance(
         }
     };
 
+    // The mission as it starts, to start again from; a saved game in its
+    // place, its sidebar's pictures for what it can build.
+    let initial = mission.world.clone();
+    let mut ticks = 0;
+    let mut view = None;
+    let resumed = loaded.is_some();
+    if let Some(loaded) = loaded {
+        let (_, saved) = *loaded;
+        ticks = saved.ticks;
+        view = saved.view;
+        mission.world = saved.world;
+        match SidebarArt::load(
+            &mut sound.data,
+            &mission.world,
+            &mission.art.palette,
+            &ending_art.ui.strings,
+        ) {
+            Ok(art) => mission.sidebar_art = art,
+            Err(e) => warn!("the sidebar's pictures for the saved game: {e:#}"),
+        }
+    }
     for banner in &banners {
         commands.entity(banner).despawn();
     }
@@ -208,8 +245,9 @@ fn advance(
     let (width, height) = mission.size;
     map_size.0 = Vec2::new(width as f32, height as f32);
     for mut transform in &mut cameras {
-        transform.translation.x = 0.0;
-        transform.translation.y = 0.0;
+        let [x, y] = view.unwrap_or_default();
+        transform.translation.x = x;
+        transform.translation.y = y;
     }
     sidebar.reload(&mission.world, mission.sidebar_art, mission.radar_art);
     ending_art.palette = mission.art.palette.clone();
@@ -217,7 +255,7 @@ fn advance(
     if let Ok(mut window) = windows.single_mut() {
         window.title = format!("rustydawn: {}", mission.name);
     }
-    game.initial = mission.world.clone();
+    game.initial = initial;
     game.scenario = mission.name.clone();
     game.carry = carry;
     game.world = mission.world;
@@ -226,8 +264,14 @@ fn advance(
     game.movies = mission.movies;
     game.pending.clear();
     game.log = None;
-    game.ticks = 0;
+    game.ticks = ticks;
     game.dirty = true;
+    if resumed {
+        // A saved game goes on where it was, with whatever music comes.
+        music.queue(td_assets::theme::Song::PickAnother);
+        *ending = Ending::Playing;
+        return;
+    }
     *ending = queue.mission_start(
         &mut music,
         &sound.data,

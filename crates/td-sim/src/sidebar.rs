@@ -44,7 +44,7 @@ pub const MAX_BUILDABLES: usize = 30;
 /// building it, if any.
 ///
 /// port: SIDEBAR.H StripClass::BuildType
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Buildable {
     pub kind: BuildKind,
     pub id: i8,
@@ -61,7 +61,7 @@ impl Buildable {
 /// One of the sidebar's two strips.
 ///
 /// port: SIDEBAR.H StripClass
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Strip {
     pub buildables: Vec<Buildable>,
     /// Something on the strip is being built (C++ `IsBuilding`).
@@ -71,7 +71,7 @@ pub struct Strip {
 /// The player's sidebar: buildings, then soldiers and vehicles.
 ///
 /// port: SIDEBAR.H SidebarClass::Column
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Sidebar {
     pub columns: [Strip; 2],
 }

@@ -48,7 +48,7 @@ pub use weapons::{BULLETS, WARHEADS, WEAPONS};
 /// What a patch of ground is, for movement and building purposes.
 ///
 /// port: DEFINES.H LandType
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum LandType {
     Clear,
@@ -97,7 +97,7 @@ impl LandType {
 /// What an object's armor is made of, which decides how much each warhead hurts it.
 ///
 /// port: DEFINES.H ArmorType
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum ArmorType {
     /// Vulnerable to SA and HE.
@@ -115,7 +115,7 @@ pub enum ArmorType {
 /// A theater of operations: which art set a map uses.
 ///
 /// port: DEFINES.H TheaterType, CONST.CPP Theaters[]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Theater {
     Desert,
@@ -413,7 +413,7 @@ impl TerrainType {
 /// advancing every `rate` ticks.
 ///
 /// port: TYPE.H BuildingTypeClass::AnimControlType
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BuildingAnim {
     /// Starting frame (C++ `Start`).
     pub start: i16,
@@ -556,7 +556,7 @@ pub struct BuildingType {
 }
 
 /// What kind of object a factory builds (C++ `RTTIType`, as `BuildingTypeClass::ToBuild`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BuildKind {
     Building,
     Unit,
@@ -681,7 +681,7 @@ pub struct UnitType {
 /// How an object gets about.
 ///
 /// port: DEFINES.H SpeedType
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum SpeedType {
     Foot,

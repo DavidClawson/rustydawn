@@ -978,7 +978,14 @@ impl<'a> Show<'a> {
                         }
                     }
                 }
-                Key::Click(..) | Key::Up | Key::Down | Key::Other => {}
+                Key::Click(..)
+                | Key::RightClick
+                | Key::Up
+                | Key::Down
+                | Key::Left
+                | Key::Right
+                | Key::Escape
+                | Key::Other => {}
             }
         }
     }

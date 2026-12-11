@@ -20,7 +20,7 @@ use crate::target::Target;
 pub const FLIGHT_LEVEL: i32 = 24;
 
 /// Where a door is in opening or closing (C++ `DoorClass::State`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DoorState {
     #[default]
     Closed,
@@ -32,7 +32,7 @@ pub enum DoorState {
 /// A transport's door, which takes a few frames to open or close.
 ///
 /// port: DOOR.H DoorClass, DOOR.CPP
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Door {
     pub state: DoorState,
     /// The frame counter (C++ `Control`).
@@ -111,7 +111,7 @@ impl Door {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Aircraft {
     pub atype: i8,
     pub house: House,

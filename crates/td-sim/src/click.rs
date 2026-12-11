@@ -16,7 +16,7 @@ use crate::world::World;
 /// What a click would have a selected object do.
 ///
 /// port: DEFINES.H ActionType (the ones ported)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Action {
     None,
     /// Go there.

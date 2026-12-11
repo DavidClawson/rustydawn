@@ -211,3 +211,141 @@ fn the_ground_in_chunks_is_the_full_redraws() {
         }
     }
 }
+
+/// A game saved partway and loaded goes on exactly as it would have: the
+/// world reads back equal, and both play the same from there.
+#[test]
+fn a_saved_game_plays_on_as_it_would_have() {
+    use td_assets::save::{FORMAT, SaveInfo, SavedGame, read_save, write_save};
+    let Some(mut data) = data() else { return };
+    let dir = std::env::temp_dir().join(format!("rustydawn-saved-{}", std::process::id()));
+    let fight = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/oracle/scenarios/FIGHT.INI"
+    );
+    for (name, ticks) in [("SCG08EA", 6000), ("SCB05EA", 6000), (fight, 40)] {
+        let (mut world, _) = load_map(&mut data, name, 1).unwrap();
+        for _ in 0..ticks {
+            world.tick(&[]);
+        }
+        let info = SaveInfo {
+            format: FORMAT,
+            description: name.to_string(),
+            scenario: name.to_string(),
+            number: world.scenario.number,
+            house: world.scenario.player,
+        };
+        let saved = SavedGame {
+            seed: 1,
+            carry: 0,
+            ticks: 1500,
+            world: world.clone(),
+            view: None,
+        };
+        let path = dir.join(format!("SAVEGAME.{}", info.description.len()));
+        write_save(&path, &info, &saved).unwrap();
+        let (_, mut loaded) = read_save(&path).unwrap();
+        assert!(loaded == saved, "{name}: the world read back differently");
+        let before = world.clone();
+        for _ in 0..1500 {
+            world.tick(&[]);
+            loaded.world.tick(&[]);
+        }
+        if name == fight {
+            // Saved mid-battle: shots in the air, explosions under way.
+            assert!(before.bullets.iter().count() + before.anims.iter().count() > 0);
+            assert!(
+                world.units.iter().count() + world.infantry.iter().count()
+                    < before.units.iter().count() + before.infantry.iter().count(),
+                "nobody fell after the save"
+            );
+        }
+        assert!(
+            loaded.world == world,
+            "{name}: the loaded game went its own way"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Keys at set ticks, for a dialog with no one at it.
+struct Script {
+    now: u32,
+    keys: Vec<(u32, td_assets::show::Key)>,
+}
+
+impl td_assets::show::Host for Script {
+    fn tick(&mut self, _: &[u8], _: &td_formats::Palette) -> Vec<td_assets::show::Key> {
+        self.now += 1;
+        assert!(self.now < 10_000, "the dialog is still up");
+        self.keys
+            .iter()
+            .filter(|(t, _)| *t == self.now)
+            .map(|&(_, k)| k)
+            .collect()
+    }
+
+    fn play(&mut self, _: &'static str, _: u8) {}
+}
+
+/// The Options menu's Save Mission saves the game under the description
+/// typed, and its Load Mission gives the same game back.
+#[test]
+fn the_options_menu_saves_and_loads() {
+    use td_assets::options::{Choice, Mission, OptionsArt, Playing, game_options};
+    use td_assets::save::{FORMAT, SaveInfo, SavedGame, list_saves};
+    use td_assets::show::Key;
+    let Some(mut data) = data() else { return };
+    let ui = td_assets::ui::UiArt::load(&mut data).unwrap();
+    let art = OptionsArt::load(&mut data).unwrap();
+    let (mut world, theater) = load_map(&mut data, "SCG01EA", 1).unwrap();
+    for _ in 0..100 {
+        world.tick(&[]);
+    }
+    let game = SavedGame {
+        seed: 1,
+        carry: 0,
+        ticks: 100,
+        world,
+        view: Some([1.0, 2.0]),
+    };
+    let mission = Mission {
+        playing: Playing {
+            info: SaveInfo {
+                format: FORMAT,
+                description: String::new(),
+                scenario: "SCG01EA".into(),
+                number: 1,
+                house: House::Good,
+            },
+            game: &game,
+        },
+        briefing: b"",
+        has_movie: false,
+    };
+    let dir = std::env::temp_dir().join(format!("rustydawn-options-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // Save Mission, "Base 2" typed (with a slip), Return; then Load
+    // Mission and Return on the newest.
+    let mut keys = vec![(5, Key::Click(320, 167))];
+    for (i, c) in b"Base 23".iter().enumerate() {
+        keys.push((10 + i as u32, Key::Char(*c)));
+    }
+    keys.extend([
+        (20, Key::Backspace),
+        (21, Key::Char(b'!')),
+        (25, Key::Return),
+        (200, Key::Click(320, 147)),
+        (210, Key::Return),
+    ]);
+    let mut host = Script { now: 0, keys };
+    let choice = game_options(&ui, &art, &theater.palette, &dir, &mission, &mut host);
+    let Choice::Load(loaded) = choice else {
+        panic!("not loaded");
+    };
+    let (info, back) = *loaded;
+    assert_eq!(info.description, "Base 2");
+    assert!(back == game);
+    assert_eq!(list_saves(&dir).len(), 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

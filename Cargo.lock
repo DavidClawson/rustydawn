@@ -5163,6 +5163,9 @@ name = "td-assets"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "flate2",
+ "serde",
+ "serde_json",
  "td-data",
  "td-formats",
  "td-sim",
@@ -5171,6 +5174,9 @@ dependencies = [
 [[package]]
 name = "td-data"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "td-formats"
@@ -5209,6 +5215,7 @@ dependencies = [
 name = "td-sim"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "td-data",
  "td-formats",
  "thiserror 2.0.21",

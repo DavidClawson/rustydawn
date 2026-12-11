@@ -25,7 +25,7 @@ const BRIDGES: [u8; 4] = [165, 167, 169, 171];
 
 /// Where the scan has got to, and the cells it has noted (C++ `MapClass`
 /// `TiberiumScan`, `IsForwardScan`, `TiberiumGrowth`, `TiberiumSpread`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TiberiumScan {
     index: usize,
     is_forward: bool,

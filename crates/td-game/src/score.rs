@@ -57,6 +57,8 @@ pub(crate) enum Outcome {
     Front(crate::front::Outcome),
     /// One of the finale's.
     Finale(crate::finale::Outcome),
+    /// The Options menu's.
+    Options(td_assets::options::Choice),
 }
 
 /// A front of the game's or the finale's show is over: what came of it.
@@ -65,6 +67,7 @@ pub(crate) enum Outcome {
 pub(crate) enum ShowDone {
     Front(crate::front::Outcome),
     Finale(crate::finale::Outcome),
+    Options(td_assets::options::Choice),
 }
 
 /// The show under way.
@@ -73,6 +76,8 @@ struct Running {
     messages: Mutex<Receiver<Message>>,
     keys: Sender<Key>,
     image: Handle<Image>,
+    /// Over the game: colour 0 see-through, and nothing behind.
+    overlay: bool,
 }
 
 /// A full-screen show's picture (the score screen's, a movie's), and the
@@ -213,6 +218,27 @@ pub(crate) fn start_show(
     screens: &Query<Entity, With<ScreenSprite>>,
     show: impl FnOnce(&mut ThreadHost) -> Outcome + Send + 'static,
 ) {
+    spawn_show(commands, images, screens, false, show);
+}
+
+/// Starts a show over the game, as a dialog: colour 0 see-through, the
+/// game showing through it.
+pub(crate) fn start_overlay(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    screens: &Query<Entity, With<ScreenSprite>>,
+    show: impl FnOnce(&mut ThreadHost) -> Outcome + Send + 'static,
+) {
+    spawn_show(commands, images, screens, true, show);
+}
+
+fn spawn_show(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    screens: &Query<Entity, With<ScreenSprite>>,
+    overlay: bool,
+    show: impl FnOnce(&mut ThreadHost) -> Outcome + Send + 'static,
+) {
     let (messages, from_show) = channel();
     let (to_show, keys) = channel();
     std::thread::spawn(move || {
@@ -238,13 +264,15 @@ pub(crate) fn start_show(
     for entity in screens {
         commands.entity(entity).despawn();
     }
-    commands.spawn((
-        Sprite::from_color(Color::BLACK, Vec2::ONE),
-        Transform::from_xyz(0.0, 0.0, 8.0),
-        RenderLayers::layer(UI_LAYER),
-        ScreenSprite,
-        Backdrop,
-    ));
+    if !overlay {
+        commands.spawn((
+            Sprite::from_color(Color::BLACK, Vec2::ONE),
+            Transform::from_xyz(0.0, 0.0, 8.0),
+            RenderLayers::layer(UI_LAYER),
+            ScreenSprite,
+            Backdrop,
+        ));
+    }
     commands.spawn((
         Sprite::from_image(image.clone()),
         Transform::from_xyz(0.0, 0.0, 8.5),
@@ -255,6 +283,7 @@ pub(crate) fn start_show(
         messages: Mutex::new(from_show),
         keys: to_show,
         image,
+        overlay,
     });
 }
 
@@ -325,6 +354,9 @@ fn input(
             LogicalKey::Enter => Key::Return,
             LogicalKey::ArrowUp => Key::Up,
             LogicalKey::ArrowDown => Key::Down,
+            LogicalKey::ArrowLeft => Key::Left,
+            LogicalKey::ArrowRight => Key::Right,
+            LogicalKey::Escape => Key::Escape,
             LogicalKey::Space => Key::Char(b' '),
             LogicalKey::Character(s) => match s.as_bytes() {
                 [c] if c.is_ascii() => Key::Char(*c),
@@ -342,6 +374,7 @@ fn input(
                 let p = (at - corner) / sidebar.scale;
                 Key::Click(p.x.floor() as i32, p.y.floor() as i32)
             }
+            (MouseButton::Right, _) => Key::RightClick,
             _ => Key::Other,
         };
         let _ = running.keys.send(key);
@@ -382,9 +415,16 @@ fn show(
     if let Some((pixels, palette)) = latest
         && let Some(mut image) = images.get_mut(&running.image)
     {
-        image.data = Some(palette.to_rgba(&pixels, false));
+        image.data = Some(palette.to_rgba(&pixels, running.overlay));
     }
-    if let Some(Outcome::Front(outcome)) = done {
+    if let Some(Outcome::Options(choice)) = done {
+        for entity in &sprites {
+            commands.entity(entity).despawn();
+        }
+        images.remove(&running.image);
+        commands.remove_resource::<Running>();
+        commands.insert_resource(ShowDone::Options(choice));
+    } else if let Some(Outcome::Front(outcome)) = done {
         commands.remove_resource::<Running>();
         commands.insert_resource(ShowDone::Front(outcome));
     } else if let Some(Outcome::Finale(outcome)) = done {

@@ -11,6 +11,28 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: Saving and loading
+
+![The Options menu over a paused mission: Load, Save and Delete Mission, Game Controls, Abort Mission, Resume Mission and Restate](devlog/2026-12-11-options.png)
+
+The Options tab works now. Clicking it, or pressing Space or Escape,
+pauses the game and brings up the original's Options menu over the
+battlefield. From there you can save the mission under a name you type,
+load a saved one, delete old saves, see the objective again (with its
+briefing movie), or abort or restart the mission. The main menu's Load
+Mission works too, and `--load 3` starts straight into save number 3.
+
+A saved game picks up exactly where it left off. A test saves missions
+partway, including one in the middle of a battle with shots in the air,
+loads them back, and checks that the game then plays on tick for tick
+the same as if it had never been saved. A save is about 40 KB.
+
+The dialogs are ported from the 1995 code: the same boxes, buttons,
+scrolling list and description box, even "(old)" beside saves this
+version can't load. One 1995 bug is fixed, as the Remaster fixed it: in
+the "abort the mission?" box, Cancel used to restart the mission just as
+Restart did. Game Controls (speed, scrolling, sound) comes next.
+
 ## 2026-12-11: Bevy draws the map
 
 Until today the game drew its map the 1995 way: every frame, the whole

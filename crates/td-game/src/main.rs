@@ -25,6 +25,7 @@ mod live;
 mod map_camera;
 mod movie;
 mod music;
+mod options;
 mod render;
 mod score;
 mod sidebar;
@@ -32,7 +33,7 @@ mod sound;
 
 #[derive(Parser)]
 #[command(
-    about = "rustydawn: starts at the title and main menu, or plays the scenario named; then the campaign's next missions (Escape skips a movie; OK starts a mission after its briefing; left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; the radar: left click looks there or sends the selection, right click or Map zooms; Repair or Sell, then a left click on a building (or wall) repairs or sells it, right click to stop; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
+    about = "rustydawn: starts at the title and main menu, or plays the scenario named; then the campaign's next missions (Escape skips a movie; OK starts a mission after its briefing; the Options tab, Space or Escape open the Options menu (save, load, restart, abort); left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; the radar: left click looks there or sends the selection, right click or Map zooms; Repair or Sell, then a left click on a building (or wall) repairs or sells it, right click to stop; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
 )]
 struct Cli {
     /// Scenario to play, e.g. SCG01EA (GDI mission 1) or SCB05EA, or a path to
@@ -68,6 +69,10 @@ struct Cli {
     /// replay) to another file beside it, named with -2, -3 and so on.
     #[arg(long)]
     record: Option<PathBuf>,
+    /// Go on with a saved game: its number (`3` for SAVEGAME.003, in the
+    /// saves folder) or its file.
+    #[arg(long)]
+    load: Option<String>,
     /// Things step from place to place each tick, as in 1995, instead of
     /// gliding between ticks.
     #[arg(long)]
@@ -173,13 +178,26 @@ fn main() -> Result<()> {
         game,
         cursors,
         ending,
-        sound,
+        mut sound,
         sidebar,
         front: front_art,
     } = load(&cli)?;
     let mut queue = movie::MovieQueue::default();
     let mut music = music::Music::new(&sound.data);
-    let start = if front_art.is_some() {
+    let loaded = match &cli.load {
+        Some(which) => {
+            let path = match which.parse::<u32>() {
+                Ok(id) => td_assets::save::save_path(&options::saves_dir(), id),
+                Err(_) => PathBuf::from(which),
+            };
+            Some(Box::new(td_assets::save::read_save(&path)?))
+        }
+        None => None,
+    };
+    let options_art = options::OptionsRes::load(&mut sound.data)?;
+    let start = if loaded.is_some() {
+        ending::Ending::Advance
+    } else if front_art.is_some() {
         front::start(&mut queue, &sound.data)
     } else if cli.no_briefing {
         music.queue(td_assets::theme::Song::Theme(td_assets::theme::AOI));
@@ -233,7 +251,10 @@ fn main() -> Result<()> {
         seed: cli.seed,
         choice: 0,
         new_game: None,
+        load: loaded,
     })
+    .insert_resource(options_art)
+    .add_plugins(options::OptionsPlugin)
     .insert_resource(start)
     .insert_resource(queue)
     .insert_resource(music)

@@ -725,7 +725,7 @@ pub const MASTER_DO_CONTROLS: [DoControl; DO_COUNT] = [
     dc(true,  false, false, 2), // DO_PLEAD_DEATH
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Infantry {
     pub itype: i8,
     pub house: House,

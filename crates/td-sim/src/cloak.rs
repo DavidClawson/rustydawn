@@ -15,7 +15,7 @@ use crate::world::World;
 /// Where an object is in cloaking.
 ///
 /// port: DEFINES.H CloakType
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Cloak {
     Uncloaked,
     Cloaking,

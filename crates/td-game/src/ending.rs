@@ -70,6 +70,8 @@ pub enum Ending {
     Front(crate::front::Step),
     /// The campaign's end (see [`crate::finale`]).
     Finale(crate::finale::Step),
+    /// The Options menu is up, the game paused (see [`crate::options`]).
+    Options,
 }
 
 impl Ending {
@@ -225,7 +227,8 @@ fn start_banner(
         | Ending::Advance
         | Ending::Movie
         | Ending::Front(_)
-        | Ending::Finale(_) => {}
+        | Ending::Finale(_)
+        | Ending::Options => {}
     }
 }
 

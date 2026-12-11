@@ -59,7 +59,8 @@ const OUT_OF_WEAPON_FACTORY: i32 = 66;
 const DIR_SW: crate::dir::Dir = 160;
 
 /// Something a factory can make.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(into = "crate::save::SavedType", try_from = "crate::save::SavedType")]
 pub enum Product {
     Infantry(&'static InfantryType),
     Unit(&'static UnitType),
@@ -166,7 +167,7 @@ impl Product {
 /// One item being built, for one house.
 ///
 /// port: FACTORY.H FactoryClass
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Factory {
     pub house: House,
     /// The item, made at once and kept in limbo until it is let out (C++

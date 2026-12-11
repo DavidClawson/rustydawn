@@ -46,7 +46,7 @@ const WEAPON_FLAME_TONGUE: i8 = 6;
 pub(crate) const MPH_LIGHT_SPEED: u32 = 255;
 
 /// The movement state soldiers and vehicles share (C++ FootClass members).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Foot {
     /// The next moves towards the destination, [`END`] after the last (C++
     /// `Path`).
