@@ -34,6 +34,11 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 dbg_macro = "warn"
 
+[profile.dev]
+# Our code lightly optimized: unoptimized, drawing the map and the sidebar
+# every frame held td-game to about 8 frames a second. It stays debuggable.
+opt-level = 1
+
 [profile.dev.package."*"]
-# Dependencies (Bevy especially) are much faster optimized; our code stays debuggable.
+# Dependencies (Bevy especially) are much faster optimized.
 opt-level = 2
