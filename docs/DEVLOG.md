@@ -41,7 +41,11 @@ Aircraft don't lift the shroud, a surprise when first noticed. It turns
 out to be the original: every aircraft's sight range is 0, and nothing
 in their code looks around as they fly, so an Orca over unexplored
 ground shows nothing and can't be seen there. (For this clip the map
-has a communications centre in the middle to uncover the route.)
+has a communications centre in the middle to uncover the route.) Later
+games let aircraft see, and a transport flying in could find a SAM site
+the hard way, so that's now an extra: **Aircraft Sight**, in Extras (or
+`--aircraft-sight`), lets your aircraft see 3 cells around them as they
+fly, mapping the ground under their route.
 
 Since the last entry, too: the game opens maximized, remembers its
 window and zooms out to half size, and the hovercraft carries its

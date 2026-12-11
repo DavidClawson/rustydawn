@@ -224,7 +224,13 @@ impl World {
             a.body_facing = a.facing;
         }
         a.body_facing.rotation_adjust(rot);
+        let was = self.aircraft[id].cell();
         self.aircraft_physics(id);
+        // Not in the original: with the aircraft sight extra, a move into
+        // a new cell looks around (as a vehicle does).
+        if self.rules.aircraft_sight && self.aircraft[id].cell() != was {
+            self.look(object, false);
+        }
 
         let a = &self.aircraft[id];
         if a.door.is_closed() && (a.is_landing || a.is_taking_off) {

@@ -52,7 +52,8 @@ fn extras_path() -> Option<PathBuf> {
 }
 
 /// The extras from `extras.ini`'s lines (`look=night`, `fog=on`,
-/// `night=night-vision`, `suppression=on`); anything else is left as by default.
+/// `night=night-vision`, `suppression=on`, `aircraft-sight=on`); anything
+/// else is left as by default.
 fn read_extras(text: &str) -> Extras {
     let mut extras = Extras::default();
     let level = |v: &str| match v {
@@ -66,6 +67,7 @@ fn read_extras(text: &str) -> Extras {
             Some(("fog", v)) => extras.fog = v.trim() == "on",
             Some(("night", v)) => extras.night = level(v.trim()),
             Some(("suppression", v)) => extras.suppression = v.trim() == "on",
+            Some(("aircraft-sight", v)) => extras.aircraft_sight = v.trim() == "on",
             _ => {}
         }
     }
@@ -82,10 +84,11 @@ fn write_extras(extras: &Extras) -> String {
     };
     format!(
         "# rustydawn's extras, as last chosen in the Options menu's Extras.\n\
-         look={look}\nfog={}\nnight={}\nsuppression={}\n",
+         look={look}\nfog={}\nnight={}\nsuppression={}\naircraft-sight={}\n",
         on_off(extras.fog),
         level(extras.night),
-        on_off(extras.suppression)
+        on_off(extras.suppression),
+        on_off(extras.aircraft_sight)
     )
 }
 
@@ -204,6 +207,7 @@ mod tests {
                 fog: true,
                 night: 1,
                 suppression: true,
+                aircraft_sight: true,
             },
         ] {
             assert_eq!(read_extras(&write_extras(&extras)), extras);

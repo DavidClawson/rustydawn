@@ -676,7 +676,8 @@ pub struct CommandLog {
     pub rules: crate::fog::Rules,
 }
 
-/// A `rules` line's words (`fog`, `night`, `night-vision`, or `none`).
+/// A `rules` line's words (`fog`, `night`, `night-vision`, `suppression`,
+/// `aircraft-sight`, or `none`).
 fn parse_rules<'a>(words: impl Iterator<Item = &'a str>) -> Result<crate::fog::Rules, String> {
     let mut rules = crate::fog::Rules::default();
     for word in words {
@@ -685,6 +686,7 @@ fn parse_rules<'a>(words: impl Iterator<Item = &'a str>) -> Result<crate::fog::R
             "night" => rules.night = true,
             "night-vision" => rules.night_vision = true,
             "suppression" => rules.suppression = true,
+            "aircraft-sight" => rules.aircraft_sight = true,
             "none" => {}
             _ => return Err(format!("unknown rule {word}")),
         }

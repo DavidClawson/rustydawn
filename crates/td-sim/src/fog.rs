@@ -105,7 +105,15 @@ pub struct Rules {
     /// (see `World::suppress`). Day or night, fog or none.
     #[serde(default)]
     pub suppression: bool,
+    /// Aircraft sight: the player's aircraft map the ground within
+    /// [`AIRCRAFT_SIGHT`] cells as they fly, and see that far in the fog.
+    /// (In the original, every aircraft's sight is 0.)
+    #[serde(default)]
+    pub aircraft_sight: bool,
 }
+
+/// How far aircraft see, in cells, with [`Rules::aircraft_sight`].
+pub const AIRCRAFT_SIGHT: u8 = 3;
 
 impl Rules {
     /// What the player's side sees is worked out: fog of war, or night.
@@ -132,6 +140,9 @@ impl Rules {
         }
         if self.suppression {
             words.push("suppression");
+        }
+        if self.aircraft_sight {
+            words.push("aircraft-sight");
         }
         words
     }
@@ -337,6 +348,7 @@ impl World {
             ObjectRef::Unit(i) => self.units[i].class().sight_range,
             ObjectRef::Infantry(i) => self.infantry[i].class().sight_range,
             ObjectRef::Building(i) => self.buildings[i].class().sight_range,
+            ObjectRef::Aircraft(_) if self.rules.aircraft_sight => AIRCRAFT_SIGHT,
             ObjectRef::Aircraft(_) => 0,
             _ => return (0, 0),
         };

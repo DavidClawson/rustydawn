@@ -2301,4 +2301,14 @@ are parked in `docs/IDEAS.md` until one is taken up.
     (136 of 138 for 300 ticks, as before) still match.
   - Not ported yet: the repair bay, the primary factory, and the computer
     building aircraft.
+- **Aircraft sight (2026-12-11):** opt-in, not in the original, where
+  every aircraft's sight range is 0 and nothing in AIRCRAFT.CPP looks.
+  `Rules::aircraft_sight` (`--aircraft-sight`, `rules aircraft-sight`,
+  Extras' fifth row, `aircraft-sight=on` in `extras.ini`): the player's
+  aircraft look `AIRCRAFT_SIGHT` (3) cells around them when revealed and
+  on each move into a new cell (`look`, as a vehicle does, but a whole
+  look each time), and see that far in the fog (or their weapon's reach,
+  if further, as before). Off, nothing changes: the test maps and the
+  SCG01EA playthrough match as before. On AIRORDER, 482 cells are mapped
+  by tick 1800 against 121.
 

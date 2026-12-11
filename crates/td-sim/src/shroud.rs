@@ -514,8 +514,12 @@ impl World {
     /// `incremental` look (a soldier stepping into a new cell) only maps the
     /// sight circle's rim.
     ///
+    /// Aircraft don't look in the original (their sight is 0); with the
+    /// aircraft sight extra, they do, as far as
+    /// [`AIRCRAFT_SIGHT`](crate::fog::AIRCRAFT_SIGHT).
+    ///
     /// port: UNIT.CPP UnitClass::Look, INFANTRY.CPP InfantryClass::Look,
-    /// BUILDING.CPP BuildingClass::Look (aircraft and trees don't look)
+    /// BUILDING.CPP BuildingClass::Look (trees don't look)
     pub(crate) fn look(&mut self, object: ObjectRef, incremental: bool) {
         let (house, cell, range) = match object {
             ObjectRef::Unit(i) => {
@@ -535,6 +539,10 @@ impl World {
                 // Buildings look whoever owns them; only the player's ever do.
                 self.sight_from(b.house, coord_cell(b.center_coord()), range, false);
                 return;
+            }
+            ObjectRef::Aircraft(i) if self.rules.aircraft_sight => {
+                let a = &self.aircraft[i];
+                (a.house, a.cell(), crate::fog::AIRCRAFT_SIGHT)
             }
             ObjectRef::Terrain(_)
             | ObjectRef::Aircraft(_)

@@ -123,6 +123,10 @@ struct Cli {
     /// slower and wilder until it lets up.
     #[arg(long)]
     suppression: bool,
+    /// An extra the original never had: your aircraft see 3 cells around
+    /// them as they fly (in 1995 they saw nothing).
+    #[arg(long)]
+    aircraft_sight: bool,
     /// With `--lighting`: light in whole map pixels and a few steps, like
     /// the art, instead of smooth gradients (Shift+`L` while playing).
     #[arg(long)]
@@ -207,6 +211,7 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
         night: cli.night,
         night_vision: cli.night_vision,
         suppression: cli.suppression,
+        aircraft_sight: cli.aircraft_sight,
     };
     map.rules = match &log {
         Some(log) => td_sim::fog::Rules {
@@ -214,6 +219,7 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
             night: flags.night || log.rules.night,
             night_vision: flags.night_vision || log.rules.night_vision,
             suppression: flags.suppression || log.rules.suppression,
+            aircraft_sight: flags.aircraft_sight || log.rules.aircraft_sight,
         },
         None if flags != td_sim::fog::Rules::default() => flags,
         None => fog::extras_rules(&prefs.extras),

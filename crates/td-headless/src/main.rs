@@ -269,6 +269,10 @@ enum Command {
         /// suppression`).
         #[arg(long)]
         suppression: bool,
+        /// Play with aircraft sight: your aircraft see 3 cells around them
+        /// (`rules aircraft-sight`).
+        #[arg(long)]
+        aircraft_sight: bool,
     },
 }
 
@@ -441,6 +445,7 @@ fn main() -> Result<()> {
             night,
             night_vision,
             suppression,
+            aircraft_sight,
         } => {
             let mut data = open_data(cli.data)?;
             // A campaign name, or a path to a scenario's .INI file.
@@ -463,6 +468,7 @@ fn main() -> Result<()> {
             log.rules.night |= night;
             log.rules.night_vision |= night_vision;
             log.rules.suppression |= suppression;
+            log.rules.aircraft_sight |= aircraft_sight;
             run::run(
                 &mut data,
                 &scenario,
