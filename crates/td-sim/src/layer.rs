@@ -5,7 +5,7 @@
 use crate::coord::Coordinate;
 
 /// Which object a layer entry refers to: its slot in the matching heap.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ObjectRef {
     Terrain(usize),
     Unit(usize),

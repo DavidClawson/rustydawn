@@ -784,6 +784,29 @@ pub fn draw_placement(
     }
 }
 
+/// A placement mark (`TRANS.ICN`'s icon: 0 where the building may go, 2
+/// where not) as RGBA, with its width and height.
+pub fn stamp_rgba(
+    trans: &td_formats::IconSet,
+    icon: u8,
+    palette: &td_formats::Palette,
+) -> Option<(u32, u32, Vec<u8>)> {
+    let stamp = trans.stamp(icon)?;
+    let rgba = stamp
+        .pixels
+        .iter()
+        .flat_map(|&p| {
+            if p == 0 && stamp.transparent {
+                [0; 4]
+            } else {
+                let [r, g, b] = palette.rgb8(p);
+                [r, g, b, 255]
+            }
+        })
+        .collect();
+    Some((u32::from(trans.width()), u32::from(trans.height()), rgba))
+}
+
 /// The strips' top-left corners on the 640-wide screen.
 ///
 /// port: SIDEBAR.CPP SidebarClass::One_Time

@@ -51,7 +51,7 @@ use td_sim::map::CellNumber;
 use td_sim::sidebar::Construction;
 use td_sim::world::World;
 
-use crate::live::{Game, MapImage, cursor_world, map_pixel};
+use crate::live::{Game, cursor_world, map_pixel};
 use crate::map_camera::{MapCamera, MapView};
 use crate::sound::UiSounds;
 
@@ -68,7 +68,7 @@ pub struct Sidebar {
     /// The map's view, for the radar's corners.
     pub(crate) tactical: Tactical,
     /// `TRANS.ICN`: the placement cursor's hatching.
-    trans: IconSet,
+    pub(crate) trans: IconSet,
     image: Handle<Image>,
     /// Window pixels to a pixel of the original's screen.
     pub(crate) scale: f32,
@@ -433,8 +433,7 @@ fn placement(
     camera: Single<(&Camera, &GlobalTransform), With<MapCamera>>,
     mouse: Res<ButtonInput<MouseButton>>,
     map_view: Res<MapView>,
-    images: Res<Assets<Image>>,
-    map_image: Res<MapImage>,
+    map_size: Res<crate::map_camera::MapSize>,
     mut sidebar: ResMut<Sidebar>,
     mut game: ResMut<Game>,
 ) {
@@ -448,9 +447,7 @@ fn placement(
         game.dirty = true;
         return;
     }
-    let size = images
-        .get(&map_image.0)
-        .map_or(Vec2::ZERO, |i| i.size().as_vec2());
+    let size = map_size.0;
     let (camera, transform) = *camera;
     let pixel = over_map
         .then(|| cursor_world(&window, camera, transform))
@@ -512,14 +509,11 @@ fn track_view(
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Transform, &Projection), With<MapCamera>>,
     map_view: Res<MapView>,
-    images: Res<Assets<Image>>,
-    map_image: Res<MapImage>,
+    map_size: Res<crate::map_camera::MapSize>,
     game: Res<Game>,
     mut sidebar: ResMut<Sidebar>,
 ) {
-    let picture = images
-        .get(&map_image.0)
-        .map_or(Vec2::ZERO, |i| i.size().as_vec2());
+    let picture = map_size.0;
     let (transform, projection) = *camera;
     let Some(tactical) = view_of(
         &game.world,
@@ -571,8 +565,7 @@ fn radar_input(
     mouse: Res<ButtonInput<MouseButton>>,
     mut camera: Single<(&mut Transform, &Projection), With<MapCamera>>,
     map_view: Res<MapView>,
-    images: Res<Assets<Image>>,
-    map_image: Res<MapImage>,
+    map_size: Res<crate::map_camera::MapSize>,
     mut sidebar: ResMut<Sidebar>,
     mut game: ResMut<Game>,
     ending: Res<crate::ending::Ending>,
@@ -617,9 +610,7 @@ fn radar_input(
     }
     let (lx, ly) = sidebar.view.radar.centre_on(&game.world, &tactical, cell);
     // The view's new top-left, from leptons to the map picture's pixels.
-    let picture = images
-        .get(&map_image.0)
-        .map_or(Vec2::ZERO, |i| i.size().as_vec2());
+    let picture = map_size.0;
     let (transform, projection) = &mut *camera;
     let Projection::Orthographic(ortho) = &**projection else {
         return;

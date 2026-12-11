@@ -11,6 +11,26 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: Bevy draws the map
+
+Until today the game drew its map the 1995 way: every frame, the whole
+battlefield was painted pixel by pixel into one big picture, which was
+then handed to the graphics card. Now the graphics card does the drawing.
+The ground is cut into tiles that are painted once and only repainted
+when something changes there, such as a crater, a wall or Tiberium
+spreading. Every unit, building, explosion and bullet is a sprite of its
+own. Drawing the map now takes about 0.2 ms a tick instead of about 6,
+which leaves plenty of room for bigger screens and, later, the
+Remaster's HD art.
+
+Two things look a little different. Units glide smoothly between the
+game's 15 steps a second instead of hopping, though the game itself
+moves them exactly as before. And shadows and the dark edge of the
+shroud are now see-through, as dark as the original's but without its
+slight olive tint. If you'd rather have it the 1995 way, `--stepped`
+turns the gliding off and `--classic-drawing` brings back the exact
+original picture.
+
 ## 2026-12-11: The endings
 
 ![Nod's last choice: a satellite's view of the White House, the Eiffel Tower, Big Ben and the Brandenburg Gate in four parts, "Select a target" beneath](devlog/2026-12-11-endings.png)

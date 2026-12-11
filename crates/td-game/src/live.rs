@@ -1,6 +1,6 @@
 //! The game running: the simulation ticks at the original's game speed (15
-//! a second by default), the map picture is redrawn after each tick with the
-//! reference renderer, and the mouse gives orders.
+//! a second by default), the map is drawn again after each tick (see
+//! [`crate::render`]), and the mouse gives orders.
 //!
 //! - Left click on one of your units or buildings: select it (shift adds it to
 //!   the selection).
@@ -17,7 +17,7 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use td_assets::scenario_map::{TheaterArt, playable_rgba, render_view};
+use td_assets::scenario_map::TheaterArt;
 use td_sim::command::{Command, CommandLog};
 use td_sim::coord::xy_coord;
 use td_sim::layer::ObjectRef;
@@ -193,13 +193,9 @@ fn numbered(path: &std::path::Path, count: u32) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// The map picture's image.
-#[derive(Resource)]
-pub struct MapImage(pub Handle<Image>);
-
-/// The sprite the map picture is drawn on.
-#[derive(Component)]
-pub struct MapSprite;
+/// The game's systems that run each frame, the map's drawing last.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LiveSet;
 
 pub struct LivePlugin;
 
@@ -208,7 +204,12 @@ impl Plugin for LivePlugin {
         app.insert_resource(Time::<Fixed>::from_seconds(tick_seconds(DEFAULT_SPEED)))
             .add_systems(FixedUpdate, tick)
             .init_resource::<Drag>()
-            .add_systems(Update, (toggle_pause, click, draw_band, redraw).chain());
+            .add_systems(
+                Update,
+                (toggle_pause, click, draw_band, crate::render::draw)
+                    .chain()
+                    .in_set(LiveSet),
+            );
     }
 }
 
@@ -320,8 +321,7 @@ pub(crate) fn click(
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform, &Projection), With<MapCamera>>,
     map_view: Res<MapView>,
-    images: Res<Assets<Image>>,
-    map_image: Res<MapImage>,
+    map_size: Res<crate::map_camera::MapSize>,
     mut drag: ResMut<Drag>,
     mut sidebar: ResMut<crate::sidebar::Sidebar>,
     mut game: ResMut<Game>,
@@ -336,10 +336,7 @@ pub(crate) fn click(
     else {
         return;
     };
-    let Some(image) = images.get(&map_image.0) else {
-        return;
-    };
-    let size = image.size().as_vec2();
+    let size = map_size.0;
     let Some(world) = cursor_world(window, camera, camera_transform) else {
         return;
     };
@@ -472,24 +469,6 @@ fn draw_band(drag: Res<Drag>, cameras: Query<&Projection, With<MapCamera>>, mut 
     let center = (start + drag.now) / 2.0;
     let size = (drag.now - start).abs();
     gizmos.rect_2d(Isometry2d::from_translation(center), size, Color::WHITE);
-}
-
-fn redraw(
-    mut game: ResMut<Game>,
-    map_image: Res<MapImage>,
-    sidebar: Res<crate::sidebar::Sidebar>,
-    mut images: ResMut<Assets<Image>>,
-) {
-    if !game.dirty {
-        return;
-    }
-    game.dirty = false;
-    let mut page = render_view(&game.world, &game.art, Some(game.world.scenario.player));
-    sidebar.draw_placement(&game.world, &mut page);
-    let (_, _, rgba) = playable_rgba(&page, &game.world.bounds, &game.art.palette);
-    if let Some(mut image) = images.get_mut(&map_image.0) {
-        image.data = Some(rgba);
-    }
 }
 
 #[cfg(test)]

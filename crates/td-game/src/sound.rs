@@ -16,7 +16,8 @@ use td_assets::GameData;
 use td_assets::audio::{Audio, Mixer, OUTPUT_RATE, View};
 use td_sim::coord::xy_coord;
 
-use crate::live::{Game, MapImage};
+use crate::live::Game;
+use crate::map_camera::MapSize;
 use crate::map_camera::{MapCamera, MapView};
 
 /// Stereo frames mixed at a time: about 23 ms.
@@ -182,13 +183,11 @@ fn hear(
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&GlobalTransform, &Projection), With<MapCamera>>,
     map_view: Res<MapView>,
-    images: Res<Assets<Image>>,
-    map_image: Res<MapImage>,
+    map_size: Res<MapSize>,
 ) {
     let mut heard = game.world.take_sounds();
     heard.append(&mut ui.0);
-    let view = view(&game, &windows, &cameras, &map_view, &images, &map_image)
-        .unwrap_or(View::everything());
+    let view = view(&game, &windows, &cameras, &map_view, map_size.0).unwrap_or(View::everything());
     let Ok(mut mixer) = mixer.0.lock() else {
         return;
     };
@@ -208,15 +207,13 @@ fn view(
     windows: &Query<&Window, With<PrimaryWindow>>,
     cameras: &Query<(&GlobalTransform, &Projection), With<MapCamera>>,
     map_view: &MapView,
-    images: &Assets<Image>,
-    map_image: &MapImage,
+    size: Vec2,
 ) -> Option<View> {
     let window = windows.single().ok()?;
     let (transform, projection) = cameras.single().ok()?;
     let Projection::Orthographic(ortho) = projection else {
         return None;
     };
-    let size = images.get(&map_image.0)?.size().as_vec2();
     let centre = transform.translation().truncate();
     let shown = if map_view.0.is_empty() {
         window.size()

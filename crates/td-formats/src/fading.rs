@@ -123,6 +123,9 @@ pub struct TranslucentColor {
 pub struct TranslucentTable {
     rows: Vec<[u8; 256]>,
     row_of: [u8; 256],
+    /// Each row's colour, and how much it darkens (or tints) toward it,
+    /// out of 255, as measured (see [`measured_strength`]).
+    fades: Vec<(u8, u8)>,
 }
 
 impl TranslucentTable {
@@ -133,7 +136,16 @@ impl TranslucentTable {
             row_of[usize::from(c.source)] = index as u8;
             rows.push(conquer_build_fading_table(palette, c.dest, c.fading));
         }
-        Self { rows, row_of }
+        let fades = colors
+            .iter()
+            .zip(&rows)
+            .map(|(c, row)| (c.dest, measured_strength(palette, c.dest, row)))
+            .collect();
+        Self {
+            rows,
+            row_of,
+            fades,
+        }
     }
 
     /// [`TranslucentTable::build`] with the library's general fading tables.
@@ -146,7 +158,16 @@ impl TranslucentTable {
             row_of[usize::from(c.source)] = index as u8;
             rows.push(build_fading_table(palette, c.dest, c.fading));
         }
-        Self { rows, row_of }
+        let fades = colors
+            .iter()
+            .zip(&rows)
+            .map(|(c, row)| (c.dest, measured_strength(palette, c.dest, row)))
+            .collect();
+        Self {
+            rows,
+            row_of,
+            fades,
+        }
     }
 
     /// A table where every shape colour darkens (or tints) what's beneath
@@ -156,9 +177,22 @@ impl TranslucentTable {
     pub fn uniform(palette: &Palette, dest: u8, fading: u32) -> Self {
         let mut row_of = [0; 256];
         row_of[0] = 0xFF;
+        let row = conquer_build_fading_table(palette, dest, fading);
+        let fades = vec![(dest, measured_strength(palette, dest, &row))];
         Self {
-            rows: vec![conquer_build_fading_table(palette, dest, fading)],
+            rows: vec![row],
             row_of,
+            fades,
+        }
+    }
+
+    /// If `shape_pixel` is a translucent colour: the colour it darkens (or
+    /// tints) what's beneath toward, and by how much, out of 255. A
+    /// renderer that blends can use this in place of the table.
+    pub fn fade_of(&self, shape_pixel: u8) -> Option<(u8, u8)> {
+        match self.row_of[usize::from(shape_pixel)] {
+            0xFF => None,
+            row => self.fades.get(usize::from(row)).copied(),
         }
     }
 
@@ -173,6 +207,31 @@ impl TranslucentTable {
             row => self.rows[usize::from(row)][usize::from(under)],
         }
     }
+}
+
+/// How far a fading table takes the palette toward `dest`, out of 255: the
+/// table picks the nearest colour the palette has, so it can fall well
+/// short of what it was asked (the darkest shroud, asked for 250/256 of
+/// the way to black, ends up about three quarters of the way). Measured
+/// over the palette's colours, the brighter counting for more.
+fn measured_strength(palette: &Palette, dest: u8, row: &[u8; 256]) -> u8 {
+    let rgb = |i: u8| palette.rgb8(i).map(f64::from);
+    let target = rgb(dest);
+    let (mut moved, mut whole) = (0.0, 0.0);
+    for c in 1..=255u8 {
+        let (from, to) = (rgb(c), rgb(row[usize::from(c)]));
+        for k in 0..3 {
+            // How far toward the target it went (away from it counts
+            // against), of how far it could have.
+            let way = from[k] - target[k];
+            moved += (from[k] - to[k]) * way.signum();
+            whole += way.abs();
+        }
+    }
+    if whole == 0.0 {
+        return 0;
+    }
+    ((moved / whole).clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
 /// The colour indices of the game's fixed UI colours (WWSTD.H ColorType), as used by
@@ -232,6 +291,34 @@ mod tests {
             bytes[at..at + 3].copy_from_slice(&rgb);
         }
         Palette::from_bytes(&bytes).unwrap()
+    }
+
+    #[test]
+    fn strength_is_measured_on_the_palette() {
+        // Greys (as 6-bit values), the last 16 (the shades a fading table
+        // picks from) evenly from black to white; black at 12.
+        let shades = |base: u8, step: u8| -> Vec<(u8, [u8; 3])> {
+            (0..=255u8)
+                .map(|i| {
+                    let v = if usize::from(i) >= ALLOWED_START {
+                        base + (i - ALLOWED_START as u8) * step
+                    } else {
+                        i / 4
+                    };
+                    (i, [v, v, v])
+                })
+                .chain([(color::BLACK, [0, 0, 0])])
+                .collect()
+        };
+        let table = TranslucentTable::uniform(&palette(&shades(0, 4)), color::BLACK, 128);
+        let (dest, strength) = table.fade_of(1).unwrap();
+        assert_eq!(dest, color::BLACK);
+        // About halfway (the last 16, kept as they are, count against it).
+        assert!((100..=140).contains(&strength), "{strength}");
+        assert_eq!(table.fade_of(0), None);
+        // With no dark shades to fall to, a shadow barely darkens.
+        let table = TranslucentTable::uniform(&palette(&shades(40, 1)), color::BLACK, 128);
+        assert!(table.fade_of(1).unwrap().1 < 100);
     }
 
     #[test]

@@ -15,7 +15,8 @@ use td_formats::shape_block::BlockShape;
 use td_sim::click::Cursor;
 
 use crate::ending::Ending;
-use crate::live::{Game, MapImage, cursor_world, map_pixel};
+use crate::live::{Game, cursor_world, map_pixel};
+use crate::map_camera::MapSize;
 use crate::map_camera::{EdgeScroll, MapCamera, MapView, edge_scroll};
 use crate::sidebar::{Sidebar, UI_LAYER, radar_action};
 use td_assets::radar::RadarSpot;
@@ -223,8 +224,7 @@ fn spawn_cursor(mut commands: Commands, frames: Res<CursorFrames>) {
 fn update_cursor(
     mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<MapCamera>>,
-    images: Res<Assets<Image>>,
-    map_image: Res<MapImage>,
+    map_size: Res<MapSize>,
     map_view: Res<MapView>,
     sidebar: Res<Sidebar>,
     frames: Res<CursorFrames>,
@@ -251,9 +251,7 @@ fn update_cursor(
     };
     options.visible = false;
     *visibility = Visibility::Visible;
-    let size = images
-        .get(&map_image.0)
-        .map_or(Vec2::ZERO, |i| i.size().as_vec2());
+    let size = map_size.0;
     let pixel = (map_view.over(window) && sidebar.placing.is_none())
         .then(|| cursor_world(window, camera, camera_transform))
         .flatten()

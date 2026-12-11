@@ -1,6 +1,6 @@
 //! The Bevy front end: it loads a scenario through `td-assets`, runs it (see
-//! [`live`]), draws it with the reference renderer, and shows the playable
-//! area in a resizable window you can pan and zoom. Without a scenario
+//! [`live`]), draws it (see [`render`]), and shows the playable area in a
+//! resizable window you can pan and zoom. Without a scenario
 //! named, the game starts as the original does, at its title and main menu
 //! (see [`front`]).
 //!
@@ -25,6 +25,7 @@ mod live;
 mod map_camera;
 mod movie;
 mod music;
+mod render;
 mod score;
 mod sidebar;
 mod sound;
@@ -67,14 +68,14 @@ struct Cli {
     /// replay) to another file beside it, named with -2, -3 and so on.
     #[arg(long)]
     record: Option<PathBuf>,
-}
-
-/// The map picture, built before the app starts.
-#[derive(Resource)]
-struct MapPicture {
-    width: u32,
-    height: u32,
-    rgba: Vec<u8>,
+    /// Things step from place to place each tick, as in 1995, instead of
+    /// gliding between ticks.
+    #[arg(long)]
+    stepped: bool,
+    /// Draw the map exactly as the 1995 game did: shadows and the shroud's
+    /// edges through its colour tables, stepping each tick.
+    #[arg(long)]
+    classic_drawing: bool,
 }
 
 #[derive(Resource)]
@@ -82,7 +83,8 @@ struct ScreenshotTo(PathBuf, f32);
 
 /// What the game starts with.
 struct Loaded {
-    picture: MapPicture,
+    /// The playable area's size in pixels.
+    map_size: (u32, u32),
     game: live::Game,
     cursors: cursor::CursorPlugin,
     ending: ending::EndingArt,
@@ -132,12 +134,7 @@ fn load(cli: &Cli) -> Result<Loaded> {
     };
     let trans = td_formats::IconSet::from_bytes(data.read("TRANS.ICN")?)?;
     let sidebar = sidebar::Sidebar::new(&map, mission.sidebar_art, mission.radar_art, trans);
-    let (width, height, rgba) = mission.picture;
-    let picture = MapPicture {
-        width,
-        height,
-        rgba,
-    };
+    let map_size = mission.size;
     let game = live::Game {
         initial: map.clone(),
         scenario: scenario.clone(),
@@ -158,7 +155,7 @@ fn load(cli: &Cli) -> Result<Loaded> {
         audio: td_assets::audio::Audio::default(),
     };
     Ok(Loaded {
-        picture,
+        map_size,
         game,
         cursors,
         ending,
@@ -172,7 +169,7 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     // Load before opening a window, so a bad path or scenario is a plain error.
     let Loaded {
-        picture,
+        map_size,
         game,
         cursors,
         ending,
@@ -211,7 +208,7 @@ fn main() -> Result<()> {
             .set(ImagePlugin::default_nearest()),
     )
     .add_plugins(map_camera::MapCameraPlugin {
-        map_size: Vec2::new(picture.width as f32, picture.height as f32),
+        map_size: Vec2::new(map_size.0 as f32, map_size.1 as f32),
     })
     .add_plugins(live::LivePlugin)
     .add_plugins(cursors)
@@ -228,7 +225,10 @@ fn main() -> Result<()> {
     .insert_resource(sound)
     .insert_resource(ending)
     .insert_resource(ClearColor(Color::BLACK))
-    .insert_resource(picture)
+    .add_plugins(render::RenderPlugin(render::Settings {
+        classic: cli.classic_drawing,
+        smooth: !cli.stepped && !cli.classic_drawing,
+    }))
     .insert_resource(campaign::Campaign {
         seed: cli.seed,
         choice: 0,
@@ -237,8 +237,7 @@ fn main() -> Result<()> {
     .insert_resource(start)
     .insert_resource(queue)
     .insert_resource(music)
-    .insert_resource(game)
-    .add_systems(Startup, spawn_map);
+    .insert_resource(game);
     if let Some(art) = front_art {
         app.insert_resource(art);
     }
@@ -262,15 +261,6 @@ fn main() -> Result<()> {
     }
     app.run();
     Ok(())
-}
-
-fn spawn_map(mut commands: Commands, picture: Res<MapPicture>, mut images: ResMut<Assets<Image>>) {
-    let image = campaign::map_image(picture.width, picture.height, picture.rgba.clone());
-    // The sprite is centred on the origin; the camera module keeps the view on it.
-    let handle = images.add(image);
-    commands.spawn((Sprite::from_image(handle.clone()), live::MapSprite));
-    commands.insert_resource(live::MapImage(handle));
-    commands.remove_resource::<MapPicture>();
 }
 
 /// Waits for the window to be on screen (frame counts alone aren't enough: the

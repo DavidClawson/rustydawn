@@ -17,7 +17,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PrimaryWindow;
 use td_assets::GameData;
 use td_assets::radar::RadarArt;
-use td_assets::scenario_map::{TheaterArt, briefing, load_map, movies, playable_rgba, render_view};
+use td_assets::scenario_map::{CELL_PIXELS, TheaterArt, briefing, load_map, movies};
 use td_assets::sidebar::SidebarArt;
 use td_formats::StringTable;
 use td_sim::house::House;
@@ -25,7 +25,7 @@ use td_sim::world::World;
 
 use crate::cursor::{CursorShapes, cursor_frames};
 use crate::ending::{Banner, Ending, EndingArt};
-use crate::live::{Game, MapImage, MapSprite};
+use crate::live::Game;
 use crate::map_camera::{MapCamera, MapSize};
 use crate::movie::{MovieQueue, Start};
 use crate::music::Music;
@@ -33,15 +33,16 @@ use crate::score::ScreenSprite;
 use crate::sidebar::Sidebar;
 use crate::sound::SoundData;
 
-/// A mission loaded: the world, its theater's art, and the map's picture.
+/// A mission loaded: the world, its theater's art, and the size of its
+/// playable area.
 pub struct Mission {
     pub name: String,
     pub world: World,
     pub art: TheaterArt,
     pub sidebar_art: SidebarArt,
     pub radar_art: RadarArt,
-    /// The playable area's picture: width, height and RGBA.
-    pub picture: (u32, u32, Vec<u8>),
+    /// The playable area's width and height in pixels.
+    pub size: (u32, u32),
     /// The mission's objective.
     pub briefing: String,
     pub movies: td_sim::campaign::Movies,
@@ -66,15 +67,18 @@ pub fn load_mission(
     let movies = movies(data, scenario)?;
     let sidebar_art = SidebarArt::load(data, &world, &art.palette, strings)?;
     let radar_art = RadarArt::new(&art, world.theater);
-    let page = render_view(&world, &art, Some(world.scenario.player));
-    let picture = playable_rgba(&page, &world.bounds, &art.palette);
+    let cell = CELL_PIXELS as u32;
+    let size = (
+        world.bounds.width.max(0) as u32 * cell,
+        world.bounds.height.max(0) as u32 * cell,
+    );
     Ok(Mission {
         name: scenario.to_string(),
         world,
         art,
         sidebar_art,
         radar_art,
-        picture,
+        size,
         briefing,
         movies,
     })
@@ -130,8 +134,6 @@ fn advance(
     mut ending_art: ResMut<EndingArt>,
     mut sidebar: ResMut<Sidebar>,
     mut map_size: ResMut<MapSize>,
-    mut map_image_handle: ResMut<MapImage>,
-    mut map_sprites: Query<&mut Sprite, With<MapSprite>>,
     shapes: Res<CursorShapes>,
     mut images: ResMut<Assets<Image>>,
     mut cameras: Query<&mut Transform, With<MapCamera>>,
@@ -203,17 +205,7 @@ fn advance(
     for entity in &screens {
         commands.entity(entity).despawn();
     }
-    let (width, height, rgba) = mission.picture;
-    // A new image (replacing the old one in place, at another size, leaves
-    // the old picture on screen).
-    let old = std::mem::replace(
-        &mut map_image_handle.0,
-        images.add(map_image(width, height, rgba)),
-    );
-    images.remove(&old);
-    for mut sprite in &mut map_sprites {
-        sprite.image = map_image_handle.0.clone();
-    }
+    let (width, height) = mission.size;
     map_size.0 = Vec2::new(width as f32, height as f32);
     for mut transform in &mut cameras {
         transform.translation.x = 0.0;

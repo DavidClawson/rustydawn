@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use td_assets::GameData;
-use td_assets::scenario_map::{TheaterArt, load_map, render_map};
+use td_assets::scenario_map::{CELL_PIXELS, TheaterArt, load_map, render_ground, render_map};
 use td_data::Theater;
 use td_sim::house::House;
 use td_sim::map::MapBounds;
@@ -178,4 +178,36 @@ fn the_tiberium_seed_only_changes_tiberium_art() {
         }
     }
     assert!(differ > 100, "{differ}");
+}
+
+/// The ground drawn in chunks, as td-game draws it, is the full redraw's:
+/// whatever the cells around a chunk draw into it included.
+#[test]
+fn the_ground_in_chunks_is_the_full_redraws() {
+    let Some(mut data) = data() else { return };
+    // A temperate, a desert and a winter map.
+    for name in ["SCG01EA", "SCB05EA", "SCG08EA", "SCG13EA"] {
+        let (mut map, art) = load_map(&mut data, name, 1).unwrap();
+        // Only the ground: no objects over it.
+        map.layer = td_sim::layer::Layer::new();
+        map.air_layer.clear();
+        map.top_layer.clear();
+        map.selection.clear();
+        let whole = render_map(&map, &art);
+        let cell = CELL_PIXELS;
+        for cy in (0..64).step_by(8) {
+            for cx in (0..64).step_by(8) {
+                let chunk = render_ground(&map, &art, cx, cy, 8, 8);
+                for row in 0..8 * cell {
+                    let y = cy as usize * cell + row;
+                    let x = cx as usize * cell;
+                    assert_eq!(
+                        &chunk.pixels[row * 8 * cell..(row + 1) * 8 * cell],
+                        &whole.pixels[y * whole.width + x..y * whole.width + x + 8 * cell],
+                        "{name}: chunk at cell ({cx}, {cy}), row {row}"
+                    );
+                }
+            }
+        }
+    }
 }

@@ -257,6 +257,23 @@ impl TheaterArt {
         Self::shape(&self.terrains, id)
     }
 
+    /// The shape a [`ShapeRef`] is drawn from.
+    pub fn shape_of(&self, shape: ShapeRef) -> Option<&Shp> {
+        match shape {
+            ShapeRef::Object(art) => self.object(art),
+            ShapeRef::Terrain(id) => self.terrain(id),
+        }
+    }
+
+    /// The table a sprite's shadow is drawn through, if it has one.
+    pub fn ghost_table(&self, ghost: Ghost) -> Option<&TranslucentTable> {
+        match ghost {
+            Ghost::None => None,
+            Ghost::Shadow => Some(&self.shadow),
+            Ghost::Shade => Some(&self.shade),
+        }
+    }
+
     /// The shape file an object sprite draws from.
     pub fn object(&self, art: Art) -> Option<&Shp> {
         match art {
@@ -370,22 +387,41 @@ pub fn load_map_file(data: &mut GameData, path: &Path, seed: u32) -> Result<(Wor
     Ok((world, art))
 }
 
-/// A 64×64-cell page of palette indices.
+/// A page of palette indices: the whole 64×64-cell map, or a part of it.
 pub struct Page {
     pub width: usize,
     pub height: usize,
     pub pixels: Vec<u8>,
+    /// The map pixel at the page's top-left corner.
+    pub origin: (i32, i32),
 }
 
 impl Page {
+    /// The whole map.
     fn new() -> Self {
-        let width = usize::from(MAP_CELL_W) * CELL_PIXELS;
-        let height = usize::from(MAP_CELL_H) * CELL_PIXELS;
+        Self::region(
+            0,
+            0,
+            usize::from(MAP_CELL_W) * CELL_PIXELS,
+            usize::from(MAP_CELL_H) * CELL_PIXELS,
+        )
+    }
+
+    /// `width × height` map pixels from (`x`, `y`).
+    fn region(x: i32, y: i32, width: usize, height: usize) -> Self {
         Self {
             width,
             height,
             pixels: vec![0; width * height],
+            origin: (x, y),
         }
+    }
+
+    /// Where map pixel (`x`, `y`) is in `pixels`, if it's on the page.
+    fn index(&self, x: i32, y: i32) -> Option<usize> {
+        let (x, y) = (x - self.origin.0, y - self.origin.1);
+        ((0..self.width as i32).contains(&x) && (0..self.height as i32).contains(&y))
+            .then(|| y as usize * self.width + x as usize)
     }
 
     /// Draws one frame of a shape with its top-left corner at (x, y), clipped to the
@@ -414,16 +450,14 @@ impl Page {
         };
         let w = usize::from(shape.width());
         for (row, line) in pixels.chunks(w.max(1)).enumerate() {
-            let py = y + row as i32;
-            if py < 0 || py >= self.height as i32 {
-                continue;
-            }
             for (col, &p) in line.iter().enumerate() {
-                let px = x + col as i32;
-                if p == 0 || px < 0 || px >= self.width as i32 {
+                if p == 0 {
                     continue;
                 }
-                let dst = &mut self.pixels[py as usize * self.width + px as usize];
+                let Some(i) = self.index(x + col as i32, y + row as i32) else {
+                    continue;
+                };
+                let dst = &mut self.pixels[i];
                 let v = match ghost {
                     Some(table) => table.blend(p, *dst),
                     None => p,
@@ -435,30 +469,73 @@ impl Page {
 
     /// Fills a rectangle, corners included, clipped to the page.
     fn fill_rect(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, color: u8) {
-        for y in y1.max(0)..=y2.min(self.height as i32 - 1) {
-            for x in x1.max(0)..=x2.min(self.width as i32 - 1) {
-                self.pixels[y as usize * self.width + x as usize] = color;
+        for y in y1..=y2 {
+            for x in x1..=x2 {
+                if let Some(i) = self.index(x, y) {
+                    self.pixels[i] = color;
+                }
             }
         }
     }
 
-    /// Draws a horizontal or vertical line, both ends included.
-    fn line(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, color: u8) {
-        self.fill_rect(x1.min(x2), y1.min(y2), x1.max(x2), y1.max(y2), color);
+    /// Draws one thing of [`scene`].
+    fn draw(&mut self, art: &TheaterArt, draw: &Draw) {
+        match *draw {
+            Draw::Shape {
+                shape,
+                frame,
+                x,
+                y,
+                ghost,
+                remap,
+            } => {
+                if let Some(s) = art.shape_of(shape) {
+                    self.draw_shape(s, frame, x, y, art.ghost_table(ghost), remap);
+                }
+            }
+            Draw::Rect {
+                x1,
+                y1,
+                x2,
+                y2,
+                color,
+            } => self.fill_rect(x1, y1, x2, y2, color),
+        }
     }
 
-    /// Draws an object sprite: its shape centred on its point (SHAPE_CENTER), by
-    /// half the shape's full width and height.
-    fn draw_sprite(&mut self, art: &TheaterArt, sprite: &Sprite) {
-        if let Some(shape) = art.object(sprite.art) {
-            let x = sprite.x - i32::from(shape.width()) / 2;
-            let y = sprite.y - i32::from(shape.height()) / 2;
-            let ghost = match sprite.ghost {
-                Ghost::None => None,
-                Ghost::Shadow => Some(&art.shadow),
-                Ghost::Shade => Some(&art.shade),
-            };
-            self.draw_shape(shape, sprite.frame, x, y, ghost, sprite.remap);
+    /// Draws one cell of the ground: its template, then its smudge, then
+    /// its overlay centred on it.
+    fn draw_cell(&mut self, map: &World, art: &TheaterArt, i: usize) {
+        let cell = &map.cells[i];
+        let (x0, y0) = ((i % 64 * CELL_PIXELS) as i32, (i / 64 * CELL_PIXELS) as i32);
+        let (ttype, icon) = cell.drawn_template(i as u16);
+        if let Some(stamp) = art.set(ttype).and_then(|s| s.stamp(icon)) {
+            for (row, line) in stamp.pixels.chunks(CELL_PIXELS).enumerate() {
+                for (x, &p) in line.iter().enumerate() {
+                    if !(stamp.transparent && p == 0)
+                        && let Some(i) = self.index(x0 + x as i32, y0 + row as i32)
+                    {
+                        self.pixels[i] = p;
+                    }
+                }
+            }
+        }
+        if let Some(shape) = art.smudge(cell.smudge) {
+            self.draw_shape(shape, u16::from(cell.smudge_data), x0, y0, None, None);
+        }
+        if let Some(shape) = art.overlay(cell.overlay) {
+            // SHAPE_CENTER: centred on the cell's middle, by half the shape's size.
+            let half = CELL_PIXELS as i32 / 2;
+            let x = x0 + half - i32::from(shape.width()) / 2;
+            let y = y0 + half - i32::from(shape.height()) / 2;
+            self.draw_shape(
+                shape,
+                u16::from(cell.overlay_data),
+                x,
+                y,
+                Some(&art.shadow),
+                None,
+            );
         }
     }
 }
@@ -480,53 +557,13 @@ pub fn render_map(map: &World, art: &TheaterArt) -> Page {
 /// DrawMisc.cpp Buffer_Draw_Stamp, OBJECT.CPP ObjectClass::Render
 pub fn render_view(map: &World, art: &TheaterArt, viewer: Option<House>) -> Page {
     let mut page = Page::new();
-    let seen = |cell: usize| viewer.is_none_or(|h| map.cells[cell].is_visible(h));
-    for (i, cell) in map.cells.iter().enumerate() {
-        if !seen(i) {
-            continue;
-        }
-        let (x0, y0) = ((i % 64) * CELL_PIXELS, (i / 64) * CELL_PIXELS);
-        let (ttype, icon) = cell.drawn_template(i as u16);
-        if let Some(stamp) = art.set(ttype).and_then(|s| s.stamp(icon)) {
-            for (row, line) in stamp.pixels.chunks(CELL_PIXELS).enumerate() {
-                let dst = (y0 + row) * page.width + x0;
-                for (x, &p) in line.iter().enumerate() {
-                    if !(stamp.transparent && p == 0) {
-                        page.pixels[dst + x] = p;
-                    }
-                }
-            }
-        }
-        let (x0, y0) = (x0 as i32, y0 as i32);
-        if let Some(shape) = art.smudge(cell.smudge) {
-            page.draw_shape(shape, u16::from(cell.smudge_data), x0, y0, None, None);
-        }
-        if let Some(shape) = art.overlay(cell.overlay) {
-            // SHAPE_CENTER: centred on the cell's middle, by half the shape's size.
-            let half = CELL_PIXELS as i32 / 2;
-            let x = x0 + half - i32::from(shape.width()) / 2;
-            let y = y0 + half - i32::from(shape.height()) / 2;
-            page.draw_shape(
-                shape,
-                u16::from(cell.overlay_data),
-                x,
-                y,
-                Some(&art.shadow),
-                None,
-            );
+    for i in 0..map.cells.len() {
+        if viewer.is_none_or(|h| map.cells[i].is_visible(h)) {
+            page.draw_cell(map, art, i);
         }
     }
-    // The ground layer, then the air (animations above the ground), then the
-    // top (projectiles and aircraft in flight).
-    let ground = map.layer.iter().map(|entry| entry.object);
-    for object in ground
-        .chain(map.air_layer.iter().copied())
-        .chain(map.top_layer.iter().copied())
-    {
-        draw_object(&mut page, map, art, object);
-        if map.selection.contains(&object) {
-            draw_selected(&mut page, map, art, object);
-        }
+    for item in scene(map, art) {
+        page.draw(art, &item.draw);
     }
     if let Some(house) = viewer {
         draw_shroud(&mut page, map, art, house);
@@ -534,23 +571,134 @@ pub fn render_view(map: &World, art: &TheaterArt, viewer: Option<House>) -> Page
     page
 }
 
+/// The ground (each cell's template, smudge and overlay, whether or not
+/// it has been seen) of `width × height` cells from cell (`x`, `y`): the
+/// cells around it are drawn too, in the map's order, so whatever of
+/// theirs reaches into it is as a full redraw has it.
+pub fn render_ground(
+    map: &World,
+    art: &TheaterArt,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) -> Page {
+    let cell = CELL_PIXELS as i32;
+    let mut page = Page::region(
+        x * cell,
+        y * cell,
+        (width * cell) as usize,
+        (height * cell) as usize,
+    );
+    let (w, h) = (i32::from(MAP_CELL_W), i32::from(MAP_CELL_H));
+    for cy in (y - 1).max(0)..(y + height + 1).min(h) {
+        for cx in (x - 1).max(0)..(x + width + 1).min(w) {
+            page.draw_cell(map, art, (cy * w + cx) as usize);
+        }
+    }
+    page
+}
+
+/// What a shape is drawn from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ShapeRef {
+    /// An object sprite's art.
+    Object(Art),
+    /// A terrain object's (a tree's, say) shape, by terrain type.
+    Terrain(i8),
+}
+
+/// One thing drawn over the ground, in map pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Draw {
+    /// A shape's frame with its top-left corner at (`x`, `y`).
+    Shape {
+        shape: ShapeRef,
+        frame: u16,
+        x: i32,
+        y: i32,
+        ghost: Ghost,
+        remap: Option<&'static Remap>,
+    },
+    /// A rectangle filled with a palette colour, corners included (the
+    /// health bars and the selection's corners).
+    Rect {
+        x1: i32,
+        y1: i32,
+        x2: i32,
+        y2: i32,
+        color: u8,
+    },
+}
+
+/// A [`Draw`] and the object it belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Item {
+    pub object: ObjectRef,
+    pub draw: Draw,
+}
+
+/// Everything drawn over the ground, in the order the original draws it:
+/// the ground layer in sort order, then the air (animations above the
+/// ground), then the top (projectiles and aircraft in flight), each
+/// selected object's box right after it. A full redraw draws these over
+/// the ground; a renderer of its own can place them in this order.
+pub fn scene(map: &World, art: &TheaterArt) -> Vec<Item> {
+    let mut items = Vec::new();
+    let ground = map.layer.iter().map(|entry| entry.object);
+    for object in ground
+        .chain(map.air_layer.iter().copied())
+        .chain(map.top_layer.iter().copied())
+    {
+        let mut push = |draw| items.push(Item { object, draw });
+        object_draws(map, art, object, &mut push);
+        if map.selection.contains(&object) {
+            selected_draws(map, art, object, &mut push);
+        }
+    }
+    items
+}
+
+/// How a cell is shrouded for a house.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Shroud {
+    /// Mapped: nothing over it.
+    Clear,
+    /// Seen at its edge: a soft edge (`SHADOW.SHP`'s frame) darkens it.
+    Edge(u16),
+    /// Never seen: black.
+    Black,
+}
+
+/// How `cell` is shrouded for `house`.
+///
+/// port: DISPLAY.CPP DisplayClass::Redraw_Shadow, Redraw_Shadow_Rects
+pub fn shroud_at(map: &World, house: House, cell: usize) -> Shroud {
+    let c = &map.cells[cell];
+    if c.is_mapped(house) {
+        Shroud::Clear
+    } else if c.is_visible(house) {
+        cell_shadow(map, cell, house).map_or(Shroud::Clear, Shroud::Edge)
+    } else {
+        Shroud::Black
+    }
+}
+
 /// Over the objects: each cell the house can see but hasn't fully mapped
 /// gets a soft edge, and each cell it can't see is filled black.
 ///
 /// port: DISPLAY.CPP DisplayClass::Redraw_Shadow, Redraw_Shadow_Rects
 fn draw_shroud(page: &mut Page, map: &World, art: &TheaterArt, house: House) {
-    for (i, cell) in map.cells.iter().enumerate() {
-        if cell.is_mapped(house) || !cell.is_visible(house) {
-            continue;
-        }
-        if let (Some(shape), Some(frame)) = (&art.shroud, cell_shadow(map, i, house)) {
-            let (x, y) = ((i % 64 * CELL_PIXELS) as i32, (i / 64 * CELL_PIXELS) as i32);
+    let corner = |i: usize| ((i % 64 * CELL_PIXELS) as i32, (i / 64 * CELL_PIXELS) as i32);
+    for i in 0..map.cells.len() {
+        if let (Some(shape), Shroud::Edge(frame)) = (&art.shroud, shroud_at(map, house, i)) {
+            let (x, y) = corner(i);
             page.draw_shape(shape, frame, x, y, Some(&art.shroud_table), None);
         }
     }
-    for (i, cell) in map.cells.iter().enumerate() {
-        if !cell.is_mapped(house) && !cell.is_visible(house) {
-            let (x, y) = ((i % 64 * CELL_PIXELS) as i32, (i / 64 * CELL_PIXELS) as i32);
+    for i in 0..map.cells.len() {
+        if shroud_at(map, house, i) == Shroud::Black {
+            let (x, y) = corner(i);
             let last = CELL_PIXELS as i32 - 1;
             page.fill_rect(x, y, x + last, y + last, BLACK);
         }
@@ -589,52 +737,69 @@ fn cell_shadow(map: &World, cell: usize, house: House) -> Option<u16> {
     u16::try_from(value).ok()
 }
 
-/// Draws one object of the ground layer.
-fn draw_object(page: &mut Page, map: &World, art: &TheaterArt, object: ObjectRef) {
-    {
-        match object {
-            ObjectRef::Terrain(i) => {
-                let object = &map.terrains[i];
-                if let Some(shape) = art.terrain(object.ttype) {
-                    // Terrain draws from its top-left corner, not centred.
-                    let (x, y) = coord_pixel(object.coord);
-                    page.draw_shape(shape, 0, x, y, Some(&art.shadow), None);
-                }
+/// What one object of the ground layer draws.
+fn object_draws(map: &World, art: &TheaterArt, object: ObjectRef, push: &mut impl FnMut(Draw)) {
+    // An object sprite: its shape centred on its point (SHAPE_CENTER), by
+    // half the shape's full width and height.
+    let mut sprite = |sprite: &Sprite| {
+        if let Some(shape) = art.object(sprite.art) {
+            push(Draw::Shape {
+                shape: ShapeRef::Object(sprite.art),
+                frame: sprite.frame,
+                x: sprite.x - i32::from(shape.width()) / 2,
+                y: sprite.y - i32::from(shape.height()) / 2,
+                ghost: sprite.ghost,
+                remap: sprite.remap,
+            });
+        }
+    };
+    match object {
+        ObjectRef::Terrain(i) => {
+            let object = &map.terrains[i];
+            if art.terrain(object.ttype).is_some() {
+                // Terrain draws from its top-left corner, not centred.
+                let (x, y) = coord_pixel(object.coord);
+                push(Draw::Shape {
+                    shape: ShapeRef::Terrain(object.ttype),
+                    frame: 0,
+                    x,
+                    y,
+                    ghost: Ghost::Shadow,
+                    remap: None,
+                });
             }
-            ObjectRef::Building(i) => {
-                let b = &map.buildings[i];
-                let frames = art
-                    .object(Art::Building(b.btype))
-                    .map_or(0, |s| s.frame_count());
-                let buildup = map.buildup_anims[b.btype as usize];
-                for sprite in building_sprites(b, frames, map.silo_level(b.house), buildup) {
-                    page.draw_sprite(art, &sprite);
-                }
+        }
+        ObjectRef::Building(i) => {
+            let b = &map.buildings[i];
+            let frames = art
+                .object(Art::Building(b.btype))
+                .map_or(0, |s| s.frame_count());
+            let buildup = map.buildup_anims[b.btype as usize];
+            for s in building_sprites(b, frames, map.silo_level(b.house), buildup) {
+                sprite(&s);
             }
-            // A hidden vehicle isn't drawn, except for its owner, who sees
-            // it shadowy (drawn plain here).
-            // port: UNIT.CPP UnitClass::Draw_It (not WINDOW_VIRTUAL)
-            ObjectRef::Unit(i)
-                if map.units[i].visual_character() == td_sim::cloak::Visual::Hidden
-                    && map.units[i].house != map.scenario.player => {}
-            ObjectRef::Unit(i) => {
-                for sprite in unit_sprites(&map.units[i]) {
-                    page.draw_sprite(art, &sprite);
-                }
+        }
+        // A hidden vehicle isn't drawn, except for its owner, who sees
+        // it shadowy (drawn plain here).
+        // port: UNIT.CPP UnitClass::Draw_It (not WINDOW_VIRTUAL)
+        ObjectRef::Unit(i)
+            if map.units[i].visual_character() == td_sim::cloak::Visual::Hidden
+                && map.units[i].house != map.scenario.player => {}
+        ObjectRef::Unit(i) => {
+            for s in unit_sprites(&map.units[i]) {
+                sprite(&s);
             }
-            ObjectRef::Infantry(i) => {
-                page.draw_sprite(art, &infantry_sprite(&map.infantry[i], map.frame));
+        }
+        ObjectRef::Infantry(i) => sprite(&infantry_sprite(&map.infantry[i], map.frame)),
+        ObjectRef::Aircraft(i) => {
+            for s in aircraft_sprites(&map.aircraft[i], map.frame) {
+                sprite(&s);
             }
-            ObjectRef::Aircraft(i) => {
-                for sprite in aircraft_sprites(&map.aircraft[i], map.frame) {
-                    page.draw_sprite(art, &sprite);
-                }
-            }
-            ObjectRef::Anim(i) => page.draw_sprite(art, &anim_sprite(&map.anims[i])),
-            ObjectRef::Bullet(i) => {
-                for sprite in bullet_sprites(&map.bullets[i], map.frame) {
-                    page.draw_sprite(art, &sprite);
-                }
+        }
+        ObjectRef::Anim(i) => sprite(&anim_sprite(&map.anims[i])),
+        ObjectRef::Bullet(i) => {
+            for s in bullet_sprites(&map.bullets[i], map.frame) {
+                sprite(&s);
             }
         }
     }
@@ -656,7 +821,7 @@ const WHITE: u8 = 15;
 ///
 /// port: TECHNO.CPP TechnoClass::Draw_It (the selection box and health
 /// bar), each type's Dimensions
-fn draw_selected(page: &mut Page, map: &World, art: &TheaterArt, object: ObjectRef) {
+fn selected_draws(map: &World, art: &TheaterArt, object: ObjectRef, push: &mut impl FnMut(Draw)) {
     let (x, mut y) = coord_pixel(map.center_coord_of(object));
     let (width, height, max, strength) = match object {
         ObjectRef::Unit(i) => {
@@ -714,10 +879,10 @@ fn draw_selected(page: &mut Page, map: &World, art: &TheaterArt, object: ObjectR
     let show_health_bar = strength > 0;
     if show_health_bar {
         let (xx, yy) = (x - width / 2, y - height / 2);
-        page.line(xx, yy, xx + width - 1, yy, BLACK);
-        page.line(xx, yy + 3, xx + width - 1, yy + 3, BLACK);
-        page.line(xx, yy, xx, yy + 3, BLACK);
-        page.line(xx + width - 1, yy, xx + width - 1, yy + 3, BLACK);
+        push(line(xx, yy, xx + width - 1, yy, BLACK));
+        push(line(xx, yy + 3, xx + width - 1, yy + 3, BLACK));
+        push(line(xx, yy, xx, yy + 3, BLACK));
+        push(line(xx + width - 1, yy, xx + width - 1, yy + 3, BLACK));
         let ratio = cardinal_to_fixed(u32::from(max), i32::from(strength) as u32);
         let pwidth = (fixed_to_cardinal((width - 2) as u32, ratio) as i32).clamp(1, width - 2);
         let color = if ratio < 0x3F {
@@ -727,19 +892,133 @@ fn draw_selected(page: &mut Page, map: &World, art: &TheaterArt, object: ObjectR
         } else {
             LTGREEN
         };
-        page.fill_rect(xx + 1, yy + 1, xx + pwidth, yy + 2, color);
+        push(fill_rect(xx + 1, yy + 1, xx + pwidth, yy + 2, color));
     }
     let (lx, ly, dx, dy) = (width / 2, height / 2, width / 5, height / 5);
     let fudge = if show_health_bar { 4 } else { 0 };
     let top = fudge + y - ly;
-    page.line(x - lx, top, x - lx + dx, top, WHITE);
-    page.line(x - lx, top, x - lx, top + dy, WHITE);
-    page.line(x + lx, top, x + lx - dx, top, WHITE);
-    page.line(x + lx, top, x + lx, top + dy, WHITE);
-    page.line(x + lx, y + ly, x + lx - dx, y + ly, WHITE);
-    page.line(x + lx, y + ly, x + lx, y + ly - dy, WHITE);
-    page.line(x - lx, y + ly, x - lx + dx, y + ly, WHITE);
-    page.line(x - lx, y + ly, x - lx, y + ly - dy, WHITE);
+    push(line(x - lx, top, x - lx + dx, top, WHITE));
+    push(line(x - lx, top, x - lx, top + dy, WHITE));
+    push(line(x + lx, top, x + lx - dx, top, WHITE));
+    push(line(x + lx, top, x + lx, top + dy, WHITE));
+    push(line(x + lx, y + ly, x + lx - dx, y + ly, WHITE));
+    push(line(x + lx, y + ly, x + lx, y + ly - dy, WHITE));
+    push(line(x - lx, y + ly, x - lx + dx, y + ly, WHITE));
+    push(line(x - lx, y + ly, x - lx, y + ly - dy, WHITE));
+}
+
+/// A rectangle filled with `color`, corners included.
+fn fill_rect(x1: i32, y1: i32, x2: i32, y2: i32, color: u8) -> Draw {
+    Draw::Rect {
+        x1,
+        y1,
+        x2,
+        y2,
+        color,
+    }
+}
+
+/// A horizontal or vertical line, both ends included.
+fn line(x1: i32, y1: i32, x2: i32, y2: i32, color: u8) -> Draw {
+    fill_rect(x1.min(x2), y1.min(y2), x1.max(x2), y1.max(y2), color)
+}
+
+/// One shape pixel as RGBA for a renderer that blends: colour 0 is
+/// see-through; a translucent colour of `ghost` is the colour it darkens
+/// toward, with its strength as alpha (out of 255, in the palette's own
+/// light, as the fading tables mix); any other colour is drawn, through
+/// `remap`.
+fn blend_pixel(
+    palette: &Palette,
+    ghost: Option<&TranslucentTable>,
+    remap: Option<&Remap>,
+    p: u8,
+) -> [u8; 4] {
+    if p == 0 {
+        return [0; 4];
+    }
+    if let Some((dest, strength)) = ghost.and_then(|t| t.fade_of(p)) {
+        let [r, g, b] = palette.rgb8(dest);
+        return [r, g, b, strength];
+    }
+    let [r, g, b] = palette.rgb8(remap.map_or(p, |r| r.get(p)));
+    [r, g, b, 255]
+}
+
+/// A [`Draw::Shape`]'s frame as RGBA (see [`blend_pixel`]), with its
+/// width and height; none if there is no such frame. Its shadows are
+/// translucent, where the original darkens each pixel beneath through a
+/// table. (The original also puts what a shadow leaves through the house
+/// colours, which only changes house-coloured ground under a shadow.)
+pub fn shape_rgba(
+    art: &TheaterArt,
+    shape: ShapeRef,
+    frame: u16,
+    ghost: Ghost,
+    remap: Option<&Remap>,
+) -> Option<(u32, u32, Vec<u8>)> {
+    let shp = art.shape_of(shape)?;
+    if frame >= shp.frame_count() {
+        return None;
+    }
+    let pixels = shp.frame(frame).ok()?;
+    let table = art.ghost_table(ghost);
+    let rgba = pixels
+        .iter()
+        .flat_map(|&p| blend_pixel(&art.palette, table, remap, p))
+        .collect();
+    Some((u32::from(shp.width()), u32::from(shp.height()), rgba))
+}
+
+/// A page as RGBA, every pixel opaque.
+pub fn page_rgba(page: &Page, palette: &Palette) -> Vec<u8> {
+    page.pixels
+        .iter()
+        .flat_map(|&p| {
+            let [r, g, b] = palette.rgb8(p);
+            [r, g, b, 255]
+        })
+        .collect()
+}
+
+/// The shroud over `width × height` cells (`cells`, row by row) as RGBA:
+/// clear where mapped, black where never seen, and the soft edges
+/// translucent (see [`blend_pixel`]).
+pub fn shroud_rgba(art: &TheaterArt, cells: &[Shroud], width: usize) -> Vec<u8> {
+    let height = cells.len() / width.max(1);
+    let row = width * CELL_PIXELS;
+    let mut rgba = vec![0u8; row * height * CELL_PIXELS * 4];
+    let [r, g, b] = art.palette.rgb8(BLACK);
+    for (i, &state) in cells.iter().enumerate() {
+        let (x0, y0) = (i % width * CELL_PIXELS, i / width * CELL_PIXELS);
+        let pixel = |x: usize, y: usize| ((y0 + y) * row + x0 + x) * 4;
+        match state {
+            Shroud::Clear => {}
+            Shroud::Black => {
+                for y in 0..CELL_PIXELS {
+                    for x in 0..CELL_PIXELS {
+                        let at = pixel(x, y);
+                        rgba[at..at + 4].copy_from_slice(&[r, g, b, 255]);
+                    }
+                }
+            }
+            Shroud::Edge(frame) => {
+                let Some(shape) = &art.shroud else { continue };
+                let Ok(pixels) = shape.frame(frame) else {
+                    continue;
+                };
+                let w = usize::from(shape.width()).max(1);
+                for (y, line) in pixels.chunks(w).enumerate().take(CELL_PIXELS) {
+                    for (x, &p) in line.iter().enumerate().take(CELL_PIXELS) {
+                        let at = pixel(x, y);
+                        let px = blend_pixel(&art.palette, Some(&art.shroud_table), None, p);
+                        rgba[at..at + 4].copy_from_slice(&px);
+                    }
+                }
+            }
+        }
+    }
+    rgba
 }
 
 /// The playable rectangle of a rendered page as 8-bit RGBA (fully opaque), with its

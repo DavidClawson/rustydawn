@@ -79,10 +79,16 @@ frames, positions, house colours and how they blend, from the original's
 `Draw_It` functions), and the painter that supplies the pixels. The classic
 painter composites palette indices on the CPU, because the original's shadows
 and the shroud's edges look up what is already beneath them through
-translucency tables, which plain RGBA sprites can't reproduce exactly. An HD
-painter would take the same list. The split also makes room for bigger
-presentation work later (large screens, new animations, effects), none of
-which touches the sim.
+translucency tables, which plain RGBA sprites can't reproduce exactly. It
+stays as the exact reference (td-headless, and `--classic-drawing` in the
+game). The game's own painter is Bevy's (decided 2026-12-11): the ground in
+chunks the classic painter draws, everything else as sprites, the shadows and
+the shroud's edges translucent, as dark as the tables make them on average.
+An HD painter would take the same list, and would need translucent shadows
+anyway. Things glide between ticks by default (the user's choice, also
+2026-12-11), with `--stepped` for the original's movement; the sim is the
+same either way. The split also makes room for bigger presentation work later
+(large screens, new animations, effects), none of which touches the sim.
 
 Controls split the same way (decided 2026-12-10). What a command *means* stays
 original, because it shapes how the game plays: a left click selects or
@@ -1834,3 +1840,45 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - Not yet: ATTRACT2.CPS before each trailer (not in the data), the
     mouse hidden until the words have typed out, and the fade to black
     before each movie (as for all the movies).
+- **Bevy draws the map (2026-12-11):**
+  - The reference renderer split into parts both painters share, and still
+    drawing the same pixels (40 frames of campaign and test maps compared
+    byte for byte with the last commit's): `render_ground` (the cells of a
+    region, the cells around it drawn too so their overlay reaches in),
+    `scene` (everything over the ground in drawing order: `Draw::Shape`,
+    and `Draw::Rect` for the selection's health bars and corners), and
+    `shroud_at` (`Clear`, `Edge(frame)`, `Black` per cell). A test draws
+    four maps (temperate, desert, winter) in 8×8 chunks without their
+    objects and checks every chunk against the full redraw.
+  - td-game's `render.rs`: ground chunks over the playable area, drawn
+    again when a cell's template, smudge or overlay changes (hashed with
+    the cells around it); shroud chunks over the whole map (black outside
+    the playable area, so nothing shows past its edge), drawn again when
+    any cell's shroud changes; the scene on a pool of sprites, each
+    shape's frame made into an image once per house colours and shadow;
+    the placement marks over the shroud. `--classic-drawing` keeps the
+    whole-picture path. The map picture's size, which the cursor, clicks,
+    radar and sound read from its image, comes from `MapSize` now.
+  - Translucency: `TranslucentTable::fade_of` gives a translucent colour's
+    target and strength. The strength is measured on the palette when the
+    table is built, not taken from the fraction asked for: the original's
+    fading tables only pick from the palette's last 16 colours, so the
+    darkest shroud (asked for 250/256 toward black) ends up about three
+    quarters of the way. Bevy blends these sprites in the palette's own
+    light (checked: an alpha corrected for linear light came out far too
+    dark), so the alpha is the measured strength. The shroud's edge then
+    matches the original's brightness in the window, without its olive
+    tint.
+  - Gliding: each part of each object (an aircraft's shadow and body
+    apart) is drawn between where it was at the last tick and the one
+    before, by `Time<Fixed>`'s overstep; a step of more than 48 pixels
+    is a jump and doesn't glide. Paused, over, or between missions,
+    everything is where it is.
+  - Per tick in the debug build: about 0.2 ms for the chunks and the
+    sprites together, against about 6 ms for the whole picture. Both hold
+    60 frames a second here; the headroom is for larger windows, zoom and
+    HD art. The sidebar was already drawn only when something on it
+    changes (once a tick, for the radar).
+  - Not yet: things past the playable area are hidden by the shroud
+    chunks but not clipped as the original's view was; zooming at 1.5×
+    can put a sprite's edge between screen pixels.

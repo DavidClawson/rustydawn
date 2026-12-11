@@ -24,7 +24,7 @@ use crate::unit::Unit;
 use crate::world::World;
 
 /// A shape file an object draws from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Art {
     /// `NAME.SHP`, or `NAME.<theater suffix>` for theater-specific buildings.
     Building(i8),
@@ -68,7 +68,7 @@ pub struct Sprite {
 }
 
 /// How a shape's pixels treat what is already drawn beneath them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Ghost {
     /// Drawn over it.
     None,
