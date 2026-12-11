@@ -102,6 +102,58 @@ impl Canvas {
         }
     }
 
+    /// A filled rectangle, both corners included.
+    pub(crate) fn fill(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, color: u8) {
+        for y in y1..=y2 {
+            for x in x1..=x2 {
+                self.put(x, y, color);
+            }
+        }
+    }
+
+    /// A shape frame with its top-left at (x, y), colour 0 see-through,
+    /// kept inside `clip` (left, top, right and bottom, exclusive). A ghost
+    /// table turns its translucent colours into shades of what is under
+    /// them.
+    ///
+    /// port: CC_Draw_Shape (SHAPE_NORMAL, and SHAPE_GHOST with a table)
+    pub(crate) fn shape(
+        &mut self,
+        shape: &Shp,
+        frame: u16,
+        (x, y): (i32, i32),
+        clip: (i32, i32, i32, i32),
+        ghost: Option<&td_formats::TranslucentTable>,
+    ) {
+        let Ok(pixels) = shape.frame(frame) else {
+            return;
+        };
+        let (w, h) = (i32::from(shape.width()), i32::from(shape.height()));
+        let (left, top) = (clip.0.max(0), clip.1.max(0));
+        let (right, bottom) = (clip.2.min(self.width), clip.3.min(self.height));
+        for row in 0..h {
+            let py = y + row;
+            if py < top || py >= bottom {
+                continue;
+            }
+            for col in 0..w {
+                let px = x + col;
+                if px < left || px >= right {
+                    continue;
+                }
+                let p = pixels[(row * w + col) as usize];
+                if p == 0 {
+                    continue;
+                }
+                let at = (py * self.width + px) as usize;
+                self.pixels[at] = match ghost {
+                    Some(table) => table.blend(p, self.pixels[at]),
+                    None => p,
+                };
+            }
+        }
+    }
+
     /// A shape frame centred on (x, y), colour 0 see-through.
     fn shape_centred(&mut self, shape: &Shp, frame: u16, x: i32, y: i32) {
         let Ok(pixels) = shape.frame(frame) else {
@@ -120,7 +172,7 @@ impl Canvas {
     }
 
     /// Prints text, lines split at `\r`.
-    fn print(&mut self, text: &Text, s: &[u8], x: i32, y: i32) {
+    pub(crate) fn print(&mut self, text: &Text, s: &[u8], x: i32, y: i32) {
         for (i, line) in s.split(|&c| c == b'\r').enumerate() {
             let y = y + i as i32 * text.line_height();
             // Characters that don't fit whole are left out, as the original

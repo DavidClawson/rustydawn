@@ -2,9 +2,9 @@
 //! [`live`]), draws it with the reference renderer, and shows the playable
 //! area in a resizable window you can pan and zoom.
 //!
-//! This isn't the game screen yet. The original's tactical view (fixed size, 1:1
-//! pixels, with the sidebar) comes with the UI phase; resizing and zooming will then
-//! be opt-in presentation features, per docs/PLAN.md.
+//! The screen is the 1995 game's, fitted to the window: the tab bar and the
+//! sidebar (see [`sidebar`]) scaled to the window's height, and the map,
+//! which can be zoomed, in the rest.
 
 use std::path::PathBuf;
 
@@ -21,11 +21,12 @@ mod cursor;
 mod ending;
 mod live;
 mod map_camera;
+mod sidebar;
 mod sound;
 
 #[derive(Parser)]
 #[command(
-    about = "rustydawn: plays a scenario (left click selects and moves; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
+    about = "rustydawn: plays a scenario (left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
 )]
 struct Cli {
     /// Scenario to play, e.g. SCG01EA (GDI mission 1) or SCB05EA, or a path to
@@ -75,6 +76,7 @@ fn load(
     cursor::CursorPlugin,
     ending::EndingArt,
     sound::SoundData,
+    sidebar::Sidebar,
 )> {
     let dir = td_assets::locate_data(cli.data.as_deref())?;
     let mut data = anyhow::Context::with_context(GameData::open(&dir), || {
@@ -105,6 +107,10 @@ fn load(
         ui: td_assets::ui::UiArt::load(&mut data)?,
         palette: art.palette.clone(),
     };
+    let sidebar_art =
+        td_assets::sidebar::SidebarArt::load(&mut data, &map, &art.palette, &ending.ui.strings)?;
+    let trans = td_formats::IconSet::from_bytes(data.read("TRANS.ICN")?)?;
+    let sidebar = sidebar::Sidebar::new(&map, sidebar_art, trans);
     let page = render_view(&map, &art, Some(map.scenario.player));
     let (width, height, rgba) = playable_rgba(&page, &map.bounds, &art.palette);
     let picture = MapPicture {
@@ -127,13 +133,13 @@ fn load(
         data,
         audio: td_assets::audio::Audio::default(),
     };
-    Ok((picture, game, cursors, ending, sound))
+    Ok((picture, game, cursors, ending, sound, sidebar))
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
     // Load before opening a window, so a bad path or scenario is a plain error.
-    let (picture, game, cursors, ending, sound) = load(&cli)?;
+    let (picture, game, cursors, ending, sound, sidebar) = load(&cli)?;
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -154,6 +160,8 @@ fn main() -> Result<()> {
     .add_plugins(cursors)
     .add_plugins(ending::EndingPlugin)
     .add_plugins(sound::SoundPlugin)
+    .add_plugins(sidebar::SidebarPlugin)
+    .insert_resource(sidebar)
     .insert_resource(sound)
     .insert_resource(ending)
     .insert_resource(ClearColor(Color::BLACK))

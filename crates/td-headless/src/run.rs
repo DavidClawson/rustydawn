@@ -368,6 +368,7 @@ pub fn run(
     determinism: bool,
     log: &CommandLog,
     png: Option<(&Path, u32, bool)>,
+    screen: Option<&Path>,
     sound: Option<&Path>,
     print_sounds: bool,
 ) -> Result<()> {
@@ -414,6 +415,10 @@ pub fn run(
         crate::shapes::write_png(path, w, h, &rgba)?;
         println!("# {}: the view after tick {ticks}", path.display());
     }
+    if let Some(path) = screen {
+        save_screen(data, &world, &art, path)?;
+        println!("# {}: the screen after tick {ticks}", path.display());
+    }
     if let Some(path) = sound {
         save_sound(data, &heard, ticks, path)?;
     }
@@ -423,6 +428,45 @@ pub fn run(
 /// Plays what was heard through the original's mixer into a WAV file, at
 /// the default game speed (15 ticks a second) with the whole map on screen,
 /// and prints how many of each sound there were.
+/// The 1995 game's screen: the map's top-left corner under the tab bar, and
+/// the sidebar (settled, as if it had been out a while).
+fn save_screen(data: &mut GameData, world: &World, art: &TheaterArt, path: &Path) -> Result<()> {
+    use td_assets::sidebar::{SCREEN_H, SidebarArt, SidebarView};
+    let (w, h) = (640, SCREEN_H);
+    let ui = td_assets::ui::UiArt::load(data)?;
+    let sidebar_art = SidebarArt::load(data, world, &art.palette, &ui.strings)?;
+    let mut view = SidebarView::new(world);
+    for _ in 0..240 {
+        view.ai(world);
+    }
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    for p in rgba.chunks_mut(4) {
+        p[3] = 255;
+    }
+    let page = render_view(world, art, Some(world.scenario.player));
+    let (mw, mh, map) = playable_rgba(&page, &world.bounds, &art.palette);
+    let (left, top, right, bottom) = view.map_rect(w, h);
+    for y in top..bottom {
+        for x in left..right {
+            let (mx, my) = ((x - left) as u32, (y - top) as u32);
+            if mx < mw && my < mh {
+                let from = ((my * mw + mx) * 4) as usize;
+                let to = ((y * w + x) * 4) as usize;
+                rgba[to..to + 4].copy_from_slice(&map[from..from + 4]);
+            }
+        }
+    }
+    let mut canvas = td_assets::ui::Canvas::new(w, h, (0, 0));
+    view.draw(&sidebar_art, world, &mut canvas);
+    let over = art.palette.to_rgba(&canvas.pixels, true);
+    for (to, from) in rgba.chunks_mut(4).zip(over.chunks(4)) {
+        if from[3] != 0 {
+            to.copy_from_slice(from);
+        }
+    }
+    crate::shapes::write_png(path, w as u32, h as u32, &rgba)
+}
+
 fn save_sound(data: &mut GameData, heard: &[(u32, Sound)], ticks: u32, path: &Path) -> Result<()> {
     use td_assets::audio::{Audio, Mixer, OUTPUT_RATE, View};
     let per_tick = (f64::from(OUTPUT_RATE) * td_game_tick_seconds()) as usize;

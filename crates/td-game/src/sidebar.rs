@@ -1,0 +1,429 @@
+//! The tab bar and the sidebar on screen ([`td_assets::sidebar`] draws
+//! them), their buttons, and putting a finished building down.
+//!
+//! They are laid out as the 1995 game's 640×400 screen, scaled up to fit the
+//! window's height, with the sidebar against the window's right edge; the
+//! map shows in the rest, through its own camera.
+//!
+//! - Left click on a picture: build it; resume it if on hold; pick up a
+//!   finished building to put it down.
+//! - Right click on a picture: put it on hold, or cancel it if on hold or
+//!   done.
+//! - The arrows under a strip (or the mouse wheel over it) scroll it.
+//! - The Sidebar tab, or the Tab key, puts the sidebar away and back.
+//! - With a building picked up, the map shows where it would go, its
+//!   concrete apron (bib) and all, from the cell under the mouse down and
+//!   right: white where it may, red where not. Left click puts it there,
+//!   right click puts it back.
+//!
+//! port: SIDEBAR.CPP StripClass::SelectClass::Action (what a click on a
+//! picture does), SidebarClass::AI (the Tab key), TAB.CPP TabClass
+//! (the Sidebar tab); DISPLAY.CPP DisplayClass::Set_Cursor_Pos (the
+//! footprint under the mouse), Mouse_Right_Press (putting it back)
+
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{ClearColorConfig, Viewport};
+use bevy::input::mouse::AccumulatedMouseScroll;
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::window::PrimaryWindow;
+use td_assets::sidebar::{Hit, SCREEN_H, SidebarArt, SidebarView};
+use td_assets::ui::Canvas;
+use td_data::BuildKind;
+use td_formats::IconSet;
+use td_sim::command::Command;
+use td_sim::map::CellNumber;
+use td_sim::sidebar::Construction;
+use td_sim::world::World;
+
+use crate::live::{Game, MapImage, cursor_world, map_pixel};
+use crate::map_camera::{MapCamera, MapView};
+use crate::sound::UiSounds;
+
+/// The layer the interface (and the cursor) draw on, seen only by its
+/// camera.
+pub(crate) const UI_LAYER: usize = 1;
+
+/// The sidebar's art, its state, and the picture it is drawn into.
+#[derive(Resource)]
+pub struct Sidebar {
+    pub view: SidebarView,
+    art: SidebarArt,
+    /// `TRANS.ICN`: the placement cursor's hatching.
+    trans: IconSet,
+    image: Handle<Image>,
+    /// Window pixels to a pixel of the original's screen.
+    pub(crate) scale: f32,
+    /// The original's screen, stretched to the window's shape.
+    size: (i32, i32),
+    /// A finished building picked up to put down: its type.
+    pub placing: Option<i8>,
+    /// Where it would go now: the footprint's top-left cell.
+    pub zone: Option<CellNumber>,
+    /// The game tick the interface last moved on.
+    seen: u32,
+    dirty: bool,
+}
+
+impl Sidebar {
+    pub fn new(world: &World, art: SidebarArt, trans: IconSet) -> Self {
+        Self {
+            view: SidebarView::new(world),
+            art,
+            trans,
+            image: Handle::default(),
+            scale: 1.0,
+            size: (0, 0),
+            placing: None,
+            zone: None,
+            seen: 0,
+            dirty: true,
+        }
+    }
+
+    /// Draws the placement cursor onto the map's page, if a building is
+    /// picked up and the mouse is over the map.
+    pub fn draw_placement(&self, world: &World, page: &mut td_assets::scenario_map::Page) {
+        let (Some(_), Some(zone)) = (self.placing, self.zone) else {
+            return;
+        };
+        let Some((_, building)) = world.pending_building() else {
+            return;
+        };
+        let marks = world.placement_marks(building, zone);
+        td_assets::sidebar::draw_placement(page, &self.trans, &marks);
+    }
+}
+
+/// The camera the interface is drawn by, over the whole window.
+#[derive(Component)]
+pub(crate) struct UiCamera;
+
+/// The sprite the tabs and sidebar are drawn on.
+#[derive(Component)]
+struct Overlay;
+
+pub struct SidebarPlugin;
+
+impl Plugin for SidebarPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, spawn)
+            .add_systems(PreUpdate, layout)
+            .add_systems(
+                Update,
+                (follow_game, input, placement, draw)
+                    .chain()
+                    .before(crate::live::click),
+            );
+    }
+}
+
+fn spawn(mut commands: Commands, mut sidebar: ResMut<Sidebar>, mut images: ResMut<Assets<Image>>) {
+    commands.spawn((
+        Camera2d,
+        Camera {
+            order: 1,
+            clear_color: ClearColorConfig::None,
+            ..default()
+        },
+        RenderLayers::layer(UI_LAYER),
+        UiCamera,
+    ));
+    sidebar.image = images.add(blank(1, 1));
+    commands.spawn((
+        Sprite::from_image(sidebar.image.clone()),
+        bevy::sprite::Anchor::TOP_LEFT,
+        Transform::from_xyz(0.0, 0.0, 0.0),
+        RenderLayers::layer(UI_LAYER),
+        Overlay,
+    ));
+}
+
+fn blank(width: u32, height: u32) -> Image {
+    Image::new(
+        Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        vec![0; (width * height * 4) as usize],
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+/// The interface's sizes, largest first: whole numbers, and 1.5 so that a
+/// 720-line window isn't left with the smallest.
+const SCALES: [f32; 5] = [4.0, 3.0, 2.0, 1.5, 1.0];
+
+/// Fits the original's screen to the window: scaled up as far as its height
+/// allows (see [`SCALES`]), and as wide as the window. The map's camera shows the
+/// map in the part left to it.
+fn layout(
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut sidebar: ResMut<Sidebar>,
+    mut map_view: ResMut<MapView>,
+    mut camera: Single<&mut Camera, With<MapCamera>>,
+    mut overlay: Single<(&mut Sprite, &mut Transform), With<Overlay>>,
+) {
+    let size = window.size();
+    if size.x < 1.0 || size.y < 1.0 {
+        return;
+    }
+    let scale = SCALES
+        .into_iter()
+        .find(|&s| SCREEN_H as f32 * s <= size.y)
+        .unwrap_or(1.0);
+    let classic = (
+        (size.x / scale).ceil() as i32,
+        (size.y / scale).ceil() as i32,
+    );
+    if classic != sidebar.size || scale != sidebar.scale {
+        sidebar.size = classic;
+        sidebar.scale = scale;
+        sidebar.dirty = true;
+    }
+    let (left, top, right, bottom) = sidebar.view.map_rect(classic.0, classic.1);
+    let rect = Rect::new(
+        left as f32 * scale,
+        top as f32 * scale,
+        (right as f32 * scale).min(size.x),
+        (bottom as f32 * scale).min(size.y),
+    );
+    map_view.0 = rect;
+    let factor = window.scale_factor();
+    let viewport = Viewport {
+        physical_position: (rect.min * factor).as_uvec2(),
+        physical_size: (rect.size() * factor).max(Vec2::ONE).as_uvec2(),
+        ..default()
+    };
+    let same = camera.viewport.as_ref().is_some_and(|v| {
+        v.physical_position == viewport.physical_position
+            && v.physical_size == viewport.physical_size
+    });
+    if !same {
+        camera.viewport = Some(viewport);
+    }
+    let (sprite, transform) = &mut *overlay;
+    sprite.custom_size = Some(Vec2::new(classic.0 as f32, classic.1 as f32) * scale);
+    transform.translation = Vec3::new(-size.x / 2.0, size.y / 2.0, 0.0);
+}
+
+/// Moves the interface on with the game: once a tick, as the original's
+/// did; afresh after a restart. A building no longer waiting is no longer
+/// held.
+fn follow_game(game: Res<Game>, mut sidebar: ResMut<Sidebar>, mut ui_sounds: ResMut<UiSounds>) {
+    let ticks = game.ticks;
+    if ticks < sidebar.seen {
+        sidebar.view = SidebarView::new(&game.world);
+        sidebar.placing = None;
+    } else {
+        for _ in sidebar.seen..ticks {
+            // The credits tick as they count.
+            if let Some(sound) = sidebar.view.ai(&game.world) {
+                ui_sounds.effect(sound);
+            }
+        }
+    }
+    if ticks != sidebar.seen {
+        sidebar.seen = ticks;
+        sidebar.dirty = true;
+    }
+    if sidebar.placing.is_some() && game.world.pending_building().is_none() {
+        sidebar.placing = None;
+        sidebar.zone = None;
+    }
+}
+
+/// The mouse and keys on the tabs and sidebar.
+#[allow(clippy::too_many_arguments)]
+fn input(
+    window: Single<&Window, With<PrimaryWindow>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    wheel: Res<AccumulatedMouseScroll>,
+    mut sidebar: ResMut<Sidebar>,
+    mut game: ResMut<Game>,
+    mut ui_sounds: ResMut<UiSounds>,
+    mut wheel_left: Local<f32>,
+) {
+    if game.world.game_over.is_some() {
+        return;
+    }
+    if keys.just_pressed(KeyCode::Tab) {
+        sidebar.view.active = !sidebar.view.active;
+        sidebar.dirty = true;
+    }
+    if mouse.just_released(MouseButton::Left) && sidebar.view.pressed.take().is_some() {
+        sidebar.dirty = true;
+    }
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    let scale = sidebar.scale;
+    let (x, y) = ((cursor.x / scale) as i32, (cursor.y / scale) as i32);
+    let hit = sidebar.view.hit(sidebar.size.0, x, y);
+    // The wheel scrolls a strip it is over.
+    if let Hit::Cameo(column, _) | Hit::Up(column) | Hit::Down(column) = hit {
+        *wheel_left += wheel.delta.y.signum();
+        while wheel_left.abs() >= 1.0 {
+            sidebar.view.scroll(column, *wheel_left > 0.0);
+            *wheel_left -= wheel_left.signum();
+        }
+    } else {
+        *wheel_left = 0.0;
+    }
+    if mouse.just_pressed(MouseButton::Left) {
+        match hit {
+            Hit::Up(column) | Hit::Down(column) => {
+                sidebar.view.scroll(column, matches!(hit, Hit::Up(_)));
+                sidebar.view.pressed = Some(hit);
+            }
+            Hit::SidebarTab => sidebar.view.active = !sidebar.view.active,
+            Hit::Cameo(column, slot) => {
+                left_click(&mut sidebar, &mut game, &mut ui_sounds, column, slot)
+            }
+            _ => {}
+        }
+        sidebar.dirty = true;
+    }
+    if mouse.just_pressed(MouseButton::Right)
+        && let Hit::Cameo(column, slot) = hit
+    {
+        right_click(&mut sidebar, &mut game, column, slot);
+    }
+}
+
+/// A left click on a picture: build it, resume it, or pick up a finished
+/// building. With something else of its kind under way: "unable to comply,
+/// building in progress".
+///
+/// port: SIDEBAR.CPP StripClass::SelectClass::Action (LEFTPRESS)
+fn left_click(
+    sidebar: &mut Sidebar,
+    game: &mut Game,
+    ui_sounds: &mut UiSounds,
+    column: usize,
+    slot: usize,
+) {
+    let world = &game.world;
+    let Some(entry) = sidebar.view.entry(world, column, slot) else {
+        return;
+    };
+    // (Building aircraft isn't ported.)
+    if entry.kind == BuildKind::Aircraft {
+        return;
+    }
+    let player = world.scenario.player as usize;
+    let busy = world.houses[player].production[entry.kind as usize].is_some();
+    let command = |c| Command::Sidebar(c, entry.kind, entry.id);
+    match entry.factory.and_then(|f| world.factories.get(f)) {
+        // The DLL says nothing here; the classic button scolds. (The game
+        // says the rest itself.)
+        None if busy => ui_sounds.speak("NO_FACTORY"),
+        Some(f) if f.has_completed() && entry.kind == BuildKind::Building => {
+            game.pending.push(command(Construction::StartPlacement));
+            sidebar.placing = Some(entry.id);
+            sidebar.zone = None;
+        }
+        // Soldiers and vehicles come out by themselves.
+        Some(f) if f.has_completed() => {}
+        _ => game.pending.push(command(Construction::Start)),
+    }
+}
+
+/// A right click on a picture being built: hold it; on hold or finished,
+/// cancel it (and put down any building picked up).
+///
+/// port: SIDEBAR.CPP StripClass::SelectClass::Action (RIGHTPRESS)
+fn right_click(sidebar: &mut Sidebar, game: &mut Game, column: usize, slot: usize) {
+    let world = &game.world;
+    let Some(entry) = sidebar.view.entry(world, column, slot) else {
+        return;
+    };
+    let Some(f) = entry.factory.and_then(|f| world.factories.get(f)) else {
+        return;
+    };
+    sidebar.placing = None;
+    sidebar.zone = None;
+    let action = if f.is_building() {
+        Construction::Hold
+    } else {
+        Construction::Cancel
+    };
+    game.pending
+        .push(Command::Sidebar(action, entry.kind, entry.id));
+    sidebar.dirty = true;
+}
+
+/// With a building picked up: its footprint follows the mouse over the map,
+/// a left click puts it down there, and a right click puts it back.
+///
+/// port: DISPLAY.CPP DisplayClass::Set_Cursor_Shape, Get_Occupy_Dimensions
+#[allow(clippy::too_many_arguments)]
+fn placement(
+    window: Single<&Window, With<PrimaryWindow>>,
+    camera: Single<(&Camera, &GlobalTransform), With<MapCamera>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    map_view: Res<MapView>,
+    images: Res<Assets<Image>>,
+    map_image: Res<MapImage>,
+    mut sidebar: ResMut<Sidebar>,
+    mut game: ResMut<Game>,
+) {
+    let Some(id) = sidebar.placing else {
+        return;
+    };
+    let over_map = map_view.over(&window);
+    if mouse.just_pressed(MouseButton::Right) && over_map {
+        sidebar.placing = None;
+        sidebar.zone = None;
+        game.dirty = true;
+        return;
+    }
+    let size = images
+        .get(&map_image.0)
+        .map_or(Vec2::ZERO, |i| i.size().as_vec2());
+    let (camera, transform) = *camera;
+    let pixel = over_map
+        .then(|| cursor_world(&window, camera, transform))
+        .flatten()
+        .and_then(|w| map_pixel(w, size));
+    // The footprint's top-left cell under the mouse. (The original meant to
+    // centre it, but `Get_Occupy_Dimensions` tests its list backwards and
+    // always gives no size, so the offset is always 0.)
+    let zone = pixel.and_then(|p| {
+        let bounds = game.world.bounds;
+        let cell = (bounds.y + p.y as i32 / 24) * 64 + bounds.x + p.x as i32 / 24;
+        CellNumber::try_from(cell).ok()
+    });
+    if zone != sidebar.zone {
+        sidebar.zone = zone;
+        game.dirty = true;
+    }
+    if mouse.just_pressed(MouseButton::Left)
+        && let Some(corner) = zone
+    {
+        game.pending.push(Command::Place(id, corner));
+    }
+}
+
+fn draw(mut sidebar: ResMut<Sidebar>, game: Res<Game>, mut images: ResMut<Assets<Image>>) {
+    if !sidebar.dirty || sidebar.size.0 == 0 {
+        return;
+    }
+    sidebar.dirty = false;
+    let (w, h) = sidebar.size;
+    let mut canvas = Canvas::new(w, h, (0, 0));
+    sidebar.view.draw(&sidebar.art, &game.world, &mut canvas);
+    let rgba = game.art.palette.to_rgba(&canvas.pixels, true);
+    let Some(mut image) = images.get_mut(&sidebar.image) else {
+        return;
+    };
+    if image.size() != UVec2::new(w as u32, h as u32) {
+        *image = blank(w as u32, h as u32);
+    }
+    image.data = Some(rgba);
+}

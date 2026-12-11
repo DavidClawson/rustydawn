@@ -30,6 +30,7 @@ impl Plugin for MapCameraPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(MapSize(self.map_size))
             .insert_resource(Zoom(DEFAULT_ZOOM))
+            .init_resource::<MapView>()
             .add_systems(Startup, spawn_camera)
             .init_resource::<EdgeScroll>()
             .add_systems(Update, (fullscreen, zoom, pan, edge_scroll, clamp).chain());
@@ -38,6 +39,33 @@ impl Plugin for MapCameraPlugin {
 
 #[derive(Resource)]
 pub(crate) struct MapSize(Vec2);
+
+/// The camera that shows the map.
+#[derive(Component)]
+pub(crate) struct MapCamera;
+
+/// The part of the window the map shows in (logical pixels), beside and
+/// under the sidebar and tabs; empty until laid out.
+#[derive(Resource, Default, Clone, Copy)]
+pub(crate) struct MapView(pub(crate) Rect);
+
+impl MapView {
+    /// Whether the mouse is over the map.
+    pub(crate) fn over(&self, window: &Window) -> bool {
+        window
+            .cursor_position()
+            .is_some_and(|c| self.0.is_empty() || self.0.contains(c))
+    }
+
+    /// The view's size, or the window's before it is laid out.
+    fn size_in(&self, window: &Window) -> Vec2 {
+        if self.0.is_empty() {
+            window.size()
+        } else {
+            self.0.size()
+        }
+    }
+}
 
 #[derive(Resource)]
 pub(crate) struct Zoom(usize);
@@ -54,6 +82,7 @@ fn scale_for(zoom: usize) -> f32 {
 fn spawn_camera(mut commands: Commands) {
     commands.spawn((
         Camera2d,
+        MapCamera,
         Projection::Orthographic(OrthographicProjection {
             scale: scale_for(DEFAULT_ZOOM),
             ..OrthographicProjection::default_2d()
@@ -73,12 +102,16 @@ fn zoom(
     mut zoom: ResMut<Zoom>,
     mut pending: Local<f32>,
     window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<(&Camera, &GlobalTransform, &mut Transform, &mut Projection)>,
+    map_view: Res<MapView>,
+    camera: Single<(&Camera, &GlobalTransform, &mut Transform, &mut Projection), With<MapCamera>>,
 ) {
-    *pending += match scroll.unit {
-        MouseScrollUnit::Line => scroll.delta.y,
-        MouseScrollUnit::Pixel => scroll.delta.y / SCROLL_PIXELS_PER_STEP,
-    };
+    // The wheel zooms over the map (over the sidebar it scrolls a strip).
+    if map_view.over(&window) {
+        *pending += match scroll.unit {
+            MouseScrollUnit::Line => scroll.delta.y,
+            MouseScrollUnit::Pixel => scroll.delta.y / SCROLL_PIXELS_PER_STEP,
+        };
+    }
     let mut step: i32 = 0;
     if *pending >= 1.0 {
         step += 1;
@@ -114,14 +147,17 @@ fn zoom(
     zoom.0 = target;
 }
 
+#[allow(clippy::too_many_arguments)]
 fn pan(
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     time: Res<Time>,
     zoom: Res<Zoom>,
     window: Single<&Window, With<PrimaryWindow>>,
+    map_view: Res<MapView>,
     mut last_cursor: Local<Option<Vec2>>,
-    mut transform: Single<&mut Transform, With<Camera2d>>,
+    mut on_map: Local<bool>,
+    mut transform: Single<&mut Transform, With<MapCamera>>,
 ) {
     let scale = scale_for(zoom.0);
     let mut dir = Vec2::ZERO;
@@ -137,8 +173,13 @@ fn pan(
     }
     let mut delta = dir.normalize_or_zero() * PAN_SPEED * scale * time.delta_secs();
 
-    // Dragging moves the map with the cursor. Screen y points down, world y up.
-    let dragging = buttons.any_pressed([MouseButton::Right, MouseButton::Middle]);
+    // Dragging moves the map with the cursor, if it started over the map.
+    // Screen y points down, world y up.
+    let held = [MouseButton::Right, MouseButton::Middle];
+    if buttons.any_just_pressed(held) {
+        *on_map = map_view.over(&window);
+    }
+    let dragging = *on_map && buttons.any_pressed(held);
     let cursor = window.cursor_position();
     if dragging && let (Some(now), Some(before)) = (cursor, *last_cursor) {
         let moved = now - before;
@@ -218,8 +259,9 @@ pub(crate) fn edge_scroll(
     drag: Res<crate::live::Drag>,
     ending: Res<crate::ending::Ending>,
     window: Single<&Window, With<PrimaryWindow>>,
+    map_view: Res<MapView>,
     mut scroll: ResMut<EdgeScroll>,
-    mut transform: Single<&mut Transform, With<Camera2d>>,
+    mut transform: Single<&mut Transform, With<MapCamera>>,
 ) {
     let playing = matches!(*ending, crate::ending::Ending::Playing);
     let factor = zoom_factor(zoom.0);
@@ -251,7 +293,7 @@ pub(crate) fn edge_scroll(
     if !playing || band {
         return;
     }
-    let view = window.size() / factor;
+    let view = map_view.size_in(&window) / factor;
     for _ in 0..steps {
         let mut tactical = Tactical::of(transform.translation.truncate(), view, map.0);
         if scroll.inertia > 0 || edge.is_some() {
@@ -433,10 +475,11 @@ fn clamp(
     map: Res<MapSize>,
     zoom: Res<Zoom>,
     window: Single<&Window, With<PrimaryWindow>>,
-    mut transform: Single<&mut Transform, With<Camera2d>>,
+    map_view: Res<MapView>,
+    mut transform: Single<&mut Transform, With<MapCamera>>,
 ) {
     let scale = scale_for(zoom.0);
-    let half_view = window.size() * scale / 2.0;
+    let half_view = map_view.size_in(&window) * scale / 2.0;
     let half_map = map.0 / 2.0;
     let t = &mut transform.translation;
     t.x = view_centre(t.x, half_view.x, half_map.x, scale);

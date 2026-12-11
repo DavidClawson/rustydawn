@@ -570,9 +570,53 @@ impl World {
         }
     }
 
+    /// The player's finished building waiting to be put down: its type and
+    /// the building itself.
+    pub fn pending_building(&self) -> Option<(i8, usize)> {
+        let player = self.scenario.player;
+        let f = self.houses[player as usize].production[BuildKind::Building as usize]?;
+        let fac = self.factories.get(f)?;
+        match fac.object {
+            Some(ObjectRef::Building(id)) if fac.has_completed() => {
+                Some((self.buildings[id].btype, id))
+            }
+            _ => None,
+        }
+    }
+
+    /// The placement cursor for building `id` with its corner at `corner`:
+    /// each cell it needs on the map (its bib's, then its own), and whether
+    /// it shows as a good spot (white) rather than a bad one (red). Every
+    /// cell is bad if the building wouldn't touch the base.
+    ///
+    /// port: DISPLAY.CPP DisplayClass::Set_Cursor_Pos (`ProximityCheck`),
+    /// Cursor_Mark; BDATA.CPP BuildingTypeClass::Occupy_List (placement);
+    /// CELL.CPP CellClass::Draw_It (the hash-mark cursor)
+    pub fn placement_marks(&self, id: usize, corner: CellNumber) -> Vec<(CellNumber, bool)> {
+        let near = self.passes_proximity_check(id, corner);
+        let init = self.scenario_init > 0;
+        let mut cells = crate::building::placement_cells(self.buildings[id].class(), corner.into());
+        // The bib overlaps the building's bottom row.
+        let mut seen = Vec::new();
+        cells.retain(|&c| {
+            let new = !seen.contains(&c);
+            seen.push(c);
+            new
+        });
+        cells
+            .into_iter()
+            .filter(|&cell| self.bounds.contains(cell))
+            .map(|cell| {
+                let clear = self.cells[cell as usize].is_generally_clear(init);
+                (cell as CellNumber, near && clear)
+            })
+            .collect()
+    }
+
     /// Whether a building put down with its corner at `cell` would touch
     /// the house's own ground: one of its buildings, or a cell it owns (its
-    /// concrete, walls and bibs). The computer may build anywhere.
+    /// concrete, walls and bibs). Its bib counts as part of it. The computer
+    /// may build anywhere.
     ///
     /// port: BUILDING.CPP BuildingClass::Passes_Proximity_Check
     pub fn passes_proximity_check(&self, id: usize, cell: CellNumber) -> bool {
@@ -581,8 +625,7 @@ impl World {
         if !self.is_human(house) {
             return true;
         }
-        for &offset in b.class().occupy {
-            let cell = i32::from(cell) + i32::from(offset);
+        for cell in crate::building::placement_cells(b.class(), cell.into()) {
             if !self.bounds.contains(cell) {
                 return false;
             }
@@ -716,5 +759,32 @@ mod tests {
         assert_eq!(buildings(&world), before, "too far from the base");
         world.tick(&[Command::Place(nuke, 1307)]);
         assert_eq!(buildings(&world), before + 1);
+    }
+
+    #[test]
+    fn a_building_s_bib_is_part_of_it_when_placed() {
+        let mut world = base();
+        let nuke = td_data::BuildingType::from_name("NUKE").unwrap().id;
+        world.tick(&[Command::Sidebar(
+            Construction::Start,
+            BuildKind::Building,
+            nuke,
+        )]);
+        for _ in 0..1500 {
+            world.tick(&[]);
+        }
+        let (_, id) = world.pending_building().expect("the power plant is done");
+        // Two rows above the power plant at 1305: only its bib, along row
+        // 19, touches the plant.
+        assert!(world.passes_proximity_check(id, 1113));
+        assert!(!world.passes_proximity_check(id, 1049));
+        // The 2×2 bib under its bottom row, column by column, then the rest
+        // of its L.
+        let marks: Vec<_> = world
+            .placement_marks(id, 1113)
+            .iter()
+            .map(|m| m.0)
+            .collect();
+        assert_eq!(marks, [1177, 1241, 1178, 1242, 1113]);
     }
 }

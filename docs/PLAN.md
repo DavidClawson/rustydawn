@@ -1325,5 +1325,33 @@ are parked in `docs/IDEAS.md` until one is taken up.
     play-through and the campaign missions through tick 1,000 (up to their
     known divergences) still match, sound for sound.
   - Not yet: building aircraft (the helipad lists them), the primary
-    factory, the special weapons' entries, and the sidebar itself on
-    screen (next).
+    factory, the special weapons' entries (the sidebar on screen follows).
+- **The sidebar on screen (2026-12-10):**
+  - The 1995 game's tab bar and sidebar (`td_assets::sidebar`), drawn from
+    the 1995 source because the Remaster no longer draws them: the tabs
+    with the credits counting toward the house's money (ticking up and down
+    as they count), the radar's empty frame, Repair, Sell and Map, the power
+    bar (each 100 a sixth of what is left; it bounces when it changes, and
+    changes colour as the base runs short), and the two strips of pictures. A picture being
+    built wipes round like a clock, a held one says "On Hold", a finished
+    one "Ready", and those that can't start yet are greyed out (through the
+    general fading table, as the 1995 game built it). The strips scroll
+    with their arrows (or the wheel), a picture at a time, smoothly. The
+    sidebar comes out when something is added to it; Tab or the Sidebar tab
+    puts it away and back.
+  - `td-game` lays out the 640×400 screen scaled to the window's height (by
+    4, 3, 2, 1.5 or 1), as wide as the window; the map has the rest, with
+    its own camera, so zooming and scrolling are unchanged. Left click on a
+    picture builds, resumes or picks up the finished building; right click
+    holds, or cancels if held or done (`SelectClass::Action`). With a
+    building picked up, its footprint and bib follow the mouse over the
+    map, hanging down and right from it (the original's centring never
+    worked: `Get_Occupy_Dimensions` tests its list backwards), white where
+    it may go and red where not (`TRANS.ICN`). The proximity check counts
+    the bib as part of the building, as the original's does;
+    left click puts it down, right click puts it back. The interface says
+    "unable to comply" for a picture whose kind is already being built,
+    where the DLL is silent.
+  - `td-headless run --screen FILE` saves the screen at the end of a run.
+  - Not yet: the radar map, Repair, Sell, the Options menu, the help text
+    under the mouse, aircraft, the primary factory, the special weapons.

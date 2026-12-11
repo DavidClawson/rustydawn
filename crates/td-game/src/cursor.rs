@@ -1,12 +1,13 @@
 //! The mouse cursor: the original's animated shapes from `MOUSE.SHP`, drawn
-//! over the map in place of the system's pointer, picked by what a click
-//! would do there.
+//! over the window in place of the system's pointer, picked by what a click
+//! would do on the map.
 //!
 //! port: MOUSE.CPP MouseClass::MouseControl, Override_Mouse_Shape and AI
 //! (the animation); DISPLAY.CPP DisplayClass::Mouse_Left_Up (the choice);
 //! SCROLL.CPP ScrollClass::AI (the scroll arrows, from `map_camera`)
 
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::{CursorOptions, PrimaryWindow};
@@ -15,7 +16,8 @@ use td_sim::click::Cursor;
 
 use crate::ending::Ending;
 use crate::live::{Game, MapImage, cursor_world, map_pixel};
-use crate::map_camera::{EdgeScroll, edge_scroll};
+use crate::map_camera::{EdgeScroll, MapCamera, MapView, edge_scroll};
+use crate::sidebar::{Sidebar, UI_LAYER};
 
 /// One cursor: its first frame in `MOUSE.SHP`, how many frames it cycles
 /// through, how long each shows (in sixtieths of a second; 0 for a still
@@ -149,19 +151,26 @@ fn spawn_cursor(mut commands: Commands, frames: Res<CursorFrames>) {
     commands.spawn((
         Sprite { image, ..default() },
         bevy::sprite::Anchor::TOP_LEFT,
-        // Above the map.
+        // Above the sidebar, drawn by the interface's camera.
         Transform::from_xyz(0.0, 0.0, 10.0),
+        RenderLayers::layer(UI_LAYER),
         Visibility::Hidden,
         CursorSprite,
     ));
 }
 
+/// Shows the cursor the mouse is: over the map, what a click would do
+/// there; at the window's edge, a scroll arrow; elsewhere (and while a
+/// building is being put down), the plain arrow. It is drawn at the
+/// interface's scale, as the original's was at its screen's.
 #[allow(clippy::too_many_arguments)]
 fn update_cursor(
     mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform)>,
+    cameras: Query<(&Camera, &GlobalTransform), With<MapCamera>>,
     images: Res<Assets<Image>>,
     map_image: Res<MapImage>,
+    map_view: Res<MapView>,
+    sidebar: Res<Sidebar>,
     frames: Res<CursorFrames>,
     time: Res<Time>,
     mut shown: ResMut<Shown>,
@@ -178,26 +187,26 @@ fn update_cursor(
     let Ok((mut sprite, mut transform, mut visibility)) = sprite.single_mut() else {
         return;
     };
-    let size = images
-        .get(&map_image.0)
-        .map_or(Vec2::ZERO, |i| i.size().as_vec2());
-    let world = cursor_world(window, camera, camera_transform);
-    let on_map = world.and_then(|w| map_pixel(w, size).map(|p| (w, p)));
-    // At the window's edge, a scroll arrow, even off the map.
-    let arrow = scroll.cursor.zip(world);
-    // Off the map (or the window), the system's pointer.
-    let Some((world, pixel)) = on_map.or(arrow.map(|(_, w)| (w, Vec2::ZERO))) else {
+    // Outside the window, the system's pointer.
+    let Some(mouse) = window.cursor_position() else {
         options.visible = true;
         *visibility = Visibility::Hidden;
         return;
     };
     options.visible = false;
     *visibility = Visibility::Visible;
-
+    let size = images
+        .get(&map_image.0)
+        .map_or(Vec2::ZERO, |i| i.size().as_vec2());
+    let pixel = (map_view.over(window) && sidebar.placing.is_none())
+        .then(|| cursor_world(window, camera, camera_transform))
+        .flatten()
+        .and_then(|w| map_pixel(w, size));
     let cursor = match *ending {
-        Ending::Playing => match arrow {
-            Some(((facing, can), _)) => Shape::Scroll(facing, can),
-            None => Shape::Click(game.hover(pixel)),
+        Ending::Playing => match (scroll.cursor, pixel) {
+            (Some((facing, can)), _) => Shape::Scroll(facing, can),
+            (None, Some(pixel)) => Shape::Click(game.hover(pixel)),
+            (None, None) => Shape::Click(Cursor::Normal),
         },
         // The original hides the mouse while the banner is up.
         Ending::Banner { .. } => {
@@ -224,8 +233,13 @@ fn update_cursor(
     }
     let c = shown.cursor.control();
     let index = (c.start + shown.frame).min(frames.0.len() - 1);
-    sprite.image = frames.0[index].0.clone();
-    // The hotspot on the point, in map pixels (world units), with y up.
-    transform.translation.x = world.x - c.hot.0 as f32;
-    transform.translation.y = world.y + c.hot.1 as f32;
+    let (image, frame_size) = frames.0[index].clone();
+    sprite.image = image;
+    let scale = sidebar.scale;
+    sprite.custom_size = Some(frame_size * scale);
+    // The hotspot on the mouse; the interface's camera has the window's
+    // centre at 0, y up.
+    let half = window.size() / 2.0;
+    transform.translation.x = mouse.x - half.x - c.hot.0 as f32 * scale;
+    transform.translation.y = half.y - mouse.y + c.hot.1 as f32 * scale;
 }

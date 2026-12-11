@@ -17,6 +17,7 @@ use td_assets::audio::{Audio, Mixer, OUTPUT_RATE, View};
 use td_sim::coord::xy_coord;
 
 use crate::live::{Game, MapImage};
+use crate::map_camera::{MapCamera, MapView};
 
 /// Stereo frames mixed at a time: about 23 ms.
 const BLOCK: usize = 512;
@@ -26,6 +27,33 @@ const BLOCK: usize = 512;
 pub struct SoundData {
     pub data: GameData,
     pub audio: Audio,
+}
+
+/// What the interface says itself, where the classic game's buttons speak
+/// and the DLL's (which the simulation follows) don't: heard with the
+/// game's sounds.
+#[derive(Resource, Default)]
+pub struct UiSounds(pub Vec<td_sim::sound::Sound>);
+
+impl UiSounds {
+    /// A sound heard the same wherever the player looks, by its name in the
+    /// effects table (`"UP"`).
+    pub fn effect(&mut self, name: &str) {
+        if let Some(voc) = td_data::SoundEffect::number(name) {
+            self.0.push(td_sim::sound::Sound::Effect {
+                voc: voc as u8,
+                variation: 0,
+                coord: None,
+            });
+        }
+    }
+
+    /// An announcement, by its name in the speech table (`"NO_FACTORY"`).
+    pub fn speak(&mut self, name: &str) {
+        if let Some(vox) = td_data::Speech::number(name) {
+            self.0.push(td_sim::sound::Sound::Speech { vox: vox as u8 });
+        }
+    }
 }
 
 /// The mixer, shared with the audio thread.
@@ -38,6 +66,7 @@ impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
         app.add_audio_source::<MixerStream>()
             .insert_resource(SharedMixer(Arc::new(Mutex::new(Mixer::default()))))
+            .init_resource::<UiSounds>()
             .add_systems(Startup, start_stream)
             .add_systems(Update, (mute, hear).chain());
     }
@@ -131,17 +160,22 @@ fn mute(keys: Res<ButtonInput<KeyCode>>, mut sound: ResMut<SoundData>, mut volum
 
 /// What the game heard since the last frame plays, as loud as the view
 /// makes it; and the announcer moves on to what's waiting.
+#[allow(clippy::too_many_arguments)]
 fn hear(
     mut game: ResMut<Game>,
     mut sound: ResMut<SoundData>,
+    mut ui: ResMut<UiSounds>,
     mixer: Res<SharedMixer>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&GlobalTransform, &Projection), With<Camera>>,
+    cameras: Query<(&GlobalTransform, &Projection), With<MapCamera>>,
+    map_view: Res<MapView>,
     images: Res<Assets<Image>>,
     map_image: Res<MapImage>,
 ) {
-    let heard = game.world.take_sounds();
-    let view = view(&game, &windows, &cameras, &images, &map_image).unwrap_or(View::everything());
+    let mut heard = game.world.take_sounds();
+    heard.append(&mut ui.0);
+    let view = view(&game, &windows, &cameras, &map_view, &images, &map_image)
+        .unwrap_or(View::everything());
     let Ok(mut mixer) = mixer.0.lock() else {
         return;
     };
@@ -156,7 +190,8 @@ fn hear(
 fn view(
     game: &Game,
     windows: &Query<&Window, With<PrimaryWindow>>,
-    cameras: &Query<(&GlobalTransform, &Projection), With<Camera>>,
+    cameras: &Query<(&GlobalTransform, &Projection), With<MapCamera>>,
+    map_view: &MapView,
     images: &Assets<Image>,
     map_image: &MapImage,
 ) -> Option<View> {
@@ -167,7 +202,12 @@ fn view(
     };
     let size = images.get(&map_image.0)?.size().as_vec2();
     let centre = transform.translation().truncate();
-    let half = window.size() * ortho.scale / 2.0;
+    let shown = if map_view.0.is_empty() {
+        window.size()
+    } else {
+        map_view.0.size()
+    };
+    let half = shown * ortho.scale / 2.0;
     // The map picture is centred on the origin, y up; its pixels count from
     // the top left of the playable area, 24 to a cell.
     let left = centre.x - half.x + size.x / 2.0;

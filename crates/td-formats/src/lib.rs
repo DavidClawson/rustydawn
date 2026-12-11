@@ -21,7 +21,8 @@ pub use aud::{Aud, AudError};
 pub use codec::{CodecError, apply_xor_delta, lcw_uncompress};
 pub use crc::{calculate_crc, filename_id};
 pub use fading::{
-    TranslucentColor, TranslucentTable, conquer_build_fading_table, shroud_shadow, unit_shadow,
+    TranslucentColor, TranslucentTable, build_fading_table, conquer_build_fading_table,
+    shroud_shadow, unit_shadow,
 };
 pub use font::{Font, FontError};
 pub use icon_set::{IconSet, IconSetError, Stamp};

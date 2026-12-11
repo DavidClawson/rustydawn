@@ -22,6 +22,7 @@ use td_data::text::{
 use td_formats::Palette;
 
 use crate::live::{Game, cursor_world};
+use crate::map_camera::MapCamera;
 
 /// What the ending needs from the game's data.
 #[derive(Resource)]
@@ -199,7 +200,7 @@ fn replay(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform)>,
+    cameras: Query<(&Camera, &GlobalTransform), With<MapCamera>>,
     mut dialogs: Query<(Entity, &mut Dialog, &mut Sprite)>,
     banners: Query<Entity, With<Banner>>,
     mut exit: MessageWriter<AppExit>,
@@ -301,7 +302,7 @@ fn replay(
 /// The box sits in the middle of the view (the original centres it on the
 /// screen).
 fn keep_dialog_centred(
-    cameras: Query<&Transform, (With<Camera2d>, Without<Dialog>)>,
+    cameras: Query<&Transform, (With<MapCamera>, Without<Dialog>)>,
     mut dialogs: Query<(&mut Transform, &mut Dialog)>,
 ) {
     let Ok(camera) = cameras.single() else {
@@ -319,7 +320,7 @@ fn keep_dialog_centred(
 ///
 /// port: SCENARIO.CPP Do_Win (`y = ... TacLeptonHeight/2 - 32`)
 fn keep_banner_centred(
-    cameras: Query<&Transform, (With<Camera2d>, Without<Banner>)>,
+    cameras: Query<&Transform, (With<MapCamera>, Without<Banner>)>,
     mut banners: Query<&mut Transform, With<Banner>>,
 ) {
     let Ok(camera) = cameras.single() else {

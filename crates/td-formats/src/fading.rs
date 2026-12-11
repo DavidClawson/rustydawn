@@ -61,6 +61,49 @@ pub fn conquer_build_fading_table(palette: &Palette, color: u8, frac: u32) -> [u
     table
 }
 
+/// Builds a 256-entry table that moves every colour `frac`/256 of the way toward
+/// palette entry `color`, then picks the closest other colour of the whole
+/// palette (on a tie the later one; entry 0 kept as 0). This is the library's
+/// general table, which the sidebar's clock shades with; the game's own
+/// [`conquer_build_fading_table`] picks only among the last 16 entries.
+///
+/// port: WWLIB Build_Fading_Table (Vanilla-Conquer common/fading.cpp)
+pub fn build_fading_table(palette: &Palette, color: u8, frac: u32) -> [u8; 256] {
+    let fraction = (frac.min(255) >> 1) as i32;
+    let target = palette.raw(color);
+    let mut table = [0u8; 256];
+    for (index, entry) in table.iter_mut().enumerate().skip(1) {
+        let orig = palette.raw(index as u8);
+        let ideal: [u8; 3] = std::array::from_fn(|gun| {
+            let tmp = (((i32::from(orig[gun]) - i32::from(target[gun])) * fraction) << 1) as i16;
+            orig[gun].wrapping_sub((tmp >> 8) as u8)
+        });
+        let mut match_color = color;
+        let mut match_value = u32::MAX;
+        for candidate in 1..256usize {
+            if candidate == index {
+                continue;
+            }
+            let rgb = palette.raw(candidate as u8);
+            let value: u32 = (0..3)
+                .map(|gun| {
+                    let d = i32::from(rgb[gun].wrapping_sub(ideal[gun]) as i8);
+                    (d * d) as u32
+                })
+                .sum();
+            if value <= match_value {
+                match_value = value;
+                match_color = candidate as u8;
+            }
+            if value == 0 {
+                break;
+            }
+        }
+        *entry = match_color;
+    }
+    table
+}
+
 /// One translucent colour: shape pixels of `source` darken (or tint) whatever is
 /// beneath them toward `dest` by `fading`/256.
 ///
@@ -89,6 +132,19 @@ impl TranslucentTable {
         for (index, c) in colors.iter().enumerate() {
             row_of[usize::from(c.source)] = index as u8;
             rows.push(conquer_build_fading_table(palette, c.dest, c.fading));
+        }
+        Self { rows, row_of }
+    }
+
+    /// [`TranslucentTable::build`] with the library's general fading tables.
+    ///
+    /// port: JSHELL.CPP Build_Translucent_Table
+    pub fn build_general(palette: &Palette, colors: &[TranslucentColor]) -> Self {
+        let mut row_of = [0xFF; 256];
+        let mut rows = Vec::with_capacity(colors.len());
+        for (index, c) in colors.iter().enumerate() {
+            row_of[usize::from(c.source)] = index as u8;
+            rows.push(build_fading_table(palette, c.dest, c.fading));
         }
         Self { rows, row_of }
     }

@@ -76,6 +76,10 @@ enum Command {
         /// Draw `--png` without the shroud.
         #[arg(long)]
         unshroud: bool,
+        /// Save the 1995 game's screen after the last tick as a PNG: the
+        /// map's top-left corner at 640×400, with the tab bar and sidebar.
+        #[arg(long)]
+        screen: Option<PathBuf>,
         /// Save what the player hears as a WAV file: the original's mixer,
         /// at the default game speed, with the whole map on screen.
         #[arg(long)]
@@ -218,6 +222,7 @@ fn main() -> Result<()> {
             png,
             scale,
             unshroud,
+            screen,
             sound,
             sounds,
         } => {
@@ -246,6 +251,7 @@ fn main() -> Result<()> {
                 determinism,
                 &log,
                 png.as_deref().map(|p| (p, scale, unshroud)),
+                screen.as_deref(),
                 sound.as_deref(),
                 sounds,
             )

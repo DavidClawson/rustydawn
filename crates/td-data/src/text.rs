@@ -9,6 +9,10 @@ pub const TXT_NO: usize = 19;
 pub const TXT_SCENARIO_WON: usize = 22;
 /// "Failed"
 pub const TXT_SCENARIO_LOST: usize = 23;
+/// "Sidebar"
+pub const TXT_TAB_SIDEBAR: usize = 178;
+/// "Options"
+pub const TXT_TAB_BUTTON_CONTROLS: usize = 179;
 /// "Mission"
 pub const TXT_MISSION: usize = 647;
 /// "Would you like to replay this mission?"

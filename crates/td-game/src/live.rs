@@ -9,9 +9,9 @@
 //! - Left click on an enemy with something selected: attack it.
 //! - Left click on the only selected unit: an MCV unfolds into a construction
 //!   yard; a loaded transport unloads.
-//! - `P` pauses and resumes; `+` and `-` change the game speed.
+//! - `P` pauses and resumes; `[` and `]` change the game speed.
 //!
-//! Not yet: sound and the sidebar.
+//! The sidebar's buttons and putting a building down are [`crate::sidebar`]'s.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -22,6 +22,8 @@ use td_sim::layer::ObjectRef;
 use td_sim::map::CellNumber;
 use td_sim::sprites::coord_pixel;
 use td_sim::world::World;
+
+use crate::map_camera::{MapCamera, MapView};
 
 /// The original's default game speed.
 pub const DEFAULT_SPEED: u8 = 4;
@@ -190,11 +192,13 @@ fn camera_scale(projection: &Projection) -> f32 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn click(
+pub(crate) fn click(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform, &Projection)>,
+    cameras: Query<(&Camera, &GlobalTransform, &Projection), With<MapCamera>>,
+    map_view: Res<MapView>,
+    sidebar: Res<crate::sidebar::Sidebar>,
     images: Res<Assets<Image>>,
     map_image: Res<MapImage>,
     mut drag: ResMut<Drag>,
@@ -216,7 +220,9 @@ fn click(
     let Some(world) = cursor_world(window, camera, camera_transform) else {
         return;
     };
-    if mouse.just_pressed(MouseButton::Left) {
+    // A press over the sidebar, or while putting a building down, isn't
+    // the map's.
+    if mouse.just_pressed(MouseButton::Left) && map_view.over(window) && sidebar.placing.is_none() {
         drag.start = Some(world);
     }
     drag.now = world;
@@ -312,7 +318,7 @@ fn select_these(game: &mut Game, a: Vec2, b: Vec2, additive: bool) {
 }
 
 /// The rubber band while dragging.
-fn draw_band(drag: Res<Drag>, cameras: Query<&Projection>, mut gizmos: Gizmos) {
+fn draw_band(drag: Res<Drag>, cameras: Query<&Projection, With<MapCamera>>, mut gizmos: Gizmos) {
     let Ok(projection) = cameras.single() else {
         return;
     };
@@ -325,12 +331,18 @@ fn draw_band(drag: Res<Drag>, cameras: Query<&Projection>, mut gizmos: Gizmos) {
     gizmos.rect_2d(Isometry2d::from_translation(center), size, Color::WHITE);
 }
 
-fn redraw(mut game: ResMut<Game>, map_image: Res<MapImage>, mut images: ResMut<Assets<Image>>) {
+fn redraw(
+    mut game: ResMut<Game>,
+    map_image: Res<MapImage>,
+    sidebar: Res<crate::sidebar::Sidebar>,
+    mut images: ResMut<Assets<Image>>,
+) {
     if !game.dirty {
         return;
     }
     game.dirty = false;
-    let page = render_view(&game.world, &game.art, Some(game.world.scenario.player));
+    let mut page = render_view(&game.world, &game.art, Some(game.world.scenario.player));
+    sidebar.draw_placement(&game.world, &mut page);
     let (_, _, rgba) = playable_rgba(&page, &game.world.bounds, &game.art.palette);
     if let Some(mut image) = images.get_mut(&map_image.0) {
         image.data = Some(rgba);

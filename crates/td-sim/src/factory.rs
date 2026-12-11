@@ -242,7 +242,7 @@ impl World {
     /// Credits and stored Tiberium together.
     ///
     /// port: HOUSE.CPP HouseClass::Available_Money
-    pub(crate) fn available_money(&self, house: House) -> i32 {
+    pub fn available_money(&self, house: House) -> i32 {
         self.credits[house as usize] + self.tiberium[house as usize]
     }
 
