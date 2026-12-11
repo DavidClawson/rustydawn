@@ -27,14 +27,14 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: Night rules](docs/DEVLOG.md#2026-12-11-night-rules)**
+**[2026-12-11: Shadows from flares](docs/DEVLOG.md#2026-12-11-shadows-from-flares)**
 
-[![GDI's landing on the beach at night: a Nod gun turret in the dark fires on the soldiers coming ashore, and the gunboat offshore shells it back](docs/devlog/2026-12-11-night-rules.gif)](docs/DEVLOG.md#2026-12-11-night-rules)
+[![GDI's soldiers among pine trees at night under a flare: each tree and soldier casts a shadow away from the flare, and the shadows swing round and stretch as the flare drifts and sinks](docs/devlog/2026-12-11-flare-shadows.gif)](docs/DEVLOG.md#2026-12-11-shadows-from-flares)
 
-Night as a rule, not only a look (`--night`): your units see half as far,
-flares let them see lit ground as by day, and a shot gives the shooter away
-for a moment, so your side can fire back at the flash, less accurately.
-Earlier the same day: fog of war, flares, the night look and night vision,
+At night, everything near a burning flare casts a shadow away from it,
+swinging round and stretching as the flare drifts and sinks, while the
+shadows painted into the original art fade out in its light. Earlier the
+same day: night rules, fog of war, flares, the night look and night vision,
 engineers capturing buildings, Game Controls, saving and loading, the
 graphics card drawing the map, both campaigns' endings, and the game's
 front.

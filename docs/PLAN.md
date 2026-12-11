@@ -2118,5 +2118,19 @@ are parked in `docs/IDEAS.md` until one is taken up.
     with spoilt aim, and stays a target once remembered; nothing of this
     without fog.
   - Next ideas: suppression (soldiers under fire go to ground and fire
-    less); the computer's side under the same rules; moving shadows from
-    flares.
+    less); the computer's side under the same rules.
+- **Shadows from flares, a look (2026-12-11):** td-game `shadows`, with
+  the night look. For each map sprite of a tree, soldier, vehicle or
+  building near a burning flare, a black translucent copy of its picture
+  on the ground (z 0.9), skewed away from the flare: tall things (trees,
+  soldiers) by `(foot − flare ground) / flare height` per pixel of
+  height (at most 3), flat things (vehicles, buildings) moved by that
+  times their height (6 and 12 pixels). Alpha is the flare's light over
+  moonlight plus it (at most 0.8), so a shadow leaves the moonlight. The
+  skew is a parent (turn, scale) and child (turn) from the 2×2 matrix's
+  singular value decomposition. `render` keeps each picture with a
+  painted shadow (`Ghost::Shadow`) also as its solid pixels and its
+  translucent ones; in a flare's light the sprite shows the solid part
+  and the painted shadow is drawn apart, fading as the flare's shadow
+  darkens. Tests: the decomposition rebuilds its matrix; a soldier south
+  of a flare casts his shadow south.

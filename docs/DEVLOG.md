@@ -11,6 +11,31 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: Shadows from flares
+
+![GDI's soldiers among pine trees at night under a flare: each tree and soldier casts a shadow away from the flare, and the shadows swing round and stretch as the flare drifts and sinks](devlog/2026-12-11-flare-shadows.gif)
+
+With the night look on, everything near a burning flare now casts a shadow
+away from it: trees, soldiers, vehicles, boats and buildings. The shadows
+swing round as the wind carries the flare and stretch out as it sinks.
+Soldiers and trees stretch along the ground, further the further they stand
+from the flare and the lower it hangs. Vehicles and buildings cast their
+outline, moved away from the light. In a shadow only the moonlight falls,
+so shadows are darkest near the flare and fade out at the edge of its light.
+
+Each shadow is the thing's own picture, drawn dark on the ground and skewed
+away from the flare. Bevy's sprites can't skew, but a turn, a stretch and
+another turn can make any skew, so each shadow is a sprite turned inside a
+turned and stretched parent.
+
+The original art has its shadows painted in, all falling the same way,
+which looked wrong next to shadows that move. So each picture with a painted
+shadow is kept in two parts as well: the thing, and its shadow. In a
+flare's light the painted shadow fades out as the flare's takes over.
+
+It's only a look: the game plays the same with or without it. The clip is
+the second flare from the flares entry, closer in and scaled up 1.5×.
+
 ## 2026-12-11: Night rules
 
 ![GDI's landing on the beach at night: a Nod gun turret in the dark fires on the soldiers coming ashore, and the gunboat offshore shells it back](devlog/2026-12-11-night-rules.gif)
