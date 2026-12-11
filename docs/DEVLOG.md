@@ -11,6 +11,38 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: Night rules
+
+![GDI's landing on the beach at night: a Nod gun turret in the dark fires on the soldiers coming ashore, and the gunboat offshore shells it back](devlog/2026-12-11-night-rules.gif)
+
+The night look was only a look. Now it can be a night to fight in:
+`--night` brings the fog of war with it, and your units, soldiers and
+aircraft see half as far as by day. With `--night-vision` they see three
+quarters as far. Your buildings keep their lights on and see as by day
+while the power holds. Since your side doesn't shoot at what it can't
+see, the dark cuts how far it can fire, too.
+
+Flares work differently from the fog entry below. A flare lights the
+ground 7 cells round as it pops, down to 3 as it falls. Lit ground is seen
+by any of your units whose daylight sight reaches it, rather than the flare
+showing its whole circle. Fire one a few cells ahead of your troops, or
+move up into its light.
+
+The first try showed a problem: Nod's turrets, which see everything as
+the computer's side always has, picked off units that couldn't see them.
+So a shot now gives the shooter away. Whatever fires at night shows to
+your side for two seconds, if any of your units is within 10 cells: a
+muzzle flash carries further than a soldier can be made out. Your units
+fire back at the flash, but those shots, and shots at a building
+remembered from earlier, scatter the way the original's inaccurate
+weapons do. In the clip, a turret in the dark opens up on the landing
+party, and the gunboat, which can't see that far, answers it anyway.
+
+All of this is off unless you choose it. With it off, the game is the
+original's, tick for tick. Next ideas: suppressive fire that pins soldiers
+down, the computer's side playing by the same rules, and moving shadows
+from flares.
+
 ## 2026-12-11: Fog of war
 
 ![GDI's first mission at night with fog of war: the army waits in the dark; a flare goes up, and the ground around it opens up to show Nod soldiers among the trees](devlog/2026-12-11-fog.gif)

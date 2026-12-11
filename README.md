@@ -27,17 +27,17 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: Fog of war](docs/DEVLOG.md#2026-12-11-fog-of-war)**
+**[2026-12-11: Night rules](docs/DEVLOG.md#2026-12-11-night-rules)**
 
-[![GDI's first mission at night with fog of war: the army waits in the dark; a flare goes up, and the ground around it opens up to show Nod soldiers among the trees](docs/devlog/2026-12-11-fog.gif)](docs/DEVLOG.md#2026-12-11-fog-of-war)
+[![GDI's landing on the beach at night: a Nod gun turret in the dark fires on the soldiers coming ashore, and the gunboat offshore shells it back](docs/devlog/2026-12-11-night-rules.gif)](docs/DEVLOG.md#2026-12-11-night-rules)
 
-Fog of war, an option the original never had (`--fog`): explored ground your
-side can't see now is dimmed, with the enemy's buildings as last seen and
-none of their units, and your side only shoots at what it can see. A flare
-shows everything under it. Earlier the same day: flares, the night look and
-night vision, engineers capturing buildings, Game Controls, saving and
-loading, the graphics card drawing the map, both campaigns' endings, and the
-game's front.
+Night as a rule, not only a look (`--night`): your units see half as far,
+flares let them see lit ground as by day, and a shot gives the shooter away
+for a moment, so your side can fire back at the flash, less accurately.
+Earlier the same day: fog of war, flares, the night look and night vision,
+engineers capturing buildings, Game Controls, saving and loading, the
+graphics card drawing the map, both campaigns' endings, and the game's
+front.
 [More in the dev log.](docs/DEVLOG.md)
 
 ## Building
@@ -63,6 +63,7 @@ battle, and `--lighting night-vision` through night vision; Shift+`L` makes
 the light blockier, like the art. At night, `F` with a Humvee or buggy selected
 sends up a flare where you click.
 `--fog` plays with fog of war, which the original didn't have.
+`--night` (or `--night-vision`) plays at night, with the fog, seeing less.
 Games are saved from the Options menu into `rustydawn/saves` in your user data
 folder; `--load 3` goes straight back into save number 3. The settings from
 Game Controls are kept beside them, in `rustydawn/CONQUER.INI`.
