@@ -33,6 +33,7 @@ mod options;
 mod prefs;
 mod render;
 mod score;
+mod shadows;
 mod sidebar;
 mod sound;
 
@@ -322,6 +323,7 @@ fn main() -> Result<()> {
     .insert_resource(options_art)
     .insert_resource(prefs)
     .add_plugins(flares::FlaresPlugin)
+    .add_plugins(shadows::ShadowsPlugin)
     .add_plugins(fog::FogPlugin(td_sim::fog::Rules {
         fog: cli.fog,
         night: cli.night,

@@ -69,23 +69,33 @@ struct Chunk {
 }
 
 /// A thing drawn over the ground, as placed after the last tick.
-struct Placed {
+pub(crate) struct Placed {
     /// Its top-left corner, in map pixels.
-    at: Vec2,
+    pub(crate) at: Vec2,
     /// Whose part it is, and which of its parts (an aircraft's shadow and
     /// its body move apart as it climbs).
-    part: Option<(ObjectRef, usize)>,
+    pub(crate) part: Option<(ObjectRef, usize)>,
+    /// The shape drawn, its image and its size (none for a rectangle).
+    pub(crate) shape: Option<(ShapeRef, Handle<Image>, Vec2)>,
+    /// For a shape with a shadow painted in: the shape without it, and the
+    /// shadow alone (see [`MapRender::parts`]).
+    pub(crate) parts: Option<ShadowParts>,
 }
 
 /// Something to draw on one of the pool's sprites: an image (or, with
 /// none, a colour) of a size at a map pixel, and whose it is.
 struct Wanted {
+    shape: Option<ShapeRef>,
+    parts: Option<ShadowParts>,
     image: Option<Handle<Image>>,
     color: Color,
     size: Vec2,
     at: Vec2,
     object: Option<ObjectRef>,
 }
+
+/// A shape's picture without its painted shadow, and the shadow alone.
+pub(crate) type ShadowParts = (Handle<Image>, Handle<Image>);
 
 /// A shape's frame as drawn: the shape, the frame, its shadow and its
 /// house colours.
@@ -103,11 +113,15 @@ pub(crate) struct MapRender {
     /// Each shape's frame as an image, with its size (none if it has no
     /// such frame).
     shapes: HashMap<ShapeKey, Option<(Handle<Image>, Vec2)>>,
+    /// Each shape's frame with a shadow painted in, as two images: without
+    /// the shadow, and the shadow alone (its translucent pixels), for
+    /// `shadows` to fade the painted shadow under a flare.
+    parts: HashMap<ShapeKey, Option<ShadowParts>>,
     /// The placement marks: where a building may go, and where not.
     marks: Option<[Handle<Image>; 2]>,
     /// The sprites things are drawn with, in drawing order.
-    pool: Vec<Entity>,
-    placed: Vec<Placed>,
+    pub(crate) pool: Vec<Entity>,
+    pub(crate) placed: Vec<Placed>,
     /// Where each part of each object was drawn at the tick before and at
     /// the last.
     moves: HashMap<(ObjectRef, usize), (Vec2, Vec2)>,
@@ -122,6 +136,25 @@ impl MapRender {
     pub(crate) fn redraw(&mut self) {
         self.of = None;
     }
+}
+
+/// A shape's picture split in two: its solid pixels, and its painted
+/// shadow (the translucent ones).
+fn split_shadow(images: &mut Assets<Image>, w: u32, h: u32, rgba: &[u8]) -> ShadowParts {
+    let mut body = rgba.to_vec();
+    let mut shadow = rgba.to_vec();
+    let pixels = body.as_chunks_mut::<4>().0.iter_mut();
+    for (b, s) in pixels.zip(shadow.as_chunks_mut::<4>().0) {
+        if b[3] == 255 {
+            s.fill(0);
+        } else {
+            b.fill(0);
+        }
+    }
+    (
+        images.add(map_image(w, h, body)),
+        images.add(map_image(w, h, shadow)),
+    )
 }
 
 /// One of the sprites things are drawn with.
@@ -380,9 +413,24 @@ fn place(
                         )
                     })
                 });
-                if let Some((image, size)) = found {
+                let found = found.clone();
+                let parts = if ghost == Ghost::Shadow {
+                    render
+                        .parts
+                        .entry(key)
+                        .or_insert_with(|| {
+                            shape_rgba(art, shape, frame, ghost, remap)
+                                .map(|(w, h, rgba)| split_shadow(images, w, h, &rgba))
+                        })
+                        .clone()
+                } else {
+                    None
+                };
+                if let Some((image, size)) = &found {
                     let at = Vec2::new(x as f32, y as f32);
                     wanted.push(Wanted {
+                        shape: Some(shape),
+                        parts,
                         image: Some(image.clone()),
                         color: Color::WHITE,
                         size: *size,
@@ -402,6 +450,8 @@ fn place(
                 let size = Vec2::new((x2 - x1 + 1) as f32, (y2 - y1 + 1) as f32);
                 let at = Vec2::new(x1 as f32, y1 as f32);
                 wanted.push(Wanted {
+                    shape: None,
+                    parts: None,
                     image: None,
                     color: Color::srgb_u8(r, g, b),
                     size,
@@ -430,6 +480,8 @@ fn place(
             let corner = Vec2::new(f32::from(at % 64), f32::from(at / 64)) * cell;
             let image = marks[usize::from(!good)].clone();
             wanted.push(Wanted {
+                shape: None,
+                parts: None,
                 image: Some(image),
                 color: Color::WHITE,
                 size: Vec2::splat(cell),
@@ -472,13 +524,20 @@ fn place(
     let count = wanted.len().max(1) as f32;
     for (i, (w, part)) in wanted.into_iter().zip(parts).enumerate() {
         let Wanted {
+            shape,
+            parts: shape_parts,
             image,
             color,
             size: size_px,
             at,
             ..
         } = w;
-        render.placed.push(Placed { at, part });
+        render.placed.push(Placed {
+            at,
+            part,
+            shape: shape.zip(image.clone()).map(|(s, i)| (s, i, size_px)),
+            parts: shape_parts,
+        });
         let w = world_at(at, &world.bounds, size);
         // In drawing order, between the ground (0) and the shroud (6); the
         // placement marks above the shroud.
@@ -524,7 +583,7 @@ fn place(
 }
 
 /// Between ticks, things glide from where they were to where they are.
-fn glide(
+pub(crate) fn glide(
     settings: Res<Settings>,
     render: Res<MapRender>,
     game: Res<Game>,
