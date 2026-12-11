@@ -100,6 +100,19 @@ fn caster(object: ObjectRef, shape: ShapeRef) -> Option<Caster> {
     }
 }
 
+/// The thing is there to cast a shadow: it still exists, and a building
+/// is in sight. (With fog of war, an enemy building out of sight is drawn
+/// as last seen, perhaps since destroyed, or its slot taken by another.)
+fn standing(world: &World, object: ObjectRef) -> bool {
+    match object {
+        ObjectRef::Terrain(i) => world.terrains.get(i).is_some(),
+        ObjectRef::Unit(i) => world.units.get(i).is_some(),
+        ObjectRef::Infantry(i) => world.infantry.get(i).is_some(),
+        ObjectRef::Building(i) => world.buildings.get(i).is_some() && world.sees_object(object),
+        _ => false,
+    }
+}
+
 /// A burning flare as it lights the ground: the ground under it and its
 /// height (world units), how far round it lights (pixels), and how
 /// strongly (0 to 1).
@@ -225,6 +238,9 @@ fn cast(
         let Some(caster) = caster(object, *shape) else {
             continue;
         };
+        if !standing(world, object) {
+            continue;
+        }
         let Ok((drawn, mut drawn_sprite)) = things.get_mut(entity) else {
             continue;
         };
@@ -318,6 +334,27 @@ mod tests {
 
     fn rebuild(outer: f32, scale: Vec2, inner: f32) -> Mat2 {
         Mat2::from_angle(outer) * Mat2::from_diagonal(scale) * Mat2::from_angle(inner)
+    }
+
+    #[test]
+    fn nothing_gone_casts_a_shadow() {
+        let bounds = td_sim::map::MapBounds {
+            x: 1,
+            y: 1,
+            width: 30,
+            height: 30,
+        };
+        let ini = td_formats::Profile::new(b"[Basic]\r\nPlayer=GoodGuy\r\n");
+        let scenario = td_sim::scenario::ScenarioInfo::new("SCG01EA", &ini);
+        let world = World::new(scenario, bounds, td_data::Theater::Temperate, 1);
+        for object in [
+            ObjectRef::Building(2),
+            ObjectRef::Unit(0),
+            ObjectRef::Infantry(3),
+            ObjectRef::Terrain(1),
+        ] {
+            assert!(!standing(&world, object), "{object:?}");
+        }
     }
 
     #[test]
