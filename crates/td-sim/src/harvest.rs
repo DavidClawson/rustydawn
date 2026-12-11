@@ -32,6 +32,8 @@ const OUT_OF_REFINERY: i32 = 65;
 /// `UnitTypeClass::STEP_COUNT`, `TIBERIUM_STEP`).
 const STEP_COUNT: u8 = 28;
 const FULL_LOAD_CREDITS: i32 = 25 * STEP_COUNT as i32;
+/// How many a transport carries (C++ `TechnoTypeClass::Max_Passengers`).
+pub(crate) const MAX_PASSENGERS: usize = 5;
 /// The C runtime's largest `rand()`.
 const RAND_MAX: i32 = 0x7FFF;
 
@@ -402,9 +404,14 @@ impl World {
         let object = ObjectRef::Unit(id);
         let class = self.units[id].class();
         match message {
+            // May the sender come aboard? A transport with room says yes to
+            // its own side.
             Radio::CanLoad => {
-                debug_assert!(!class.is_transporter, "transports aren't ported");
-                return Radio::Negative;
+                return if self.unit_can_load(id, from) {
+                    Radio::Roger
+                } else {
+                    Radio::Negative
+                };
             }
             Radio::BackupNow => {
                 self.foot_receive(object, from, message, param);
@@ -419,8 +426,17 @@ impl World {
                 }
                 return Radio::Roger;
             }
-            Radio::ImIn | Radio::Docking => {
-                debug_assert!(false, "transports aren't ported");
+            // A passenger is aboard; the door shuts once the hold is full.
+            Radio::ImIn => {
+                if self.units[id].cargo.len() == MAX_PASSENGERS {
+                    self.apc_close_door(id);
+                }
+                return Radio::Attach;
+            }
+            Radio::Docking => {
+                if let Some(answer) = self.unit_docking(id, from, param) {
+                    return answer;
+                }
             }
             Radio::RunAway => {
                 let contact = self.units[id].radio;
@@ -445,6 +461,102 @@ impl World {
             _ => {}
         }
         self.foot_receive(object, from, message, param)
+    }
+
+    /// Whether the vehicle would take the object aboard: it's a transport
+    /// with room, and the object is its own side's.
+    ///
+    /// port: UNIT.CPP UnitClass::Receive_Message (RADIO_CAN_LOAD)
+    pub(crate) fn unit_can_load(&self, id: usize, from: ObjectRef) -> bool {
+        let unit = &self.units[id];
+        unit.class().is_transporter
+            && unit.cargo.len() < MAX_PASSENGERS
+            && self.owner_of(from) == Some(unit.house)
+    }
+
+    /// A would-be passenger checking in with the APC. One the APC isn't yet
+    /// talking to is taken on if the APC is free (and bid to wait if not, or
+    /// sent off if the hold is full). The APC then turns its door to a free
+    /// cell beside it, the passenger's way, and opens it, and sends the
+    /// passenger there; once it's there, with the door open, the APC holds
+    /// it and calls it aboard. `None` for "the base class answers".
+    ///
+    /// port: UNIT.CPP UnitClass::Receive_Message (RADIO_DOCKING)
+    fn unit_docking(
+        &mut self,
+        id: usize,
+        from: ObjectRef,
+        param: &mut Option<Target>,
+    ) -> Option<Radio> {
+        let object = ObjectRef::Unit(id);
+        if self.units[id].radio != Some(from) {
+            if self.units[id].cargo.len() >= MAX_PASSENGERS {
+                return Some(Radio::Negative);
+            }
+            if self.units[id].radio.is_none() {
+                self.transmit(object, Radio::Hello, Some(from));
+            } else {
+                return Some(Radio::Roger);
+            }
+        }
+        let unit = &self.units[id];
+        if !(unit.class().is_transporter
+            && unit.class().name == "APC"
+            && unit.cargo.len() < MAX_PASSENGERS)
+        {
+            return None;
+        }
+        self.techno_receive(object, from, Radio::Docking, param);
+        let unit = &self.units[id];
+        let busy = unit.missions.current == Some(Mission::Move);
+        let targeting = self.target_legal(unit.tar_com);
+        if (!unit.drive.is_rotating || targeting)
+            && !unit.is_tethered
+            && self.transmit(object, Radio::NeedToMove, Some(from)) == Radio::Roger
+        {
+            let (dir, cell) = if targeting {
+                let unit = &self.units[id];
+                let toward = self.direction_to(object, Target::Object(from));
+                let here = i32::from(coord_cell(unit.coord));
+                let cell = crate::path::adjacent(here, crate::dir::dir_facing(toward) as i8);
+                (unit.facing.current, Some(cell as CellNumber))
+            } else {
+                self.desired_load_dir(id, Some(from))
+            };
+            match cell {
+                None => {
+                    self.transmit(object, Radio::OverOut, Some(from));
+                }
+                Some(cell) => {
+                    *param = Some(Target::Cell(cell));
+                    if !busy && !self.units[id].foot.is_driving {
+                        self.do_turn(id, dir);
+                        if self.units[id].drive.is_rotating {
+                            if !self.units[id].door.is_closed() {
+                                self.apc_close_door(id);
+                            }
+                        } else if !self.units[id].door.is_open() {
+                            self.apc_open_door(id);
+                        }
+                    }
+                    if self.transmit_message(object, Radio::MoveHere, param, Some(from))
+                        == Radio::YeaNowWhat
+                        && (self.units[id].door.is_open() || targeting)
+                    {
+                        *param = Some(Target::Object(object));
+                        self.transmit(object, Radio::Tether, None);
+                        if self.transmit_message(object, Radio::MoveHere, param, Some(from))
+                            != Radio::Roger
+                        {
+                            self.transmit(object, Radio::OverOut, Some(from));
+                        } else if let Some(contact) = self.units[id].radio {
+                            self.selection.retain(|&o| o != contact);
+                        }
+                    }
+                }
+            }
+        }
+        Some(Radio::Roger)
     }
 
     /// port: BUILDING.CPP BuildingClass::Receive_Message
@@ -789,7 +901,7 @@ impl World {
     /// How full a harvester is, as a fixed-point fraction (0x100 is full).
     ///
     /// port: DRIVE.CPP DriveClass::Tiberium_Load
-    pub(crate) fn tiberium_load(&self, id: usize) -> u32 {
+    pub fn tiberium_load(&self, id: usize) -> u32 {
         let unit = &self.units[id];
         if unit.class().name == "HARV" {
             cardinal_to_fixed(u32::from(STEP_COUNT), u32::from(unit.tiberium))
@@ -889,14 +1001,12 @@ impl World {
         best as CellNumber
     }
 
-    /// Heading into a building: keep asking to dock (giving up and going
-    /// idle if refused while not yet held), or with nowhere to go, a
-    /// harvester goes back to harvesting.
+    /// Heading into a building or transport: a harvester heading for a
+    /// refinery takes it as the one to unload at; then as
+    /// [`World::foot_mission_enter`].
     ///
-    /// port: UNIT.CPP UnitClass::Mission_Enter, FOOT.CPP
-    /// FootClass::Mission_Enter
+    /// port: UNIT.CPP UnitClass::Mission_Enter
     pub(crate) fn unit_mission_enter(&mut self, id: usize) -> i32 {
-        let object = ObjectRef::Unit(id);
         let unit = &self.units[id];
         let contact = unit
             .radio
@@ -908,23 +1018,48 @@ impl World {
         {
             self.units[id].tiberium_unload_refinery = Some(b);
         }
+        self.foot_mission_enter(ObjectRef::Unit(id))
+    }
+
+    /// Going into a transport (or a building): keep checking in with it,
+    /// and give up if it says no (unless already held by it). With nothing
+    /// to go into, a harvester goes back to harvesting and anything else
+    /// idles.
+    ///
+    /// port: FOOT.CPP FootClass::Mission_Enter
+    pub(crate) fn foot_mission_enter(&mut self, object: ObjectRef) -> i32 {
+        let archive = match object {
+            ObjectRef::Unit(i) => self.units[i].archive_target,
+            ObjectRef::Infantry(i) => self.infantry[i].archive_target,
+            _ => unreachable!("only soldiers and vehicles enter on foot"),
+        };
+        let contact = self
+            .radio_of(object)
+            .or_else(|| self.as_techno(archive))
+            .or_else(|| self.as_techno(self.nav_com_of(object)));
         match contact {
             Some(contact) => {
                 if self.transmit(object, Radio::Docking, Some(contact)) != Radio::Roger
-                    && !self.units[id].is_tethered
+                    && !self.is_tethered(object)
                 {
                     self.transmit(object, Radio::OverOut, None);
                     self.enter_idle_mode(object);
                 }
             }
             None => {
-                if self.units[id].missions.queued.is_none() {
-                    if self.units[id].class().is_harvester {
+                if self.missions(object).is_some_and(|m| m.queued.is_none()) {
+                    if let ObjectRef::Unit(i) = object
+                        && self.units[i].class().is_harvester
+                    {
                         self.assign_mission(object, Mission::Harvest);
                         self.assign_target(object, Some(Target::Object(object)));
                         self.assign_destination(object, None);
                     } else {
-                        self.units[id].archive_target = None;
+                        match object {
+                            ObjectRef::Unit(i) => self.units[i].archive_target = None,
+                            ObjectRef::Infantry(i) => self.infantry[i].archive_target = None,
+                            _ => {}
+                        }
                         self.enter_idle_mode(object);
                     }
                 }

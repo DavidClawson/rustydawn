@@ -50,6 +50,9 @@ pub enum Art {
     Bullet(u8),
     /// `SELECT.SHP`: the selection boxes, and the repair wrench.
     Select,
+    /// `PIPS.SHP`: the pips under a selected transport, harvester or
+    /// aircraft.
+    Pips,
 }
 
 /// The wrench in `SELECT.SHP` (C++ `SELECT_WRENCH`).

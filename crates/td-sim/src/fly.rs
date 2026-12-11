@@ -17,7 +17,7 @@ use crate::coord::{
 use crate::dir::Facing;
 use crate::dir::{Dir, facing_dir};
 use crate::fixed::fixed_to_cardinal;
-use crate::harvest::Radio;
+use crate::harvest::{MAX_PASSENGERS, Radio};
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::logic::TICKS_PER_SECOND;
@@ -880,7 +880,13 @@ impl World {
         {
             return oldlz;
         }
-        let coord = self.as_coord(oldlz);
+        // Cell 0 stands for the original's cell -1 target, whose coordinate
+        // is 0 (see [`World::aircraft_mission_unload`]).
+        let coord = if oldlz == Some(Target::Cell(0)) {
+            0
+        } else {
+            self.as_coord(oldlz)
+        };
         for radius in 0..16 {
             let modifier = if stable {
                 0
@@ -907,9 +913,8 @@ impl World {
     }
 
     /// How an aircraft answers the radio: whether it is ready (armed and
-    /// with nothing to attack), and whether it has somewhere to go.
-    ///
-    /// Not ported yet: transports taking on passengers.
+    /// with nothing to attack), whether it has somewhere to go, and a
+    /// transport taking on passengers.
     ///
     /// port: AIRCRAFT.CPP AircraftClass::Receive_Message
     pub(crate) fn aircraft_receive(
@@ -969,23 +974,115 @@ impl World {
                     Radio::Negative
                 };
             }
-            Radio::ImIn | Radio::Docking => {
-                debug_assert!(
-                    !self.aircraft[id].class().is_transporter,
-                    "transports' passengers aren't ported"
-                );
+            // A passenger is aboard; the door shuts once the hold is full. A
+            // civilian (not the technician) aboard is flown off the map.
+            Radio::ImIn => {
+                if self.aircraft[id].cargo.len() == MAX_PASSENGERS {
+                    self.aircraft[id].door.close(5, 4);
+                }
+                if let ObjectRef::Infantry(i) = from
+                    && self.infantry[i].class().is_civilian
+                    && !self.infantry[i].is_technician
+                {
+                    self.assign_mission(object, Mission::Retreat);
+                }
+                return Radio::Attach;
             }
-            Radio::CanLoad => {
+            // A passenger checking in: a landed transport with room opens
+            // its door, and sends it to a clear cell beside it; once it's
+            // there, holds it and calls it aboard.
+            Radio::Docking => {
                 let a = &self.aircraft[id];
-                debug_assert!(
-                    !(a.class().is_transporter && a.altitude == 0 && a.radio.is_none()),
-                    "transports' passengers aren't ported"
-                );
-                return Radio::Negative;
+                if a.class().is_transporter && a.cargo.len() < MAX_PASSENGERS {
+                    self.foot_receive(object, from, message, param);
+                    let a = &mut self.aircraft[id];
+                    if !a.is_tethered && !a.is_landing && !a.is_taking_off && a.altitude == 0 {
+                        a.door.open(5, 4);
+                        if self.transmit(object, Radio::NeedToMove, Some(from)) == Radio::Roger {
+                            match self.aircraft_desired_load_dir(id, from) {
+                                None => {
+                                    self.transmit(object, Radio::OverOut, Some(from));
+                                }
+                                Some(cell) => {
+                                    *param = Some(Target::Cell(cell));
+                                    if self.transmit_message(
+                                        object,
+                                        Radio::MoveHere,
+                                        param,
+                                        Some(from),
+                                    ) == Radio::YeaNowWhat
+                                    {
+                                        *param = Some(Target::Object(object));
+                                        self.transmit(object, Radio::Tether, None);
+                                        if self.transmit_message(
+                                            object,
+                                            Radio::MoveHere,
+                                            param,
+                                            Some(from),
+                                        ) != Radio::Roger
+                                        {
+                                            self.transmit(object, Radio::OverOut, Some(from));
+                                        } else if let Some(contact) = self.aircraft[id].radio {
+                                            self.selection.retain(|&o| o != contact);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    return Radio::Roger;
+                }
+            }
+            // May the sender come aboard? A landed transport with room, not
+            // busy with another, says yes to its own side.
+            Radio::CanLoad => {
+                return if self.aircraft_can_load(id, from) {
+                    Radio::Roger
+                } else {
+                    Radio::Negative
+                };
             }
             _ => {}
         }
         self.foot_receive(object, from, message, param)
+    }
+
+    /// Whether the aircraft would take the object aboard.
+    ///
+    /// port: AIRCRAFT.CPP AircraftClass::Receive_Message (RADIO_CAN_LOAD)
+    pub(crate) fn aircraft_can_load(&self, id: usize, from: ObjectRef) -> bool {
+        let a = &self.aircraft[id];
+        a.radio.is_none()
+            && a.class().is_transporter
+            && a.cargo.len() < MAX_PASSENGERS
+            && self.owner_of(from) == Some(a.house)
+            && a.altitude == 0
+    }
+
+    /// Where passengers line up to board: the first cell around the
+    /// helicopter, from the south both ways round to the north, on the map
+    /// and clear (or where the passenger already is).
+    ///
+    /// port: AIRCRAFT.CPP AircraftClass::Desired_Load_Dir
+    fn aircraft_desired_load_dir(&self, id: usize, passenger: ObjectRef) -> Option<CellNumber> {
+        const FACING_S: i8 = 4;
+        let center = i32::from(coord_cell(self.center_coord_of(ObjectRef::Aircraft(id))));
+        let at = i32::from(coord_cell(self.center_coord_of(passenger)));
+        let init = self.scenario_init > 0;
+        let mut moveto = 0;
+        for sweep in 0..FACING_S {
+            for face in [FACING_S + sweep, FACING_S - sweep] {
+                moveto = crate::path::adjacent(center, face);
+                if self.bounds.contains(moveto)
+                    && (at == moveto || self.cells[moveto as usize].is_generally_clear(init))
+                {
+                    return Some(moveto as CellNumber);
+                }
+            }
+        }
+        // (The original leaves the last cell tried, north-east of the
+        // helicopter, whether it's any good or not.)
+        (moveto != 0).then_some(moveto as CellNumber)
     }
 
     /// Attacking its target: pick a spot within range (one of the two

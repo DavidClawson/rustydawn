@@ -544,6 +544,28 @@ impl World {
         true
     }
 
+    /// Takes a soldier off the map (it must be on it), as into a transport:
+    /// it stops, lets go of
+    /// its spot and of any radio contact, leaves its team and the selection,
+    /// and every object lets go of it.
+    ///
+    /// port: INFANTRY.CPP InfantryClass::Limbo, FOOT.CPP FootClass::Limbo,
+    /// RADIO.CPP RadioClass::Limbo, OBJECT.CPP ObjectClass::Limbo
+    pub(crate) fn infantry_limbo(&mut self, id: usize) {
+        let object = ObjectRef::Infantry(id);
+        self.infantry_stop_driver(id);
+        let coord = self.infantry[id].coord;
+        self.clear_occupy_bit(coord);
+        self.leave_team(object);
+        self.transmit(object, crate::harvest::Radio::OverOut, None);
+        self.detach_all(object, true);
+        self.foot_mark(object, false);
+        self.layer.remove(object);
+        if let Some(at) = self.logic.iter().position(|&o| o == object) {
+            self.logic.remove(at);
+        }
+    }
+
     /// Takes a soldier off the map and frees its slot: it lets go of its spot
     /// and every object lets go of it.
     ///

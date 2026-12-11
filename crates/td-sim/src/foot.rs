@@ -8,8 +8,7 @@
 //! either takes the next step or, at the destination, goes back to its idle
 //! mission. Vehicles drive along tracks instead (see [`crate::drive`]).
 //!
-//! Not ported yet: lying down and crawling, entering transports and
-//! buildings, capturing, sabotage, attacking what blocks the way, crates, cell
+//! Not ported yet: lying down and crawling, capturing, sabotage, attacking what blocks the way, crates, cell
 //! triggers, Tiberium hurting soldiers, and the radio contact a tethered
 //! soldier keeps.
 //!
@@ -23,6 +22,7 @@ use crate::coord::{
     Coordinate, coord_add, coord_cell, coord_move, direction, direction8, distance, spot_index,
 };
 use crate::fixed::fixed_to_cardinal;
+use crate::harvest::Radio;
 use crate::infantry::STOPPING_COORD_ABS;
 use crate::layer::ObjectRef;
 use crate::map::{CellNumber, MAP_CELL_TOTAL};
@@ -338,6 +338,13 @@ impl World {
             {
                 continue;
             }
+            // Into the transport it is boarding, once held for it.
+            if mission == Some(Mission::Enter)
+                && soldier.nav_com == Some(Target::Object(object))
+                && soldier.is_tethered
+            {
+                return MoveType::Ok;
+            }
             // Always into the building being captured.
             if capturing
                 && matches!(object, ObjectRef::Building(_) | ObjectRef::Aircraft(_))
@@ -487,9 +494,9 @@ impl World {
     }
 
     /// Sets where a soldier is heading. The player's soldier, told again to go
-    /// where it is going, gets up to go.
-    ///
-    /// Not ported yet: making contact with a building or transport to enter.
+    /// where it is going, gets up to go. One sent to board a transport calls
+    /// it up (or, if the transport is busy with another, just heads its way
+    /// to call later); turned away, it simply goes there.
     ///
     /// port: INFANTRY.CPP InfantryClass::Assign_Destination, FOOT.CPP
     /// FootClass::Assign_Destination
@@ -506,9 +513,29 @@ impl World {
         {
             self.infantry_do_action(id, DO_GET_UP, false);
         }
-        let soldier = &mut self.infantry[id];
-        soldier.foot.path[0] = END;
-        soldier.nav_com = target;
+        let object = ObjectRef::Infantry(id);
+        let m = self.infantry[id].missions;
+        if m.current == Some(Mission::Enter) || m.queued == Some(Mission::Enter) {
+            if self.infantry[id].radio.is_none() {
+                if let Some(techno) = self.as_techno(target) {
+                    if self.radio_of(techno).is_some() {
+                        self.infantry[id].archive_target = target;
+                    } else if self.transmit(object, Radio::Hello, Some(techno)) == Radio::Roger {
+                        if self.transmit(object, Radio::Docking, None) != Radio::Roger {
+                            self.transmit(object, Radio::OverOut, None);
+                            self.assign_mission(object, Mission::Move);
+                        }
+                    } else {
+                        self.assign_mission(object, Mission::Move);
+                    }
+                }
+            } else {
+                self.infantry[id].foot.path[0] = END;
+            }
+        } else {
+            self.infantry[id].foot.path[0] = END;
+        }
+        self.infantry[id].nav_com = target;
     }
 
     /// Picks a soldier's mission when it has nothing to do: attack its target,
@@ -957,10 +984,17 @@ impl World {
                         } else if self.infantry[id].foot.try_try_again > 0 {
                             self.infantry[id].foot.try_try_again -= 1;
                         } else {
-                            // (One trying to enter something gives up;
-                            // entering isn't ported. The complaint for a new
-                            // order never plays: nothing sets IsNewNavCom.)
+                            // (The complaint for a new order never plays:
+                            // nothing sets IsNewNavCom.)
                             self.infantry[id].foot.is_new_nav_com = false;
+                            // One boarding a transport gives up, so others
+                            // can board.
+                            if self.infantry[id].missions.current == Some(Mission::Enter) {
+                                self.infantry[id].missions.current = None;
+                                self.assign_mission(object, Mission::Guard);
+                                self.commence(object);
+                                self.transmit(object, Radio::OverOut, None);
+                            }
                         }
                         self.infantry_stop_driver(id);
                         return;
@@ -974,8 +1008,10 @@ impl World {
                 let can = self.infantry_can_enter_cell(id, acell);
                 if can != MoveType::Ok {
                     let soldier = &self.infantry[id];
-                    if soldier.missions.current == Some(Mission::Move)
-                        && !soldier.is_tethered
+                    if matches!(
+                        soldier.missions.current,
+                        Some(Mission::Move | Mission::Enter)
+                    ) && !soldier.is_tethered
                         && self.is_human(soldier.house)
                         && self.nav_distance(object) < 0x0200
                     {
@@ -1054,11 +1090,12 @@ impl World {
     ///
     /// An engineer reaching the building it's capturing captures it, and is
     /// gone; one whose building is gone idles (and gets out of any building
-    /// it's in).
+    /// it's in). One boarding a transport, reaching the transport's cell,
+    /// climbs in.
     ///
-    /// Not ported yet: entering, sabotage and crates.
+    /// Not ported yet: sabotage and crates.
     ///
-    /// Whether the soldier is still here.
+    /// Whether the soldier is still on the map.
     ///
     /// port: INFANTRY.CPP InfantryClass::Per_Cell_Process, FOOT.CPP
     /// FootClass::Per_Cell_Process, TECHNO.CPP TechnoClass::Per_Cell_Process
@@ -1094,6 +1131,25 @@ impl World {
                     }
                 }
             }
+        }
+        // One boarding a transport, reaching the middle of its cell, climbs
+        // in.
+        if center
+            && self.infantry[id].missions.current == Some(Mission::Enter)
+            && let Some(techno) = self.infantry[id].radio
+            && coord_cell(self.infantry[id].coord) == coord_cell(self.coord_of(techno))
+            && self.infantry[id].nav_com == Some(Target::Object(techno))
+        {
+            if self.transmit(object, Radio::ImIn, None) == Radio::Attach {
+                self.infantry_limbo(id);
+                match techno {
+                    ObjectRef::Unit(u) => self.unit_attach(u, &[object]),
+                    ObjectRef::Aircraft(a) => self.aircraft_attach(a, &[object]),
+                    _ => unreachable!("only vehicles and aircraft carry soldiers"),
+                }
+                return false;
+            }
+            return true;
         }
         if center && self.infantry[id].is_tethered {
             self.transmit(object, crate::harvest::Radio::Unloaded, None);

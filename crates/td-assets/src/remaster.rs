@@ -509,6 +509,7 @@ pub fn art_name(shape: ShapeRef) -> Option<String> {
             Art::Wake => "WAKE".into(),
             Art::WarFactoryDoor => "WEAP2".into(),
             Art::Select => "SELECT".into(),
+            Art::Pips => "PIPS".into(),
             Art::RightRotor => "RROTOR".into(),
             Art::LeftRotor => "LROTOR".into(),
         },

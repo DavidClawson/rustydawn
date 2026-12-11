@@ -47,6 +47,9 @@ pub struct TheaterArt {
     war_factory_door: Option<Shp>,
     /// `SELECT.SHP`: the repair wrench.
     select: Option<Shp>,
+    /// `PIPS.SHP`: a selected transport's passengers, a harvester's load,
+    /// an aircraft's ammunition.
+    pips: Option<Shp>,
     /// `NAMEMAKE.SHP`: a building going up. Not every building has one.
     buildups: Vec<Option<Shp>>,
     anims: Vec<Option<Shp>>,
@@ -162,9 +165,11 @@ impl TheaterArt {
             "WAKE.SHP".into(),
             "WEAP2.SHP".into(),
             "SELECT.SHP".into(),
+            "PIPS.SHP".into(),
         ])?
         .into_iter();
-        let (wake, war_factory_door, select) = (
+        let (wake, war_factory_door, select, pips) = (
+            extras.next().flatten(),
             extras.next().flatten(),
             extras.next().flatten(),
             extras.next().flatten(),
@@ -218,6 +223,7 @@ impl TheaterArt {
             wake,
             war_factory_door,
             select,
+            pips,
             buildups,
             anims,
             missing_objects,
@@ -287,6 +293,7 @@ impl TheaterArt {
             Art::Wake => self.wake.as_ref(),
             Art::WarFactoryDoor => self.war_factory_door.as_ref(),
             Art::Select => self.select.as_ref(),
+            Art::Pips => self.pips.as_ref(),
             Art::BuildUp(id) => Self::shape(&self.buildups, id),
             Art::Anim(id) => Self::shape(&self.anims, id),
         }
@@ -844,15 +851,15 @@ const YELLOW: u8 = 5;
 const RED: u8 = 8;
 const WHITE: u8 = 15;
 
-/// A selected object's health bar and the white brackets at the corners of
-/// its box.
+/// A selected object's health bar, the white brackets at the corners of
+/// its box, and the pips along its bottom: a transport's passengers, a
+/// harvester's load, an armed aircraft's ammunition.
 ///
-/// Not drawn yet: the bar's darkened backing (`Map.FadingShade`), a
-/// harvester's or transport's pips, and the options to show health bars on
-/// every damaged object, or every object.
+/// Not drawn yet: the bar's darkened backing (`Map.FadingShade`), and the
+/// options to show health bars on every damaged object, or every object.
 ///
-/// port: TECHNO.CPP TechnoClass::Draw_It (the selection box and health
-/// bar), each type's Dimensions
+/// port: TECHNO.CPP TechnoClass::Draw_It (the selection box, health bar
+/// and pips), each type's Dimensions
 fn selected_draws(map: &World, art: &TheaterArt, object: ObjectRef, push: &mut impl FnMut(Draw)) {
     let (x, mut y) = coord_pixel(map.center_coord_of(object));
     let (width, height, max, strength) = match object {
@@ -937,6 +944,89 @@ fn selected_draws(map: &World, art: &TheaterArt, object: ObjectRef, push: &mut i
     push(line(x + lx, y + ly, x + lx, y + ly - dy, WHITE));
     push(line(x - lx, y + ly, x - lx + dx, y + ly, WHITE));
     push(line(x - lx, y + ly, x - lx, y + ly - dy, WHITE));
+    // Only the player's own (and allies') are selected, so the pips always
+    // show.
+    if let Some(shape) = art.object(Art::Pips) {
+        let (w, h) = (i32::from(shape.width()), i32::from(shape.height()));
+        for (index, frame) in pips(map, object).into_iter().enumerate() {
+            push(Draw::Shape {
+                shape: ShapeRef::Object(Art::Pips),
+                frame,
+                x: x - lx + 5 + index as i32 * 3 - w / 2,
+                y: y + ly - 3 - h / 2,
+                ghost: Ghost::None,
+                remap: None,
+            });
+        }
+    }
+}
+
+/// The frames of `PIPS.SHP` (C++ `PipEnum`).
+const PIP_EMPTY: u16 = 0;
+const PIP_FULL: u16 = 1;
+const PIP_ENGINEER: u16 = 5;
+const PIP_CIVILIAN: u16 = 6;
+const PIP_COMMANDO: u16 = 7;
+
+/// The pips under a selected object, left to right: one a passenger for a
+/// transport (coloured for a commando, an engineer or a civilian, first
+/// out first), a harvester's load in sevenths, an armed aircraft's
+/// ammunition in fifths (at least one while it has any). Empty spots are
+/// drawn too; other objects have none.
+///
+/// port: TECHNO.CPP TechnoClass::Draw_Pips, UNIT.CPP UnitClass::Pip_Count,
+/// AIRCRAFT.CPP AircraftClass::Pip_Count, UDATA.CPP
+/// UnitTypeClass::Max_Pips, AADATA.CPP AircraftTypeClass::Max_Pips
+fn pips(map: &World, object: ObjectRef) -> Vec<u16> {
+    const MAX_PASSENGERS: usize = 5;
+    let cargo = match object {
+        ObjectRef::Unit(i) if map.units[i].class().is_transporter => Some(&map.units[i].cargo),
+        ObjectRef::Aircraft(i) if map.aircraft[i].class().is_transporter => {
+            Some(&map.aircraft[i].cargo)
+        }
+        _ => None,
+    };
+    if let Some(cargo) = cargo {
+        return (0..MAX_PASSENGERS)
+            .map(|index| match cargo.get(index) {
+                None => PIP_EMPTY,
+                Some(&ObjectRef::Infantry(p)) => {
+                    let class = map.infantry[p].class();
+                    if class.is_civilian {
+                        PIP_CIVILIAN
+                    } else if class.name == "E7" {
+                        PIP_ENGINEER
+                    } else if class.name == "RMBO" {
+                        PIP_COMMANDO
+                    } else {
+                        PIP_FULL
+                    }
+                }
+                Some(_) => PIP_FULL,
+            })
+            .collect();
+    }
+    let (count, max) = match object {
+        ObjectRef::Unit(i) if map.units[i].class().name == "HARV" => {
+            // FULL_LOAD_CREDITS / 100.
+            const MAX: u32 = 7;
+            (fixed_to_cardinal(MAX, map.tiberium_load(i)), MAX)
+        }
+        ObjectRef::Aircraft(i) if map.aircraft[i].class().primary != td_data::WEAPON_NONE => {
+            const MAX: u32 = 5;
+            let a = &map.aircraft[i];
+            let mut count = 0;
+            if a.arms.ammo != 0 {
+                let ratio = cardinal_to_fixed(i32::from(a.class().ammo) as u32, a.arms.ammo as u32);
+                count = fixed_to_cardinal(MAX, ratio).max(1);
+            }
+            (count, MAX)
+        }
+        _ => return Vec::new(),
+    };
+    (0..max)
+        .map(|index| if index < count { PIP_FULL } else { PIP_EMPTY })
+        .collect()
 }
 
 /// A rectangle filled with `color`, corners included.

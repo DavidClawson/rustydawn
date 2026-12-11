@@ -4,8 +4,11 @@
 //! by radio until clear of it. A destroyed carrier's passengers climb out
 //! where they can, and die where they can't (or, in an aircraft, at all).
 //!
-//! Not ported yet: loading (soldiers boarding a carrier), the hovercraft,
-//! and the cargo plane.
+//! Soldiers board by radio: one sent to a transport calls it up, the
+//! transport (the APC turning its door towards them first) sends it to a
+//! cell beside it, then holds it there and calls it aboard; reaching the
+//! transport's cell it climbs in (see [`crate::harvest`] for the APC's
+//! side, [`crate::fly`] for the helicopter's).
 //!
 //! port: CARGO.H CargoClass, CARGO.CPP, UNIT.CPP UnitClass::Mission_Unload
 //! (the APC), UnitClass::Desired_Load_Dir, UnitClass::APC_Open_Door,
@@ -85,7 +88,7 @@ impl World {
     /// the two ways it can be drawn open), unless it is moving or turning.
     ///
     /// port: UNIT.CPP UnitClass::APC_Open_Door
-    fn apc_open_door(&mut self, id: usize) {
+    pub(crate) fn apc_open_door(&mut self, id: usize) {
         let unit = &mut self.units[id];
         // (The original's `IsRotating` is never set, so a turning vehicle
         // opens its door too.)
@@ -104,25 +107,46 @@ impl World {
         self.units[id].door.close(10, 2);
     }
 
-    /// The way for passengers to get out: the open, friendly neighbouring
-    /// cell nearest behind the vehicle (but not straight south, and better
-    /// south-west or south-east), and the direction to turn to so the door
-    /// faces it. No cell if none is any good.
+    /// Where passengers get out or in: the open neighbouring cell nearest
+    /// behind the vehicle, or nearest the way to a passenger coming aboard
+    /// (but not straight south, and better south-west or south-east), and
+    /// the direction to turn to so the door faces it. No cell if none is any
+    /// good. Getting out, the cell must be open and friendly ground; getting
+    /// in, one the passenger may walk into (or is standing in).
     ///
-    /// port: UNIT.CPP UnitClass::Desired_Load_Dir (with no passenger)
-    fn desired_load_dir(&self, id: usize) -> (Dir, Option<CellNumber>) {
+    /// port: UNIT.CPP UnitClass::Desired_Load_Dir
+    pub(crate) fn desired_load_dir(
+        &self,
+        id: usize,
+        passenger: Option<ObjectRef>,
+    ) -> (Dir, Option<CellNumber>) {
         const FACING_S: u8 = 4;
         const FACING_SE: u8 = 3;
         const FACING_SW: u8 = 5;
         let unit = &self.units[id];
-        let faceto = unit.facing.current.wrapping_add(DIR_S);
+        let object = ObjectRef::Unit(id);
+        let faceto = match passenger {
+            Some(p) => self.direction_to(object, Target::Object(p)),
+            None => unit.facing.current.wrapping_add(DIR_S),
+        };
         let here = i32::from(coord_cell(unit.coord));
         let mut bestval = -1;
         let mut bestdir = 0;
         for face in 0..8u8 {
             let cellnum = adjacent(here, face as i8);
             let cell = &self.cells[(cellnum & 0xFFF) as usize];
-            let mut value = if cell.land.speed(td_data::SpeedType::Foot) == 0
+            let mut value = if let Some(p) = passenger {
+                let ObjectRef::Infantry(p) = p else {
+                    unreachable!("only soldiers board");
+                };
+                if self.infantry_can_enter_cell(p, cellnum) == MoveType::Ok
+                    || i32::from(coord_cell(self.infantry[p].coord)) == cellnum
+                {
+                    128
+                } else {
+                    -128
+                }
+            } else if cell.land.speed(td_data::SpeedType::Foot) == 0
                 || cell.building
                 || cell.vehicle
                 || cell.has_terrain
@@ -182,7 +206,7 @@ impl World {
         let object = ObjectRef::Unit(id);
         match self.units[id].missions.status {
             INITIAL_CHECK => {
-                let (dir, cell) = self.desired_load_dir(id);
+                let (dir, cell) = self.desired_load_dir(id, None);
                 if !self.units[id].cargo.is_empty() && cell.is_some_and(|c| c != 0) {
                     self.do_turn(id, dir);
                     self.units[id].missions.status = MANEUVERING;
@@ -481,12 +505,14 @@ impl World {
                 if a.altitude == 0 && self.target_legal(a.nav_com) {
                     self.aircraft[id].missions.status = UNLOAD_PASSENGERS;
                 } else if !self.is_lz_clear(id, a.nav_com) {
+                    // With no reinforcement waypoint, the original looks near
+                    // cell -1, which makes a target that is legal but
+                    // nowhere; cell 0 (off the map) stands in for it (see
+                    // [`World::new_lz`]). A landed transport then unloads
+                    // where it is.
                     let reinf = self.waypoints[crate::trigger::WAYPT_REINF];
-                    debug_assert!(
-                        reinf >= 0,
-                        "unloading with no reinforcement waypoint isn't ported"
-                    );
-                    let lz = self.new_lz(id, Some(Target::Cell(reinf as CellNumber)), false);
+                    let near = Target::Cell(if reinf >= 0 { reinf as CellNumber } else { 0 });
+                    let lz = self.new_lz(id, Some(near), false);
                     self.assign_destination(object, lz);
                 } else if a.altitude == FLIGHT_LEVEL {
                     self.aircraft[id].missions.status = FLY_TO_LZ;

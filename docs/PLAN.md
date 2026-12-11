@@ -2248,3 +2248,34 @@ are parked in `docs/IDEAS.md` until one is taken up.
   cell), as the original does until they're put ashore. Drawing only:
   they were already carried. Found by the user (the hovercraft looked
   empty).
+- **Soldiers boarding transports (2026-12-11):** the player's soldiers
+  can be sent into an APC or a landed transport helicopter of their own
+  with room (the click's `ACTION_ENTER`, ahead of capture and move; the
+  enter cursor). The handshake is the original's radio traffic: the
+  soldier's `Assign_Destination` calls the transport up (`RADIO_HELLO`,
+  `RADIO_DOCKING`); the transport answers each half-second check-in
+  (`FootClass::Mission_Enter`) by picking a cell beside it
+  (`Desired_Load_Dir` with a passenger: the APC turns its door that way
+  and opens it; the helicopter opens its door and takes the first clear
+  cell round from the south), sending the soldier there, then tethering
+  it and sending it into its own cell (`RADIO_MOVE_HERE`); reaching that
+  cell the soldier says `RADIO_IM_IN`, goes into limbo and is attached.
+  A soldier blocked close to the transport stops heading for it so it
+  can be called; one that can't find a way gives up and guards. The
+  APC's door shuts when nobody is boarding (`RADIO_TRYING_TO_LOAD`) and
+  when the hold is full; a civilian aboard sends a helicopter off the
+  map. A landed helicopter told to unload on a map with no
+  reinforcement waypoint unloads where it is (the original's cell -1
+  target, legal but nowhere; cell 0 stands in for it).
+  - Pips: a selected transport shows its passengers (coloured for a
+    commando, engineer or civilian), a harvester its load in sevenths, an
+    armed aircraft its ammunition in fifths (`Draw_Pips`, `PIPS.SHP`;
+    classic art in the Remastered look too).
+  - Result: the new `BOARD.INI` (three riflemen into an APC, a rifleman
+    and a grenadier into the helicopter, both driven or flown off and
+    unloaded, from `BOARD.CMD`) matches the real game for 1,600 ticks;
+    the other test maps and the SCG01EA playthrough still match.
+  - Not ported yet: vehicles boarding (only the hovercraft carries them,
+    as a reinforcement), and the player's aircraft going home to their
+    helipad.
+

@@ -35,6 +35,8 @@ pub(crate) enum Action {
     NoDeploy,
     /// An engineer takes the building (or empty transport helicopter).
     Capture,
+    /// A soldier boards the transport.
+    Enter,
 }
 
 impl Action {
@@ -45,6 +47,7 @@ impl Action {
     pub(crate) fn priority(self) -> usize {
         match self {
             Action::Attack => 0,
+            Action::Enter => 1,
             Action::Capture => 4,
             Action::Move => 5,
             _ => usize::MAX,
@@ -286,7 +289,7 @@ impl World {
             Action::Harvest | Action::Attack => Cursor::CanAttack,
             Action::NoMove => Cursor::NoMove,
             Action::SelfClick => Cursor::Deploy,
-            Action::Capture => Cursor::Enter,
+            Action::Capture | Action::Enter => Cursor::Enter,
             Action::None | Action::NoDeploy => Cursor::Normal,
         }
     }
@@ -462,8 +465,22 @@ impl World {
             }
             ObjectRef::Infantry(i) => {
                 let class = self.infantry[i].class();
+                let mut action = action;
                 if action == Action::SelfClick {
-                    return Action::None;
+                    action = Action::None;
+                }
+                // Into a friendly transport with room.
+                let player = self.scenario.player;
+                let carrier = match object {
+                    ObjectRef::Unit(u) => self.unit_can_load(u, me),
+                    ObjectRef::Aircraft(a) => self.aircraft_can_load(a, me),
+                    _ => false,
+                };
+                if self.is_ally(self.infantry[i].house, self.owner_of(object))
+                    && self.infantry[i].house == player
+                    && carrier
+                {
+                    action = Action::Enter;
                 }
                 // An engineer takes another house's building (but the
                 // Obelisk's eye from the 13th mission on) or an empty
@@ -585,6 +602,9 @@ impl World {
                 self.player_assign_mission(me, Mission::Move, None, target);
             }
             Action::NoDeploy => self.speak("DEPLOY"),
+            Action::Enter if self.can_player_move(me) => {
+                self.player_assign_mission(me, Mission::Enter, None, target);
+            }
             Action::Capture if self.can_player_move(me) => {
                 self.player_assign_mission(me, Mission::Capture, None, target);
             }

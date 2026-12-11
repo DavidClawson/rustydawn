@@ -754,6 +754,9 @@ impl World {
                 self.building_mission_harvest(i)
             }
             Some(Mission::Enter) if let ObjectRef::Unit(i) = object => self.unit_mission_enter(i),
+            Some(Mission::Enter) if let ObjectRef::Infantry(_) = object => {
+                self.foot_mission_enter(object)
+            }
             Some(Mission::Unload) if let ObjectRef::Unit(i) = object => self.unit_mission_unload(i),
             Some(Mission::Unload) if let ObjectRef::Aircraft(i) = object => {
                 self.aircraft_mission_unload(i)
@@ -1093,14 +1096,15 @@ impl World {
         {
             self.units[id].strength += 1;
         }
-        // A transport's open door shuts unless it is unloading (or something
-        // is boarding, which isn't ported).
+        // A transport's open door shuts unless it is unloading or someone is
+        // boarding.
         let unit = &self.units[id];
         if unit.class().is_transporter
             && !unit.door.is_closed()
             && unit.missions.current != Some(Mission::Unload)
+            && self.transmit(object, crate::harvest::Radio::TryingToLoad, None)
+                != crate::harvest::Radio::Roger
         {
-            debug_assert!(unit.radio.is_none(), "boarding a vehicle isn't ported");
             self.apc_close_door(id);
         }
         if !self.units[id].foot.is_driving && self.units[id].door.is_closed() {
