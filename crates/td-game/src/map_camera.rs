@@ -38,7 +38,7 @@ impl Plugin for MapCameraPlugin {
 }
 
 #[derive(Resource)]
-pub(crate) struct MapSize(Vec2);
+pub(crate) struct MapSize(pub(crate) Vec2);
 
 /// The camera that shows the map.
 #[derive(Component)]

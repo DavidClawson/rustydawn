@@ -13,6 +13,7 @@ pub mod anim;
 pub mod base;
 pub mod building;
 pub mod bullet;
+pub mod campaign;
 pub mod cargo;
 pub mod click;
 pub mod cloak;

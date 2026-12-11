@@ -101,6 +101,20 @@ impl Sidebar {
         }
     }
 
+    /// Starts over for another mission (maybe in another theater): its
+    /// art, and the sidebar as the mission starts. The picture and the
+    /// layout stay.
+    pub fn reload(&mut self, world: &World, art: SidebarArt, radar_art: RadarArt) {
+        self.view = SidebarView::new(world);
+        self.art = art;
+        self.radar_art = radar_art;
+        self.tactical = Tactical::default();
+        self.placing = None;
+        self.zone = None;
+        self.seen = 0;
+        self.dirty = true;
+    }
+
     /// Draws the placement cursor onto the map's page, if a building is
     /// picked up and the mouse is over the map.
     pub fn draw_placement(&self, world: &World, page: &mut td_assets::scenario_map::Page) {
@@ -273,8 +287,9 @@ fn input(
     mut game: ResMut<Game>,
     mut ui_sounds: ResMut<UiSounds>,
     mut wheel_left: Local<f32>,
+    ending: Res<crate::ending::Ending>,
 ) {
-    if game.world.game_over.is_some() {
+    if game.world.game_over.is_some() || !ending.is_playing() {
         return;
     }
     if keys.just_pressed(KeyCode::Tab) {
@@ -560,10 +575,15 @@ fn radar_input(
     map_image: Res<MapImage>,
     mut sidebar: ResMut<Sidebar>,
     mut game: ResMut<Game>,
+    ending: Res<crate::ending::Ending>,
 ) {
     let left = mouse.just_pressed(MouseButton::Left);
     let right = mouse.just_pressed(MouseButton::Right);
-    if !(left || right) || !sidebar.view.active || game.world.game_over.is_some() {
+    if !(left || right)
+        || !sidebar.view.active
+        || game.world.game_over.is_some()
+        || !ending.is_playing()
+    {
         return;
     }
     let Some(cursor) = window.cursor_position() else {

@@ -56,6 +56,8 @@ pub struct Game {
     pub dirty: bool,
     /// The world as loaded, to start again from.
     pub initial: World,
+    /// The mission's objective, for the briefing box.
+    pub briefing: String,
 }
 
 impl Game {
@@ -98,6 +100,10 @@ impl Game {
 #[derive(Resource)]
 pub struct MapImage(pub Handle<Image>);
 
+/// The sprite the map picture is drawn on.
+#[derive(Component)]
+pub struct MapSprite;
+
 pub struct LivePlugin;
 
 impl Plugin for LivePlugin {
@@ -109,8 +115,8 @@ impl Plugin for LivePlugin {
     }
 }
 
-fn tick(mut game: ResMut<Game>) {
-    if game.paused || game.world.game_over.is_some() {
+fn tick(mut game: ResMut<Game>, ending: Res<crate::ending::Ending>) {
+    if game.paused || game.world.game_over.is_some() || !ending.is_playing() {
         return;
     }
     let mut commands = std::mem::take(&mut game.pending);
@@ -211,9 +217,10 @@ pub(crate) fn click(
     mut drag: ResMut<Drag>,
     mut sidebar: ResMut<crate::sidebar::Sidebar>,
     mut game: ResMut<Game>,
+    ending: Res<crate::ending::Ending>,
 ) {
-    // Once the mission is over, orders mean nothing.
-    if game.world.game_over.is_some() {
+    // Before the mission starts and once it is over, orders mean nothing.
+    if game.world.game_over.is_some() || !ending.is_playing() {
         return;
     }
     let (Ok(window), Ok((camera, camera_transform, projection))) =

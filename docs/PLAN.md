@@ -1427,3 +1427,33 @@ are parked in `docs/IDEAS.md` until one is taken up.
     paying, which needs the player's wall in that cell.)
   - The original's sidebar sorts walls after the other buildings only in
     code it never compiles (`#ifdef NEVER`), so the order stays as it is.
+- **The next mission and the briefing (2026-12-10):**
+  - `td_sim::campaign`: after a win, the scenario files the next mission
+    can be, from the original's map table (`CountryArray`: how many
+    countries, and each one's direction and variant), named as
+    `Set_Scenario_Name` does, with its random picks for a choice left open
+    (none of the campaign's own). GDI's 15 and Nod's 13 end the campaign.
+    Scenario names now keep their direction letter.
+  - Money carries over as in the 1995 game: the player's credits (not
+    their stored Tiberium) at the win, times the next mission's
+    `CarryOverMoney` percentage (100 if absent) in the original's fixed
+    point, up to its `CarryOverCap`. In the campaign, 36 missions give
+    nothing, 15 between 20% and 50%. The Remaster starts every mission
+    afresh (`CNC_Start_Instance_Variation` passes no money), so the
+    oracle can't check this; the 1995 rule is the baseline.
+  - The briefing text: the scenario's `[Briefing]` lines, or else its
+    section of `MISSION.INI` (where all of the campaign's are), each
+    followed by a space, in a 512-byte buffer.
+  - td-game: a mission opens with its briefing, the original's message box
+    with a caption (`Restate_Mission`, `Draw_Caption`: "Mission Objective"
+    underlined) and one OK button, which the original leaves unlit; the
+    game holds until OK (`--no-briefing` skips the first). After "Mission
+    Accomplished" the next mission loads in place: the map, the theater's
+    palette for the cursors and boxes, the sidebar and radar, the window's
+    title. A replay after a loss starts with the money carried over again,
+    and without the briefing, as `Do_Lose` does.
+  - Not yet: the score screen; the map where the player picks the next
+    country (the first is taken); the movies and the endings (the game
+    quits after the last mission); GDI's mission 7 skipped, or the
+    sabotaged building gone from it, after the airstrip is blown up in 6
+    (needs the commando's charge), and the nuke's pieces carried over.

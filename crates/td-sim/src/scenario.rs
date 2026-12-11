@@ -16,6 +16,16 @@ pub struct ScenarioInfo {
     pub number: u16,
     /// 0 for A, 1 for B, and so on.
     pub variant: u8,
+    /// `E` or `W`, the side of the world map it was picked from (C++
+    /// `ScenDir`); 0 when the name doesn't follow the pattern.
+    pub direction: u8,
+    /// The share of the last mission's money the player starts with
+    /// (`[Basic] CarryOverMoney`, a percentage, 100 if absent), as a
+    /// fraction of 256 (C++ `CarryOverPercent`).
+    pub carry_over_percent: u32,
+    /// The most money carried over, or -1 for no limit (`[Basic]
+    /// CarryOverCap`).
+    pub carry_over_cap: i32,
     /// How far up the build tree the scenario reaches: its number, up to
     /// 15; past that `[Basic] BuildLevel`; for a custom map (loaded from a
     /// file) `[Basic] BuildLevel`, or 98 (C++ `BuildLevel`).
@@ -36,8 +46,9 @@ impl ScenarioInfo {
         info
     }
 
-    /// port: INI.CPP Read_Scenario_Ini (the `Player` key, `BuildLevel`),
-    /// SCENARIO.CPP Set_Scenario_Name (the name pattern)
+    /// port: INI.CPP Read_Scenario_Ini (the `Player`, `CarryOverMoney` and
+    /// `CarryOverCap` keys, `BuildLevel`), SCENARIO.CPP Set_Scenario_Name
+    /// (the name pattern)
     pub fn new(name: &str, ini: &Profile) -> Self {
         let player = ini
             .string("Basic", "Player", 127)
@@ -52,6 +63,8 @@ impl ScenarioInfo {
             .get(6)
             .map(|v| v.to_ascii_uppercase().saturating_sub(b'A'))
             .unwrap_or_default();
+        let direction = bytes.get(5).map(u8::to_ascii_uppercase).unwrap_or_default();
+        let percent = ini.int("Basic", "CarryOverMoney", 100);
         let mut stored = [0; 8];
         for (to, from) in stored.iter_mut().zip(bytes) {
             *to = *from;
@@ -60,6 +73,9 @@ impl ScenarioInfo {
             player,
             number,
             variant,
+            direction,
+            carry_over_percent: crate::fixed::cardinal_to_fixed(100, percent as u32),
+            carry_over_cap: ini.int("Basic", "CarryOverCap", -1),
             build_level: 0,
             name: stored,
         };

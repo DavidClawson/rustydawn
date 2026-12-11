@@ -311,6 +311,32 @@ pub fn load_map(data: &mut GameData, scenario: &str, seed: u32) -> Result<(World
     Ok((world, art))
 }
 
+/// A scenario's briefing: its objective, as the original's briefing box
+/// shows it (see [`td_sim::campaign::briefing_text`]): from its own
+/// `[Briefing]`, or else `MISSION.INI`. `scenario` is a campaign name or a
+/// path to an `.INI` file, as [`load_map`] takes.
+pub fn briefing(data: &mut GameData, scenario: &str) -> Result<String> {
+    let (ini, name) = if scenario.to_ascii_uppercase().ends_with(".INI") {
+        let path = Path::new(scenario);
+        let name = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_ascii_uppercase())
+            .unwrap_or_default();
+        (
+            fs::read(path).with_context(|| path.display().to_string())?,
+            name,
+        )
+    } else {
+        (data.read(&format!("{scenario}.INI"))?, scenario.to_string())
+    };
+    let missions = data.try_read("MISSION.INI")?.map(|m| Profile::new(&m));
+    Ok(td_sim::campaign::briefing_text(
+        &Profile::new(&ini),
+        missions.as_ref(),
+        &name,
+    ))
+}
+
 /// Loads a scenario from an `.INI` file on disk, with the `.BIN` map file beside
 /// it if there is one (without it the ground is all clear). The art still comes
 /// from the game data. Its name is the file name, e.g. `TANKMOVE`.

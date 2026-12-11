@@ -152,11 +152,18 @@ pub struct CursorPlugin {
     pub palette: td_formats::Palette,
 }
 
-impl Plugin for CursorPlugin {
-    fn build(&self, app: &mut App) {
-        let mut images = app.world_mut().resource_mut::<Assets<Image>>();
-        let frames = self
-            .shapes
+/// The cursor shapes, kept to colour again in another theater's palette.
+#[derive(Resource)]
+pub struct CursorShapes(pub Vec<BlockShape>);
+
+/// Each cursor frame as an image in `palette`, with its size.
+pub fn cursor_frames(
+    shapes: &[BlockShape],
+    palette: &td_formats::Palette,
+    images: &mut Assets<Image>,
+) -> CursorFrames {
+    CursorFrames(
+        shapes
             .iter()
             .map(|shape| {
                 let image = Image::new(
@@ -166,7 +173,7 @@ impl Plugin for CursorPlugin {
                         depth_or_array_layers: 1,
                     },
                     TextureDimension::D2,
-                    self.palette.to_rgba(&shape.pixels, true),
+                    palette.to_rgba(&shape.pixels, true),
                     TextureFormat::Rgba8UnormSrgb,
                     RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
                 );
@@ -175,8 +182,16 @@ impl Plugin for CursorPlugin {
                     Vec2::new(shape.width as f32, shape.height as f32),
                 )
             })
-            .collect();
-        app.insert_resource(CursorFrames(frames))
+            .collect(),
+    )
+}
+
+impl Plugin for CursorPlugin {
+    fn build(&self, app: &mut App) {
+        let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+        let frames = cursor_frames(&self.shapes, &self.palette, &mut images);
+        app.insert_resource(frames)
+            .insert_resource(CursorShapes(self.shapes.clone()))
             .insert_resource(Shown {
                 cursor: Shape::Click(Cursor::Normal),
                 frame: 0,
@@ -276,7 +291,9 @@ fn update_cursor(
             *visibility = Visibility::Hidden;
             return;
         }
-        Ending::Over { .. } | Ending::Replay { .. } => Shape::Click(Cursor::Normal),
+        Ending::Briefing { .. } | Ending::Over { .. } | Ending::Replay { .. } => {
+            Shape::Click(Cursor::Normal)
+        }
     };
     if cursor != shown.cursor {
         *shown = Shown {

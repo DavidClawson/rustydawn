@@ -1,15 +1,19 @@
-//! The end of a mission: "Mission Accomplished" or "Mission Failed" across
-//! the middle of the battlefield, in the original's VCR font, for three
-//! seconds (the original also waits for the announcer to finish). After a
-//! loss, the original's message box asks "Would you like to replay this
-//! mission?": Yes starts it again, No quits. Left and right move between
-//! the buttons and Enter picks one, as in the original.
+//! The start and end of a mission. Before it starts, its briefing: the
+//! original's message box with the mission's objective, under "Mission
+//! Objective", and an OK button (the original shows it on asking; with
+//! no briefing movies yet, it stands in for them). At the end, "Mission
+//! Accomplished" or "Mission Failed" across the middle of the battlefield,
+//! in the original's VCR font, for three seconds (the original also waits
+//! for the announcer to finish). After a win the next mission loads (see
+//! [`crate::campaign`]); after a loss, the original's message box asks
+//! "Would you like to replay this mission?": Yes starts it again, No
+//! quits. Left and right move between the buttons and Enter picks one, as
+//! in the original.
 //!
-//! Not yet: the announcer (sound); the movies; after a win, the score
-//! screen and the next mission.
+//! Not yet: the movies; after a win, the score screen.
 //!
-//! port: SCENARIO.CPP Do_Win, Do_Lose; DIALOG.CPP Fancy_Text_Print
-//! (TPF_VCR); MSGBOX.CPP CCMessageBox::Process (the input)
+//! port: SCENARIO.CPP Do_Win, Do_Lose, Restate_Mission; DIALOG.CPP
+//! Fancy_Text_Print (TPF_VCR); MSGBOX.CPP CCMessageBox::Process (the input)
 
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
@@ -17,7 +21,8 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PrimaryWindow;
 use td_assets::ui::{Canvas, UiArt, message_box};
 use td_data::text::{
-    TXT_MISSION, TXT_NO, TXT_SCENARIO_LOST, TXT_SCENARIO_WON, TXT_TO_REPLAY, TXT_YES,
+    TXT_MISSION, TXT_NO, TXT_OBJECTIVE, TXT_OK, TXT_SCENARIO_LOST, TXT_SCENARIO_WON, TXT_TO_REPLAY,
+    TXT_YES,
 };
 use td_formats::Palette;
 
@@ -36,6 +41,9 @@ pub struct EndingArt {
 pub enum Ending {
     #[default]
     Playing,
+    /// The briefing box is up, the mission waiting for its OK: whether the
+    /// mouse is holding the button down.
+    Briefing { pressed: Option<usize> },
     /// The banner is up, for this many more seconds.
     Banner { won: bool, left: f32 },
     /// The banner has had its time.
@@ -48,9 +56,16 @@ pub enum Ending {
     },
 }
 
+impl Ending {
+    /// Whether the mission is under way: ticking, and taking orders.
+    pub fn is_playing(&self) -> bool {
+        matches!(self, Ending::Playing)
+    }
+}
+
 /// The banner's sprite.
 #[derive(Component)]
-struct Banner;
+pub(crate) struct Banner;
 
 /// The message box's sprite, and its buttons on it.
 #[derive(Component)]
@@ -62,6 +77,10 @@ struct Dialog {
     shown: (usize, Option<usize>),
 }
 
+/// The ending's systems, which the next mission's loading follows.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct EndingSet;
+
 pub struct EndingPlugin;
 
 impl Plugin for EndingPlugin {
@@ -71,10 +90,11 @@ impl Plugin for EndingPlugin {
             (
                 start_banner,
                 keep_banner_centred,
-                replay,
+                dialog,
                 keep_dialog_centred,
             )
-                .chain(),
+                .chain()
+                .in_set(EndingSet),
         );
     }
 }
@@ -165,7 +185,7 @@ fn start_banner(
                 }
             };
         }
-        Ending::Over { .. } | Ending::Replay { .. } => {}
+        Ending::Briefing { .. } | Ending::Over { .. } | Ending::Replay { .. } => {}
     }
 }
 
@@ -184,14 +204,17 @@ fn picture(palette: &Palette, width: usize, height: usize, pixels: &[u8]) -> Ima
     )
 }
 
-/// The replay question: draws the box (again, when a button lights up or
-/// is pushed), and takes the answer. Yes plays the mission again from the
-/// start; No quits.
+/// The briefing or the replay question: draws the box (again, when a
+/// button lights up or is pushed), and takes the answer. The briefing's OK
+/// starts the mission. Yes plays the mission again from the start; No
+/// quits.
 ///
-/// port: SCENARIO.CPP Do_Lose (`CCMessageBox().Process(TXT_TO_REPLAY,
-/// TXT_YES, TXT_NO)`), MSGBOX.CPP CCMessageBox::Process
+/// port: SCENARIO.CPP Restate_Mission (`CCMessageBox(TXT_OBJECTIVE)
+/// .Process(BriefingText, TXT_OK, TXT_NONE)`), Do_Lose
+/// (`CCMessageBox().Process(TXT_TO_REPLAY, TXT_YES, TXT_NO)`), MSGBOX.CPP
+/// CCMessageBox::Process
 #[allow(clippy::too_many_arguments)]
-fn replay(
+fn dialog(
     mut commands: Commands,
     art: Res<EndingArt>,
     mut ending: ResMut<Ending>,
@@ -205,17 +228,34 @@ fn replay(
     banners: Query<Entity, With<Banner>>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let Ending::Replay {
-        mut current,
-        mut pressed,
-    } = *ending
-    else {
-        return;
+    let (briefing, mut current, mut pressed) = match *ending {
+        Ending::Briefing { pressed } => (true, 0, pressed),
+        Ending::Replay { current, pressed } => (false, current, pressed),
+        _ => return,
     };
+    let text = game.briefing.clone();
     let draw = |current: usize, pressed: Option<usize>| {
         let ui = &art.ui;
-        let labels = [ui.strings.get(TXT_YES), ui.strings.get(TXT_NO)];
-        message_box(ui, ui.strings.get(TXT_TO_REPLAY), &labels, current, pressed)
+        if briefing {
+            message_box(
+                ui,
+                Some(ui.strings.get(TXT_OBJECTIVE)),
+                text.as_bytes(),
+                &[ui.strings.get(TXT_OK)],
+                current,
+                pressed,
+            )
+        } else {
+            let labels = [ui.strings.get(TXT_YES), ui.strings.get(TXT_NO)];
+            message_box(
+                ui,
+                None,
+                ui.strings.get(TXT_TO_REPLAY),
+                &labels,
+                current,
+                pressed,
+            )
+        }
     };
     let image = |images: &mut Assets<Image>, canvas: &Canvas| {
         let (w, h) = (canvas.width as usize, canvas.height as usize);
@@ -256,11 +296,12 @@ fn replay(
     });
 
     let mut answer = None;
+    let count = dialog.buttons.len();
     if keys.just_pressed(KeyCode::ArrowLeft) {
-        current = (current + 1) % 2;
+        current = (current + 1) % count;
     }
     if keys.just_pressed(KeyCode::ArrowRight) {
-        current = (current + 1) % 2;
+        current = (current + 1) % count;
     }
     if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
         answer = Some(current);
@@ -276,6 +317,11 @@ fn replay(
     }
 
     match answer {
+        Some(_) if briefing => {
+            info!("the mission starts");
+            commands.entity(entity).despawn();
+            *ending = Ending::Playing;
+        }
         Some(0) => {
             info!("replaying the mission");
             game.restart();
@@ -294,7 +340,11 @@ fn replay(
                 sprite.image = image(&mut images, &drawn.canvas);
                 dialog.shown = (current, pressed);
             }
-            *ending = Ending::Replay { current, pressed };
+            *ending = if briefing {
+                Ending::Briefing { pressed }
+            } else {
+                Ending::Replay { current, pressed }
+            };
         }
     }
 }

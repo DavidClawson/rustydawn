@@ -9,14 +9,12 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
-use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use clap::Parser;
 use td_assets::GameData;
-use td_assets::scenario_map::{load_map, playable_rgba, render_view};
 
+mod campaign;
 mod cursor;
 mod ending;
 mod live;
@@ -26,7 +24,7 @@ mod sound;
 
 #[derive(Parser)]
 #[command(
-    about = "rustydawn: plays a scenario (left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; the radar: left click looks there or sends the selection, right click or Map zooms; Repair or Sell, then a left click on a building (or wall) repairs or sells it, right click to stop; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
+    about = "rustydawn: plays a scenario, then the campaign's next missions (OK starts a mission after its briefing; left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; the radar: left click looks there or sends the selection, right click or Map zooms; Repair or Sell, then a left click on a building (or wall) repairs or sells it, right click to stop; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
 )]
 struct Cli {
     /// Scenario to play, e.g. SCG01EA (GDI mission 1) or SCB05EA, or a path to
@@ -55,6 +53,9 @@ struct Cli {
     /// Seconds to wait before the screenshot.
     #[arg(long, default_value_t = 1.5)]
     screenshot_after: f32,
+    /// Start the first mission without its briefing.
+    #[arg(long)]
+    no_briefing: bool,
 }
 
 /// The map picture, built before the app starts.
@@ -88,7 +89,9 @@ fn load(
     } else {
         cli.scenario.to_ascii_uppercase()
     };
-    let (map, art) = load_map(&mut data, &scenario, cli.seed)?;
+    let ui = td_assets::ui::UiArt::load(&mut data)?;
+    let mission = campaign::load_mission(&mut data, &ui.strings, &scenario, cli.seed, 0)?;
+    let (map, art) = (mission.world, mission.art);
     let log = match &cli.commands {
         Some(path) => {
             let text = anyhow::Context::with_context(std::fs::read_to_string(path), || {
@@ -104,16 +107,12 @@ fn load(
         palette: art.palette.clone(),
     };
     let ending = ending::EndingArt {
-        ui: td_assets::ui::UiArt::load(&mut data)?,
+        ui,
         palette: art.palette.clone(),
     };
-    let sidebar_art =
-        td_assets::sidebar::SidebarArt::load(&mut data, &map, &art.palette, &ending.ui.strings)?;
     let trans = td_formats::IconSet::from_bytes(data.read("TRANS.ICN")?)?;
-    let radar_art = td_assets::radar::RadarArt::new(&art, map.theater);
-    let sidebar = sidebar::Sidebar::new(&map, sidebar_art, radar_art, trans);
-    let page = render_view(&map, &art, Some(map.scenario.player));
-    let (width, height, rgba) = playable_rgba(&page, &map.bounds, &art.palette);
+    let sidebar = sidebar::Sidebar::new(&map, mission.sidebar_art, mission.radar_art, trans);
+    let (width, height, rgba) = mission.picture;
     let picture = MapPicture {
         width,
         height,
@@ -129,6 +128,11 @@ fn load(
         paused: false,
         speed: cli.speed,
         dirty: false,
+        briefing: if cli.no_briefing {
+            String::new()
+        } else {
+            mission.briefing
+        },
     };
     let sound = sound::SoundData {
         data,
@@ -160,6 +164,7 @@ fn main() -> Result<()> {
     .add_plugins(live::LivePlugin)
     .add_plugins(cursors)
     .add_plugins(ending::EndingPlugin)
+    .add_plugins(campaign::CampaignPlugin)
     .add_plugins(sound::SoundPlugin)
     .add_plugins(sidebar::SidebarPlugin)
     .insert_resource(sidebar)
@@ -167,6 +172,12 @@ fn main() -> Result<()> {
     .insert_resource(ending)
     .insert_resource(ClearColor(Color::BLACK))
     .insert_resource(picture)
+    .insert_resource(campaign::Campaign { seed: cli.seed })
+    .insert_resource(if game.briefing.is_empty() {
+        ending::Ending::Playing
+    } else {
+        ending::Ending::Briefing { pressed: None }
+    })
     .insert_resource(game)
     .add_systems(Startup, spawn_map);
     if let Some(path) = cli.screenshot {
@@ -189,20 +200,10 @@ fn main() -> Result<()> {
 }
 
 fn spawn_map(mut commands: Commands, picture: Res<MapPicture>, mut images: ResMut<Assets<Image>>) {
-    let image = Image::new(
-        Extent3d {
-            width: picture.width,
-            height: picture.height,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        picture.rgba.clone(),
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-    );
+    let image = campaign::map_image(picture.width, picture.height, picture.rgba.clone());
     // The sprite is centred on the origin; the camera module keeps the view on it.
     let handle = images.add(image);
-    commands.spawn(Sprite::from_image(handle.clone()));
+    commands.spawn((Sprite::from_image(handle.clone()), live::MapSprite));
     commands.insert_resource(live::MapImage(handle));
     commands.remove_resource::<MapPicture>();
 }

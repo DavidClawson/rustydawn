@@ -11,6 +11,26 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-10: On to the next mission
+
+![The second GDI mission's briefing box over its map, after winning the first](devlog/2026-12-10-briefing.png)
+
+Winning a mission now leads on to the next. After "Mission
+Accomplished", the next mission loads in its place, the map and sidebar
+change over, and its objective comes up in the original's message box
+under "Mission Objective". The game waits for OK. The first mission
+opens with its briefing too.
+
+Some missions let you keep part of your money: the second GDI mission
+takes on half of what you had, so winning the first with 2,000 credits
+starts the second with 1,000 more.
+That's the 1995 game's rule. The Remastered Collection starts each
+mission afresh.
+
+Where the original shows a map of the world and lets you choose the
+next country, the port takes the first choice for now. The score
+screen and the map are next.
+
 ## 2026-12-10: Repair and Sell
 
 ![GDI's damaged base in the second mission: the barracks under repair, with the Sell cursor over it](devlog/2026-12-10-repair-sell.png)
@@ -100,5 +120,4 @@ match. All but one of the test maps match it throughout. The campaign
 missions mostly match through their first thousand ticks, and a few known
 divergences are still being chased.
 
-Next: going on from one mission to the next, with the briefing and the
-score screen.
+Next: the score screen, and the map where you pick the next mission.

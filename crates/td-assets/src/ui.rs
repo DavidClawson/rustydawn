@@ -324,13 +324,17 @@ pub struct MessageBox {
 }
 
 /// Draws a message box with up to two buttons, as `CCMessageBox::Process`
-/// lays it out: centred on the screen, the text near its top left, the
-/// buttons along its bottom. Button `current` is lit, and `pressed` (if
-/// any) is drawn pushed in.
+/// lays it out: centred on the screen, its caption (if any) underlined
+/// along the top, the text near its top left, the buttons along its
+/// bottom. Of two buttons, `current` is lit (a lone button never is), and
+/// `pressed` (if any) is drawn pushed in.
 ///
-/// Not ported: a third button, captions.
+/// Not ported: a third button.
+///
+/// port: MSGBOX.CPP CCMessageBox::Process, GOPTIONS.CPP Draw_Caption
 pub fn message_box(
     art: &UiArt,
+    caption: Option<&[u8]>,
     message: &[u8],
     buttons: &[&[u8]],
     current: usize,
@@ -358,6 +362,19 @@ pub fn message_box(
     );
     canvas.shape_centred(&art.options, 0, 12, 11);
     canvas.shape_centred(&art.options, 1, width - 14, 11);
+    if let Some(caption) = caption {
+        // Centred along the top, underlined in CC_GREEN.
+        let length = text.width(caption);
+        canvas.print(&text, caption, width / 2 - (length >> 1), 5 * FACTOR);
+        let y = text.line_height() + 5 * FACTOR;
+        canvas.line(
+            width / 2 - length / 2,
+            y,
+            width / 2 + length / 2,
+            y,
+            CC_GREEN as u8,
+        );
+    }
     canvas.print(&text, &message, 20 * FACTOR, 25 * FACTOR);
 
     // The buttons: TextButtonClass sized to the font, at the box's corners
@@ -379,7 +396,9 @@ pub fn message_box(
             BoxStyle::GreenRaised
         };
         draw_box(&mut canvas, art, rect, style);
-        let shade = if down || i == current {
+        // CCMessageBox turns a button on only when there are two.
+        let lit = buttons.len() > 1 && i == current;
+        let shade = if down || lit {
             GREEN_BRIGHT
         } else {
             GREEN_MEDIUM
