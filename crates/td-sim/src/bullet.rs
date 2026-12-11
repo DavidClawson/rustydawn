@@ -379,7 +379,12 @@ impl World {
                                 );
                             }
                         }
-                        _ => self.explosion_damage(at, i32::from(strength), payback, class.warhead),
+                        _ => {
+                            self.explosion_damage(at, i32::from(strength), payback, class.warhead);
+                            // Not in the original: with suppression, it pins
+                            // down soldiers near it.
+                            self.suppress(at, payback);
+                        }
                     }
                     let mut at = at;
                     if class.is_invisible {

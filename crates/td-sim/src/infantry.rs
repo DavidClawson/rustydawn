@@ -72,8 +72,10 @@ impl World {
             soldier.missions.commence(frame);
         }
 
-        // Fear fades. A frightened soldier lies down (unless walking), and
-        // gets up once calm.
+        // Fear fades. A frightened soldier lies down (unless walking, but
+        // pinned down by suppression he does that too), and gets up once
+        // calm.
+        let suppression = self.rules.suppression;
         let soldier = &mut self.infantry[id];
         if soldier.fear != 0 {
             let class = soldier.class();
@@ -88,8 +90,7 @@ impl World {
                     self.infantry_do_action(id, DO_GET_UP, false);
                 }
             } else if soldier.fear >= FEAR_ANXIOUS
-                && soldier.nav_com.is_none()
-                && !soldier.foot.is_driving
+                && ((soldier.nav_com.is_none() && !soldier.foot.is_driving) || suppression)
             {
                 // (Without defender advantage it would lie down on the move
                 // too; the option is on in a campaign.)

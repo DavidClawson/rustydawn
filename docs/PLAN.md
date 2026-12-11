@@ -2118,7 +2118,8 @@ are parked in `docs/IDEAS.md` until one is taken up.
     with spoilt aim, and stays a target once remembered; nothing of this
     without fog.
   - Next ideas: suppression (soldiers under fire go to ground and fire
-    less); the computer's side under the same rules.
+    less), since done (see below); the computer's side under the same
+    rules.
 - **Extras in the Options menu (2026-12-11):** td-assets
   `controls::extras_dialog`, offered when `Controls::extras` is set (td-game
   sets it; td-headless's `options --extras`): an Extras row under Abort
@@ -2132,6 +2133,47 @@ are parked in `docs/IDEAS.md` until one is taken up.
   `CONQUER.INI`; at launch, a command log's rules and the flags win over
   them. Tests: the log form round-trips and changes the world's rules;
   night rules bring their look; `extras.ini` reads back.
+- **Force fire (2026-12-11):** Ctrl and a left click, ported (it had been
+  left out with the other keyboard modifiers): `World::force_fire` is set
+  while a click or the cursor is worked out, as the original reads the
+  keyboard there (td-game passes Ctrl to `World::hover`, and sends
+  `Command::Fire(cell)` / `Command::FireAt(object)`, `fire CELL` and
+  `fire KIND ID` in a command log). `TechnoClass::What_Action`: on an
+  object, anyone's is attacked; on a cell, a soldier, vehicle or aircraft
+  with a weapon attacks the ground if it's open or a wall the weapon
+  breaks (not tiberium, which is a move), and `Active_Click_With` gives
+  the attack. The oracle driver holds Ctrl through
+  `INPUT_REQUEST_SPECIAL_KEYS`; `FORCE.INI` matches for 400 ticks. Not
+  yet: Alt (force move), Ctrl+Alt (guard area), Shift's toggling in the
+  sim. Test: the cursor and the orders, with and without Ctrl.
+- **Suppression and return fire (2026-12-11):** opt-in, not in the
+  original.
+  - `Rules::suppression` (`--suppression`, `rules suppression`, Extras'
+    fourth row, `suppression=on` in `extras.ini`), td-sim `suppress`:
+    a bullet's landing (`bullet_ai`, after `explosion_damage`) raises the
+    fear of the shooter's enemies' soldiers within `SUPPRESS_RANGE` (two
+    cells) to at least `FEAR_PINNED` (3 seconds). A frightened soldier is
+    pinned (`is_pinned`): he lies down even on the move (crawling, as with
+    the original's defender advantage off), fires half as often (rearm
+    doubled) and inaccurately. Both sides; not vehicles. Test: a near miss
+    pins the enemy, not the shooter's side, not one too far, not without
+    the rule.
+  - Return fire at the last known spot (with any fog): `blind_fire_ai`,
+    after `refresh_sight`, turns a player's soldier or vehicle whose target
+    has gone out of sight on the target's cell, for `BLIND_SHOTS` = 3
+    inaccurate shots (`World::blind`), then lets it go (it waits for
+    something it can see, rather than walking into the dark after it).
+    Test: a lost target draws three shots where it was, then none.
+  - The SCG01EA playthrough still matches the oracle to tick 3000; with
+    suppression, Nod holds out longer (5 left at tick 2750 against 0).
+  - What glows shows through the fog: `in_plain_sight` counts an
+    animation (explosion, fire, muzzle flash) or a shot in flight as seen
+    on any ground the player has mapped, as the night lighting already
+    lit the map with them (the user saw the gunboat's rockets light a
+    fogged turret with no blast drawn). td-game's `FogMemory` forgets a
+    building as soon as it's gone (destroyed, or sold), rather than
+    keeping it until its ground is seen. Test: an explosion on a fogged
+    turret's mapped ground shows, one on unmapped ground doesn't.
 - **Shadows from flares, a look (2026-12-11):** td-game `shadows`, with
   the night look. For each map sprite of a tree, soldier, vehicle or
   building near a burning flare, a black translucent copy of its picture

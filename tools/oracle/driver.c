@@ -107,7 +107,13 @@ typedef void(__cdecl *SidebarFn)(int, uint64_t, int, int, short, short);
 typedef void(__cdecl *StructureFn)(int, uint64_t, int);
 
 /* DLLInterface.h InputRequestEnum. */
-enum { INPUT_REQUEST_SELL_AT_POSITION = 7, INPUT_REQUEST_COMMAND_AT_POSITION = 9 };
+enum {
+    INPUT_REQUEST_SELL_AT_POSITION = 7,
+    INPUT_REQUEST_COMMAND_AT_POSITION = 9,
+    INPUT_REQUEST_SPECIAL_KEYS = 10
+};
+/* DLLInterface.h INPUT_SPECIAL_KEY_CTRL. */
+enum { INPUT_SPECIAL_KEY_CTRL = 1 };
 /* DLLInterface.h StructureRequestEnum. */
 enum { INPUT_STRUCTURE_REPAIR = 2, INPUT_STRUCTURE_SELL = 4 };
 
@@ -167,7 +173,12 @@ static int read_commands(const char *path)
         if (ok && strcmp(c.verb, "move") == 0) {
             /* move CELL: a left click on the cell's centre. */
             ok = sscanf(p, "%d %15s %d", &c.tick, c.verb, &c.id) == 3;
-        } else if (ok && (strcmp(c.verb, "select") == 0 || strcmp(c.verb, "click") == 0)) {
+        } else if (ok && strcmp(c.verb, "fire") == 0 && fields == 3) {
+            /* fire CELL: Ctrl and a left click on the cell's centre. */
+            ok = sscanf(p, "%d %15s %d", &c.tick, c.verb, &c.id) == 3;
+        } else if (ok && (strcmp(c.verb, "select") == 0 || strcmp(c.verb, "click") == 0 ||
+                          strcmp(c.verb, "fire") == 0)) {
+            /* select|click KIND ID, and fire KIND ID (Ctrl and a click). */
             ok = fields == 4;
             c.kind = strcmp(kind, "infantry") == 0   ? DLL_INFANTRY
                      : strcmp(kind, "unit") == 0     ? DLL_UNIT
@@ -415,7 +426,8 @@ static void usage(void)
             "  --every N    only read and print the state every N ticks (and the last)\n"
             "  --shroud     draw the player's shroud: # mapped, a-l shadow icon 0-11, . neither\n"
             "  --commands   a command log (td_sim::command): lines of `TICKS COMMAND`, e.g.\n"
-            "               `30 select unit 0`, `30 guard`, `60 stop`, `61 clear`, `90 scatter`, `90 move 1428`, `95 click unit 3`;\n"
+            "               `30 select unit 0`, `30 guard`, `60 stop`, `61 clear`, `90 scatter`, `90 move 1428`, `95 click unit 3`,\n"
+            "               `99 fire 1430`, `99 fire unit 3` (Ctrl and a click);\n"
             "               and the sidebar's: `100 build infantry 0` (KIND TYPE), `hold`, `cancel`, `placing building 14`,\n"
             "               `place building 14 1500` (TYPE CELL); `repair building 3`, `sell building 3`,\n"
             "               `sell wall 1500` (CELL)\n"
@@ -662,11 +674,19 @@ int main(int argc, char **argv)
                 int px = (c->id % 64 - map_x) * 24 + 12;
                 int py = (c->id / 64 - map_y) * 24 + 12;
                 input(INPUT_REQUEST_SELL_AT_POSITION, 0, 0, px, py, 0, 0);
-            } else if (strcmp(c->verb, "move") == 0) {
+            } else if (strcmp(c->verb, "move") == 0 ||
+                       (strcmp(c->verb, "fire") == 0 && c->kind == 0)) {
                 int px = (c->id % 64 - map_x) * 24 + 12;
                 int py = (c->id / 64 - map_y) * 24 + 12;
+                int ctrl = strcmp(c->verb, "fire") == 0;
+                if (ctrl) {
+                    input(INPUT_REQUEST_SPECIAL_KEYS, INPUT_SPECIAL_KEY_CTRL, 0, 0, 0, 0, 0);
+                }
                 input(INPUT_REQUEST_COMMAND_AT_POSITION, 0, 0, px, py, 0, 0);
-            } else if (strcmp(c->verb, "click") == 0) {
+                if (ctrl) {
+                    input(INPUT_REQUEST_SPECIAL_KEYS, 0, 0, 0, 0, 0, 0);
+                }
+            } else if (strcmp(c->verb, "click") == 0 || strcmp(c->verb, "fire") == 0) {
                 /*
                  * click KIND ID: a left click where the object is drawn (its
                  * centre, raised by its altitude).
@@ -683,7 +703,14 @@ int main(int argc, char **argv)
                     if (o->Type == c->kind && o->ID == c->id) {
                         int px = o->CenterCoordX * 24 / 256 - map_x * 24;
                         int py = (o->CenterCoordY - o->Altitude) * 24 / 256 - map_y * 24;
+                        int ctrl = strcmp(c->verb, "fire") == 0;
+                        if (ctrl) {
+                            input(INPUT_REQUEST_SPECIAL_KEYS, INPUT_SPECIAL_KEY_CTRL, 0, 0, 0, 0, 0);
+                        }
                         input(INPUT_REQUEST_COMMAND_AT_POSITION, 0, 0, px, py, 0, 0);
+                        if (ctrl) {
+                            input(INPUT_REQUEST_SPECIAL_KEYS, 0, 0, 0, 0, 0, 0);
+                        }
                         found = 1;
                     }
                 }

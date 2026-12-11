@@ -91,7 +91,7 @@ pub enum Mode {
 
 /// What was clicked on: a cell, or an object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Subject {
+pub(crate) enum Subject {
     Cell(CellNumber),
     Object(ObjectRef),
 }
@@ -103,11 +103,31 @@ impl World {
     /// selects it.
     ///
     /// Not ported yet: selecting another house's object by clicking it,
-    /// and the keyboard modifiers.
+    /// and the keyboard modifiers but Ctrl ([`World::force_fire_at`]).
     ///
     /// port: DISPLAY.CPP TacticalClass::Command_Object, DisplayClass::Mouse_Left_Release
     pub(crate) fn click(&mut self, coord: Coordinate) {
         let (_, object, subject) = self.under(coord);
+        self.click_on(object, subject, coord);
+    }
+
+    /// A left click with Ctrl held, force fire, on an object or a cell:
+    /// the selected objects that can fire attack it, whoever's it is, or
+    /// the ground, seen or not.
+    ///
+    /// port: TECHNO.CPP TechnoClass::What_Action (ctrldown)
+    pub(crate) fn force_fire_at(&mut self, subject: Subject) {
+        let (object, coord) = match subject {
+            Subject::Object(o) => (Some(o), self.click_coord(o)),
+            Subject::Cell(cell) => (None, crate::coord::cell_coord(cell)),
+        };
+        self.force_fire = true;
+        self.click_on(object, subject, coord);
+        self.force_fire = false;
+    }
+
+    /// port: DisplayClass::Mouse_Left_Release
+    fn click_on(&mut self, object: Option<ObjectRef>, subject: Subject, coord: Coordinate) {
         let action = if self.selection.is_empty() {
             Action::None
         } else {
@@ -224,8 +244,15 @@ impl World {
     /// interface's.
     ///
     /// port: DISPLAY.CPP TacticalClass::Action (hovering), DisplayClass::Mouse_Left_Up
-    pub fn hover(&mut self, coord: Coordinate) -> Cursor {
+    pub fn hover(&mut self, coord: Coordinate, force_fire: bool) -> Cursor {
         let (shadow, object, subject) = self.under(coord);
+        self.force_fire = force_fire;
+        let cursor = self.hover_on(shadow, object, subject);
+        self.force_fire = false;
+        cursor
+    }
+
+    fn hover_on(&mut self, shadow: bool, object: Option<ObjectRef>, subject: Subject) -> Cursor {
         let action = if !self.selection.is_empty() {
             self.best_object_action(subject)
         } else if object.is_some_and(|o| self.is_selectable(o)) {
@@ -491,8 +518,8 @@ impl World {
         }
     }
 
-    /// port: TECHNO.CPP TechnoClass::What_Action (OBJECT), without the
-    /// keyboard modifiers
+    /// port: TECHNO.CPP TechnoClass::What_Action (OBJECT), with Ctrl
+    /// (force fire) but not the other keyboard modifiers
     fn techno_what_action(&self, me: ObjectRef, object: ObjectRef) -> Action {
         let player = self.scenario.player;
         let mine = self.owner_of(me) == Some(player);
@@ -500,9 +527,10 @@ impl World {
             return Action::SelfClick;
         }
         let owner = self.owner_of(me).expect("a selected object has a house");
+        let force = self.force_fire;
         if mine
-            && !self.is_ally(owner, self.owner_of(object))
-            && self.is_legal_target(object)
+            && (force || !self.is_ally(owner, self.owner_of(object)))
+            && (force || self.is_legal_target(object))
             && (self.can_player_move(me) || self.in_range_object(me, object, 0, true))
         {
             let ObjectRef::Aircraft(a) = object else {

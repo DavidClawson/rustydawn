@@ -6,9 +6,18 @@
 //! within sight of their units, soldiers, buildings and aircraft. Mapped
 //! ground outside it is fogged: the ground
 //! still shows, and enemy buildings as they were last seen, but not enemy
-//! units, soldiers, aircraft or shots. What the player's side can't see,
-//! the player can't click on and their side can't shoot at (an order to
-//! attack it brings the attacker closer until it can see).
+//! units, soldiers or aircraft. What glows still shows on mapped ground:
+//! explosions, fires, muzzle flashes and shots in flight, the brightest
+//! things on a battlefield (they light it at night). What the player's
+//! side can't see,
+//! the player can't click on and their side can't shoot at, but the
+//! ground there can be fired at (Ctrl and a click, the original's force
+//! fire).
+//!
+//! A target that goes out of sight while one of the player's soldiers or
+//! vehicles has it is fired at where it was last seen, [`BLIND_SHOTS`]
+//! times, with shots that stray; then the shooter waits for something it
+//! can see (rather than walking into the dark after it).
 //!
 //! The original's sight ranges only decided what got mapped, and many are
 //! shorter than the weapons they go with (a rifleman sees 1 cell and shoots
@@ -33,9 +42,10 @@
 //! buildings keep their lights on and see as far as by day while the power
 //! holds; in a brownout they see no further than the rest. Ground a burning
 //! flare lights is seen as by day: by whoever's daylight sight reaches it.
-//! As the dark can't be seen into, it can't be shot into either, so at
-//! night the player's side fires only as far as it sees, unless there's
-//! a flare up.
+//! As the dark can't be seen into, what's in it can't be aimed at either,
+//! so at night the player's side fires at things only as far as it sees,
+//! unless there's a flare up; but it can fire at the ground there (Ctrl
+//! and a click).
 //!
 //! With none of these on (the default), none of this runs, and the game is
 //! exactly the original's.
@@ -61,6 +71,19 @@ pub struct Flash {
     pub until: u32,
 }
 
+/// How many shots go at where a target was last seen.
+pub const BLIND_SHOTS: u8 = 3;
+
+/// One of the player's side firing at where its target was last seen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BlindFire {
+    pub shooter: ObjectRef,
+    /// Where the target was last seen.
+    pub cell: CellNumber,
+    /// Shots still to go.
+    pub left: u8,
+}
+
 /// The furthest, in cells, that a weapon's reach lets its carrier see in
 /// the fog (beyond its own sight).
 pub const FOG_REACH: u8 = 5;
@@ -78,6 +101,10 @@ pub struct Rules {
     /// three quarters as far as by day.
     #[serde(default)]
     pub night_vision: bool,
+    /// Suppression: shots landing near soldiers pin them down, hit or not
+    /// (see `World::suppress`). Day or night, fog or none.
+    #[serde(default)]
+    pub suppression: bool,
 }
 
 impl Rules {
@@ -102,6 +129,9 @@ impl Rules {
         }
         if self.night_vision {
             words.push("night-vision");
+        }
+        if self.suppression {
+            words.push("suppression");
         }
         words
     }
@@ -142,7 +172,9 @@ impl World {
 
     /// The player's side can see the object plainly now: their own always;
     /// others' when their cell is in sight; trees always. A building is
-    /// seen when any of its cells is.
+    /// seen when any of its cells is. What glows (an animation: explosions,
+    /// fires, muzzle flashes; or a shot in flight) is seen on any ground
+    /// the player has mapped.
     pub fn in_plain_sight(&self, object: ObjectRef) -> bool {
         if !self.rules.fog_of_war() || self.owner_of(object) == Some(self.scenario.player) {
             return true;
@@ -150,7 +182,10 @@ impl World {
         match object {
             ObjectRef::Terrain(_) => true,
             ObjectRef::Building(i) => self.building_in_sight(i),
-            ObjectRef::Anim(i) => self.sees(coord_cell(self.anim_center_coord(i))),
+            ObjectRef::Anim(i) => self.cells[usize::from(coord_cell(self.anim_center_coord(i)))]
+                .is_visible(self.scenario.player),
+            ObjectRef::Bullet(i) => self.cells[usize::from(coord_cell(self.bullets[i].coord))]
+                .is_visible(self.scenario.player),
             _ => self.sees(coord_cell(self.center_coord_of(object))),
         }
     }
@@ -209,6 +244,71 @@ impl World {
             self.sight = Sight::default();
             self.flashes.clear();
             self.glimpsed.clear();
+            self.blind.clear();
+        }
+    }
+
+    /// After sight is worked out: the player's soldiers and vehicles whose
+    /// target has gone out of sight turn on where it was last seen; those
+    /// done with that (or given other orders) are let go.
+    pub(crate) fn blind_fire_ai(&mut self) {
+        if !self.rules.fog_of_war() {
+            return;
+        }
+        for fire in std::mem::take(&mut self.blind) {
+            let on_it = self.exists(fire.shooter)
+                && self.tar_com_of(fire.shooter) == Some(Target::Cell(fire.cell));
+            if on_it && fire.left == 0 {
+                self.assign_target(fire.shooter, None);
+            } else if on_it {
+                self.blind.push(fire);
+            }
+        }
+        let player = self.scenario.player;
+        let shooters: Vec<ObjectRef> = self
+            .infantry
+            .iter()
+            .filter(|(_, s)| s.house == player)
+            .map(|(i, _)| ObjectRef::Infantry(i))
+            .chain(
+                self.units
+                    .iter()
+                    .filter(|(_, u)| u.house == player)
+                    .map(|(i, _)| ObjectRef::Unit(i)),
+            )
+            .collect();
+        for shooter in shooters {
+            if let Some(Target::Object(target)) = self.tar_com_of(shooter)
+                && self.exists(target)
+                && !self.fog_allows(shooter, target)
+            {
+                let cell = coord_cell(self.center_coord_of(target));
+                self.assign_target(shooter, Some(Target::Cell(cell)));
+                self.blind.push(BlindFire {
+                    shooter,
+                    cell,
+                    left: BLIND_SHOTS,
+                });
+            }
+        }
+    }
+
+    /// A shot at `target` is one at where a target was last seen: it
+    /// counts, and it strays.
+    pub(crate) fn blind_shot(&mut self, shooter: ObjectRef, target: Target) -> bool {
+        let Target::Cell(cell) = target else {
+            return false;
+        };
+        match self
+            .blind
+            .iter_mut()
+            .find(|f| f.shooter == shooter && f.cell == cell)
+        {
+            Some(fire) => {
+                fire.left = fire.left.saturating_sub(1);
+                true
+            }
+            None => false,
         }
     }
 
@@ -518,6 +618,53 @@ mod tests {
         world.rules.night = false;
         world.rules.night_vision = true;
         assert_eq!(world.fog_sight(tank), (4, 5));
+    }
+
+    #[test]
+    fn what_glows_shows_through_the_fog() {
+        let mut world = turret_at_night();
+        world.refresh_sight();
+        let turret = ObjectRef::Building(0);
+        assert!(!world.sees_object(turret), "out of sight in the dark");
+        let blast_at = |world: &mut World, at| {
+            let anim = world
+                .create_anim(crate::anim::ANIM_ART_EXP1, at, 0, 1)
+                .expect("room for an explosion");
+            world.in_plain_sight(ObjectRef::Anim(anim))
+        };
+        let at = world.center_coord_of(turret);
+        assert!(blast_at(&mut world, at), "on mapped ground, in the dark");
+        let far = crate::coord::cell_coord(2000);
+        assert!(!blast_at(&mut world, far), "not on unmapped ground");
+    }
+
+    #[test]
+    fn a_lost_target_draws_three_shots_where_it_was() {
+        let ini = Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[UNITS]\r\n\
+              0=GoodGuy,MTNK,256,1300,0,Guard,None\r\n\
+              1=BadGuy,LTNK,256,1305,0,Guard,None\r\n",
+        );
+        let mut world = World::for_scenario("SCG05EA", &ini, Theater::Temperate);
+        crate::unit::read_ini(&ini, &mut world);
+        world.fill_in_data();
+        let (tank, enemy) = (ObjectRef::Unit(0), ObjectRef::Unit(1));
+        world.assign_target(tank, Some(Target::Object(enemy)));
+        world.blind_fire_ai();
+        assert!(world.blind.is_empty(), "nothing without fog");
+        world.rules.night = true;
+        world.refresh_sight();
+        assert!(!world.sees_object(enemy));
+        world.blind_fire_ai();
+        let cell = Target::Cell(1305);
+        assert_eq!(world.tar_com_of(tank), Some(cell));
+        for _ in 0..BLIND_SHOTS {
+            assert!(world.blind_shot(tank, cell), "a shot that strays");
+        }
+        world.blind_fire_ai();
+        assert_eq!(world.tar_com_of(tank), None, "done");
+        assert!(world.blind.is_empty());
+        assert!(!world.blind_shot(tank, cell), "the ground, now");
     }
 
     /// A GDI tank at night, and a Nod gun turret 4 cells east: beyond the

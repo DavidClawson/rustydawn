@@ -249,6 +249,10 @@ enum Command {
         /// Play at night with night-vision goggles (`rules night-vision`).
         #[arg(long)]
         night_vision: bool,
+        /// Play with suppression: shots pin soldiers down (`rules
+        /// suppression`).
+        #[arg(long)]
+        suppression: bool,
     },
 }
 
@@ -392,6 +396,7 @@ fn main() -> Result<()> {
             fog,
             night,
             night_vision,
+            suppression,
         } => {
             let mut data = open_data(cli.data)?;
             // A campaign name, or a path to a scenario's .INI file.
@@ -413,6 +418,7 @@ fn main() -> Result<()> {
             log.rules.fog |= fog;
             log.rules.night |= night;
             log.rules.night_vision |= night_vision;
+            log.rules.suppression |= suppression;
             run::run(
                 &mut data,
                 &scenario,

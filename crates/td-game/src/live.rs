@@ -93,16 +93,17 @@ impl Game {
     }
 
     /// The cursor for a pointer over a pixel of the map picture, in the
-    /// Repair or Sell mode if one is on.
+    /// Repair or Sell mode if one is on; `force_fire` while Ctrl is held.
     pub fn hover(
         &mut self,
         pixel: Vec2,
         mode: Option<td_sim::click::Mode>,
+        force_fire: bool,
     ) -> td_sim::click::Cursor {
         let coord = self.map_coord(pixel);
         match mode {
             Some(mode) => self.world.mode_click(mode, coord).0,
-            None => self.world.hover(coord),
+            None => self.world.hover(coord, force_fire),
         }
     }
 }
@@ -414,6 +415,17 @@ pub(crate) fn click(
         .is_visible(player)
         .then(|| world.close_object(coord))
         .flatten();
+    // Ctrl and a click: force fire, at what's there (anyone's), or the
+    // ground.
+    if keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
+        && !world.selection.is_empty()
+    {
+        game.pending.push(match object {
+            Some(o) => Command::FireAt(o),
+            None => Command::Fire(cell),
+        });
+        return;
+    }
     let mine = object.filter(|&o| world.owner_of(o) == Some(player));
     match (object, mine) {
         // The interface selects the player's objects itself, except that a

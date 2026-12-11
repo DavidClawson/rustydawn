@@ -109,6 +109,11 @@ struct Cli {
     /// three quarters as far as by day. It starts with the night-vision look.
     #[arg(long)]
     night_vision: bool,
+    /// Suppression, which the original never had: shots landing near
+    /// soldiers pin them down, hit or not; they go flat, crawl, and fire
+    /// slower and wilder until it lets up.
+    #[arg(long)]
+    suppression: bool,
     /// With `--lighting`: light in whole map pixels and a few steps, like
     /// the art, instead of smooth gradients (Shift+`L` while playing).
     #[arg(long)]
@@ -192,12 +197,14 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
         fog: cli.fog,
         night: cli.night,
         night_vision: cli.night_vision,
+        suppression: cli.suppression,
     };
     map.rules = match &log {
         Some(log) => td_sim::fog::Rules {
             fog: flags.fog || log.rules.fog,
             night: flags.night || log.rules.night,
             night_vision: flags.night_vision || log.rules.night_vision,
+            suppression: flags.suppression || log.rules.suppression,
         },
         None if flags != td_sim::fog::Rules::default() => flags,
         None => fog::extras_rules(&prefs.extras),

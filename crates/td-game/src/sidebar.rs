@@ -547,7 +547,7 @@ pub(crate) fn radar_action(
         .is_visible(player)
         .then(|| world.close_object(coord))
         .flatten();
-    match world.hover(coord) {
+    match world.hover(coord, false) {
         c @ (Cursor::CanMove | Cursor::NoMove | Cursor::CanAttack) => (c, object),
         _ if object.is_some_and(|o| world.selection.contains(&o)) => (Cursor::Normal, None),
         _ => (Cursor::NoMove, object),

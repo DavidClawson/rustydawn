@@ -219,10 +219,10 @@ mod tests {
 
         // The rifleman would attack it; the engineer would go in.
         world.command(Command::Select(ObjectRef::Infantry(1)));
-        assert_eq!(world.hover(at), Cursor::CanAttack);
+        assert_eq!(world.hover(at, false), Cursor::CanAttack);
         world.command(Command::ClearSelection);
         world.command(Command::Select(ObjectRef::Infantry(0)));
-        assert_eq!(world.hover(at), Cursor::Enter);
+        assert_eq!(world.hover(at, false), Cursor::Enter);
 
         world.tick(&[Command::Click(plant)]);
         assert!(until_captured(&mut world, 0));
@@ -236,7 +236,7 @@ mod tests {
         assert_eq!(world.cells[bib].owner, Some(House::Good));
         // Nothing more to capture there.
         world.command(Command::Select(ObjectRef::Infantry(1)));
-        assert_ne!(world.hover(at), Cursor::Enter);
+        assert_ne!(world.hover(at, false), Cursor::Enter);
         let _ = Speech::number("GDI_CAPTURED").expect("both announcements exist");
     }
 

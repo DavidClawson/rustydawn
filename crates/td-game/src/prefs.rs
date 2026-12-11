@@ -52,7 +52,7 @@ fn extras_path() -> Option<PathBuf> {
 }
 
 /// The extras from `extras.ini`'s lines (`look=night`, `fog=on`,
-/// `night=night-vision`); anything else is left as by default.
+/// `night=night-vision`, `suppression=on`); anything else is left as by default.
 fn read_extras(text: &str) -> Extras {
     let mut extras = Extras::default();
     let level = |v: &str| match v {
@@ -65,6 +65,7 @@ fn read_extras(text: &str) -> Extras {
             Some(("look", v)) => extras.look = level(v.trim()),
             Some(("fog", v)) => extras.fog = v.trim() == "on",
             Some(("night", v)) => extras.night = level(v.trim()),
+            Some(("suppression", v)) => extras.suppression = v.trim() == "on",
             _ => {}
         }
     }
@@ -72,6 +73,7 @@ fn read_extras(text: &str) -> Extras {
 }
 
 fn write_extras(extras: &Extras) -> String {
+    let on_off = |on: bool| if on { "on" } else { "off" };
     let level = |v: u8| ["off", "night", "night-vision"][usize::from(v.min(2))];
     let look = if extras.look == 0 {
         "day"
@@ -80,9 +82,10 @@ fn write_extras(extras: &Extras) -> String {
     };
     format!(
         "# rustydawn's extras, as last chosen in the Options menu's Extras.\n\
-         look={look}\nfog={}\nnight={}\n",
-        if extras.fog { "on" } else { "off" },
-        level(extras.night)
+         look={look}\nfog={}\nnight={}\nsuppression={}\n",
+        on_off(extras.fog),
+        level(extras.night),
+        on_off(extras.suppression)
     )
 }
 
@@ -200,6 +203,7 @@ mod tests {
                 look: 2,
                 fog: true,
                 night: 1,
+                suppression: true,
             },
         ] {
             assert_eq!(read_extras(&write_extras(&extras)), extras);

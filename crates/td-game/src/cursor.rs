@@ -247,6 +247,7 @@ fn update_cursor(
     ending: Res<Ending>,
     scroll: Res<EdgeScroll>,
     flare_aim: Res<crate::flares::FlareAim>,
+    keys: Res<ButtonInput<KeyCode>>,
     mut sprite: Query<(&mut Sprite, &mut Transform, &mut Visibility), With<CursorSprite>>,
 ) {
     let (Ok((window, mut options)), Ok((camera, camera_transform))) =
@@ -299,7 +300,11 @@ fn update_cursor(
                 let cell = crate::flares::cell_at(&game.world, pixel);
                 Shape::Flare(game.world.flare_launcher(cell).is_some())
             }
-            (None, None, Some(pixel)) => Shape::Click(game.hover(pixel, sidebar.view.mode)),
+            (None, None, Some(pixel)) => {
+                // Ctrl: force fire.
+                let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+                Shape::Click(game.hover(pixel, sidebar.view.mode, ctrl))
+            }
             (None, None, None) => Shape::Click(Cursor::Normal),
         },
         // The original hides the mouse while the banner is up, and during

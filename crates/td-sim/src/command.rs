@@ -94,6 +94,10 @@ pub enum Command {
     /// Not in the original: the nearest selected unit that can sends a
     /// flare up over the cell (see [`crate::flare`]).
     Flare(CellNumber),
+    /// Force fire (Ctrl and a left click) on a cell: `fire CELL`.
+    Fire(CellNumber),
+    /// Force fire on an object, anyone's: `fire KIND ID`.
+    FireAt(ObjectRef),
     /// Not in the original: the game goes on under these rules (see
     /// [`crate::fog`]), as the player changes them in the Extras dialog.
     Rules(crate::fog::Rules),
@@ -190,6 +194,12 @@ impl World {
                     self.click(coord);
                 }
             }
+            Command::Fire(cell) => self.force_fire_at(crate::click::Subject::Cell(cell)),
+            Command::FireAt(object) => {
+                if self.exists(object) {
+                    self.force_fire_at(crate::click::Subject::Object(object));
+                }
+            }
             Command::Sidebar(action, kind, id) => self.construction(action, kind, id),
             Command::Place(id, cell) => self.place(id, cell),
             Command::Repair(id) => self.request_repair(id),
@@ -214,8 +224,11 @@ impl World {
 
     /// What a click on `cell` would have the object do.
     ///
-    /// Not ported yet: attacking walls, and the keyboard modifiers (force
-    /// move, force fire, guard area).
+    /// With Ctrl held (force fire), a soldier, vehicle or aircraft with a
+    /// weapon attacks the ground: open ground, or a wall its weapon breaks.
+    ///
+    /// Not ported yet: attacking walls without Ctrl, and the other keyboard
+    /// modifiers (force move, guard area).
     ///
     /// port: TECHNO.CPP TechnoClass::What_Action (CELL), INFANTRY.CPP
     /// InfantryClass::What_Action (CELL), UNIT.CPP UnitClass::What_Action
@@ -227,7 +240,25 @@ impl World {
         ) {
             return Action::None;
         }
-        if self.owner_of(object) != Some(self.scenario.player) || !self.can_player_move(object) {
+        let mine = self.owner_of(object) == Some(self.scenario.player);
+        if mine
+            && self.force_fire
+            && let Some(weapon) = td_data::WeaponType::get(self.weapons_of(object).0)
+        {
+            let whead = &td_data::WARHEADS[usize::from(weapon.bullet().warhead)];
+            let open =
+                td_data::OverlayType::get(self.cells[usize::from(cell)].overlay).is_none_or(|o| {
+                    o.is_wall
+                        && (whead.is_wall_destroyer || (whead.is_wood_destroyer && o.is_wooden))
+                });
+            if open
+                && (self.can_player_move(object)
+                    || self.in_range_coord(object, cell_coord(cell), 0))
+            {
+                return Action::Attack;
+            }
+        }
+        if !mine || !self.can_player_move(object) {
             return Action::None;
         }
         if self.can_enter_cell(object, i32::from(cell)) > MoveType::Cloak {
@@ -264,6 +295,10 @@ impl World {
         }
         if action == Action::Harvest {
             self.player_assign_mission(object, Mission::Harvest, None, Some(Target::Cell(cell)));
+            return;
+        }
+        if action == Action::Attack {
+            self.player_assign_mission(object, Mission::Attack, Some(Target::Cell(cell)), None);
             return;
         }
         let player = self.scenario.player;
@@ -649,6 +684,7 @@ fn parse_rules<'a>(words: impl Iterator<Item = &'a str>) -> Result<crate::fog::R
             "fog" => rules.fog = true,
             "night" => rules.night = true,
             "night-vision" => rules.night_vision = true,
+            "suppression" => rules.suppression = true,
             "none" => {}
             _ => return Err(format!("unknown rule {word}")),
         }
@@ -683,6 +719,30 @@ impl CommandLog {
             }
             let verb = words.next().ok_or_else(|| fail("expected a command"))?;
             let command = match verb {
+                "fire" => {
+                    let what = words
+                        .next()
+                        .ok_or_else(|| fail("expected a cell or an object"))?;
+                    if let Ok(cell) = what.parse::<CellNumber>() {
+                        if usize::from(cell) >= MAP_CELL_TOTAL {
+                            return Err(fail("expected a cell number"));
+                        }
+                        Command::Fire(cell)
+                    } else {
+                        let id: usize = words
+                            .next()
+                            .and_then(|w| w.parse().ok())
+                            .ok_or_else(|| fail("expected an object number"))?;
+                        Command::FireAt(match what {
+                            "infantry" => ObjectRef::Infantry(id),
+                            "unit" => ObjectRef::Unit(id),
+                            "aircraft" => ObjectRef::Aircraft(id),
+                            "building" => ObjectRef::Building(id),
+                            "terrain" => ObjectRef::Terrain(id),
+                            _ => return Err(fail("unknown object kind")),
+                        })
+                    }
+                }
                 "select" | "click" => {
                     let kind = words
                         .next()
@@ -795,11 +855,11 @@ impl CommandLog {
 impl fmt::Display for Command {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Command::Select(object) | Command::Click(object) => {
-                let verb = if matches!(self, Command::Click(_)) {
-                    "click"
-                } else {
-                    "select"
+            Command::Select(object) | Command::Click(object) | Command::FireAt(object) => {
+                let verb = match self {
+                    Command::Click(_) => "click",
+                    Command::FireAt(_) => "fire",
+                    _ => "select",
                 };
                 let (kind, id) = match object {
                     ObjectRef::Infantry(i) => ("infantry", i),
@@ -818,6 +878,7 @@ impl fmt::Display for Command {
             Command::Scatter => f.write_str("scatter"),
             Command::Move(cell) => write!(f, "move {cell}"),
             Command::Flare(cell) => write!(f, "flare {cell}"),
+            Command::Fire(cell) => write!(f, "fire {cell}"),
             Command::Rules(rules) => {
                 let words = rules.words();
                 if words.is_empty() {
@@ -892,6 +953,52 @@ mod tests {
         assert!(world.rules.night_vision && world.rules.fog_of_war());
         world.command(log.entries[1].1);
         assert!(!world.rules.fog_of_war());
+    }
+
+    #[test]
+    fn ctrl_fires_at_the_ground_or_at_anyone() {
+        use crate::click::Cursor;
+        let log = CommandLog::parse("5 fire 1366\n6 fire infantry 0\n").unwrap();
+        let lines: Vec<String> = log.entries.iter().map(|(_, c)| c.to_string()).collect();
+        assert_eq!(lines, ["fire 1366", "fire infantry 0"]);
+        let ini = Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[UNITS]\r\n\
+              0=GoodGuy,MTNK,256,1300,0,Guard,None\r\n\
+              [INFANTRY]\r\n0=GoodGuy,E1,256,1302,0,Guard,0,None\r\n",
+        );
+        let mut world = World::for_scenario("ORDERS", &ini, Theater::Temperate);
+        crate::unit::read_ini(&ini, &mut world);
+        crate::infantry::read_ini(&ini, &mut world);
+        world.fill_in_data();
+        world.tick(&[]);
+        world.command(Command::Select(ObjectRef::Unit(0)));
+        let ground = cell_coord(1366);
+        assert!(world.cells[1366].is_visible(world.scenario.player));
+        assert_eq!(world.hover(ground, false), Cursor::CanMove);
+        assert_eq!(world.hover(ground, true), Cursor::CanAttack);
+        let own = world.click_coord(ObjectRef::Infantry(0));
+        assert_ne!(world.hover(own, false), Cursor::CanAttack);
+        assert_eq!(world.hover(own, true), Cursor::CanAttack);
+        let attack = |world: &World| match world.out_list.last() {
+            Some((
+                _,
+                Event::MegaMission {
+                    mission: Mission::Attack,
+                    target,
+                    ..
+                },
+            )) => *target,
+            _ => None,
+        };
+        world.command(log.entries[0].1);
+        assert_eq!(attack(&world), Some(Target::Cell(1366)));
+        world.command(log.entries[1].1);
+        assert_eq!(
+            attack(&world),
+            Some(Target::Object(ObjectRef::Infantry(0))),
+            "its own side's"
+        );
+        assert!(!world.force_fire, "Ctrl is let go");
     }
 
     #[test]

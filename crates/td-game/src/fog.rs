@@ -1,8 +1,9 @@
 //! Fog of war's look (the rule itself is td-sim's `fog`): explored ground
 //! the player's side can't see now is dimmed, and the enemy's buildings
-//! there are drawn as they were last seen: a building destroyed out of
-//! sight stays until its ground is seen again, and one put up out of sight
-//! isn't drawn until it's seen.
+//! there are drawn as they were last seen (damage and all), and one put
+//! up out of sight isn't drawn until it's seen. A building destroyed out
+//! of sight is forgotten at once: its explosion shows through the fog, as
+//! everything that glows does (td-sim's `fog`).
 //!
 //! `--fog` turns it on for the missions played, or the Options menu's
 //! Extras, which changes the rules (and the look) as the game goes on.
@@ -54,6 +55,7 @@ pub(crate) fn extras_rules(extras: &Extras) -> Rules {
         fog: extras.fog,
         night: extras.night == 1,
         night_vision: extras.night == 2,
+        suppression: extras.suppression,
     }
 }
 
@@ -80,6 +82,7 @@ pub(crate) fn current_extras(rules: &Rules, look: Lighting) -> Extras {
         } else {
             u8::from(rules.night)
         },
+        suppression: rules.suppression,
     }
 }
 
@@ -126,7 +129,6 @@ fn apply_extras(
 struct Remembered {
     btype: i8,
     corner: CellNumber,
-    cells: Vec<CellNumber>,
     items: Vec<Item>,
 }
 
@@ -140,8 +142,8 @@ pub(crate) struct FogMemory {
 
 impl FogMemory {
     /// What to draw, from what there is (`items`, in drawing order): the
-    /// enemy's buildings out of sight as last seen, with those gone since
-    /// drawn first, under everything else.
+    /// enemy's buildings out of sight as last seen; those gone are
+    /// forgotten.
     pub(crate) fn apply(&mut self, world: &World, items: Vec<Item>) -> Vec<Item> {
         if !world.rules.fog_of_war() {
             self.buildings.clear();
@@ -179,7 +181,6 @@ impl FogMemory {
                     Remembered {
                         btype: building.btype,
                         corner,
-                        cells: world.building_cells(b),
                         items: group.to_vec(),
                     },
                 );
@@ -195,28 +196,15 @@ impl FogMemory {
                 }
             }
         }
-        // Those gone since they were seen stay until their ground is.
-        let mut gone = Vec::new();
+        // Those gone are forgotten at once: a building destroyed out of
+        // sight goes up in an explosion, which shows through the fog.
         self.buildings.retain(|&b, m| {
-            let there = world
+            world
                 .buildings
                 .get(b)
-                .is_some_and(|now| now.btype == m.btype && coord_cell(now.coord) == m.corner);
-            if there {
-                return true;
-            }
-            let keep = !m.cells.iter().any(|&c| world.sees(c));
-            if keep {
-                gone.extend_from_slice(&m.items);
-            }
-            keep
+                .is_some_and(|now| now.btype == m.btype && coord_cell(now.coord) == m.corner)
         });
-        if gone.is_empty() {
-            out
-        } else {
-            gone.extend(out);
-            gone
-        }
+        out
     }
 }
 

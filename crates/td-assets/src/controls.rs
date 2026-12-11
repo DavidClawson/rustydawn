@@ -744,10 +744,12 @@ pub struct Extras {
     pub fog: bool,
     /// Night rules: 0 off, 1 night, 2 night with goggles.
     pub night: u8,
+    /// Suppression.
+    pub suppression: bool,
 }
 
 /// The Extras dialog's rows, then its button.
-const EXTRA_ROWS: usize = 3;
+const EXTRA_ROWS: usize = 4;
 
 /// The dialog's text for an extra's row: what it is, then how it is set.
 fn extra_label(extras: &Extras, row: usize) -> Vec<u8> {
@@ -766,10 +768,11 @@ fn extra_label(extras: &Extras, row: usize) -> Vec<u8> {
                 "Off"
             },
         ),
-        _ => (
+        2 => (
             "Night Rules",
             ["Off", "Night", "Night Vision"][usize::from(extras.night.min(2))],
         ),
+        _ => ("Suppression", if extras.suppression { "On" } else { "Off" }),
     };
     format!("{name}: {value}").into_bytes()
 }
@@ -788,6 +791,10 @@ const EXTRA_HELP: [[&str; 2]; EXTRA_ROWS] = [
         "Your units see less in the dark; flares",
         "light the way. It brings the fog with it.",
     ],
+    [
+        "Shots landing near soldiers pin them down:",
+        "they go flat, and fire slower and wilder.",
+    ],
 ];
 
 /// Steps an extra's row on (or back).
@@ -796,6 +803,7 @@ fn step_extra(extras: &mut Extras, row: usize, back: bool) {
     match row {
         0 => extras.look = cycle(extras.look),
         1 => extras.fog = !extras.fog,
+        3 => extras.suppression = !extras.suppression,
         _ => {
             let was = extras.night;
             extras.night = cycle(extras.night);
@@ -816,7 +824,7 @@ pub fn extras_dialog(look: &Look, controls: &mut Controls, host: &mut dyn Host) 
         return;
     };
     let ui = look.ui;
-    let (w, h) = (232 * FACTOR, 112 * FACTOR);
+    let (w, h) = (232 * FACTOR, (73 + 13 * EXTRA_ROWS as i32) * FACTOR);
     let (x, y) = ((SCREEN.0 - w) / 2, (SCREEN.1 - h) / 2);
     let margin = 5 * FACTOR;
     let row = |i: usize| {

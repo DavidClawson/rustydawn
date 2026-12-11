@@ -1220,6 +1220,13 @@ impl World {
         if self.fog_spoils_aim(object, target) {
             self.bullets[bullet].is_inaccurate = true;
         }
+        // Not in the original: a pinned soldier's shots stray (see
+        // `suppress`), and so do shots at where a target was last seen (see
+        // `fog`).
+        let blind = self.blind_shot(object, target);
+        if blind || self.is_pinned(object) {
+            self.bullets[bullet].is_inaccurate = true;
+        }
         self.note_flash(object);
         if !self.bullet_unlimbo(bullet, fire_coord, dir) {
             self.delete_bullet(bullet);
@@ -1234,7 +1241,11 @@ impl World {
             .arms(object)
             .expect("armed objects have arms")
             .is_second_shot;
-        let delay = self.rearm_delay(object, second);
+        let mut delay = self.rearm_delay(object, second);
+        // Not in the original: pinned down, he fires half as often.
+        if self.is_pinned(object) {
+            delay *= 2;
+        }
         let arms = self.arms_mut(object).expect("armed objects have arms");
         if !btype.is_fueled {
             arms.is_in_recoil_state = true;

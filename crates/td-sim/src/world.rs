@@ -190,11 +190,19 @@ pub struct World {
     /// which give the shooters away (see `fog`).
     #[serde(default)]
     pub flashes: Vec<crate::fog::Flash>,
+    /// With fog of war: the player's side firing at where their targets
+    /// were last seen.
+    #[serde(default)]
+    pub blind: Vec<crate::fog::BlindFire>,
     /// With fog of war: what the player's side sees now only by its flash.
     #[serde(default)]
     pub glimpsed: Vec<ObjectRef>,
     /// Whether selecting an object plays a voice reply (C++ `AllowVoice`).
     pub allow_voice: bool,
+    /// The player holds Ctrl (force fire) while a click, or the cursor, is
+    /// worked out; the original reads the keyboard there.
+    #[serde(skip)]
+    pub(crate) force_fire: bool,
     /// The sounds heard since the player's ears last asked (see
     /// [`crate::sound`]); never read by the game.
     pub sounds: Vec<crate::sound::Sound>,
@@ -288,8 +296,10 @@ impl World {
             rules: crate::fog::Rules::default(),
             sight: crate::fog::Sight::default(),
             flashes: Vec::new(),
+            blind: Vec::new(),
             glimpsed: Vec::new(),
             allow_voice: true,
+            force_fire: false,
             sounds: Vec::new(),
             replied: false,
             quiet_reply: None,
@@ -492,6 +502,7 @@ impl World {
         }
         self.flare_ai();
         self.refresh_sight();
+        self.blind_fire_ai();
         self.first_update = false;
 
         // Queue_AI: the orders given before this tick.
