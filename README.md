@@ -8,16 +8,18 @@ layered on top. See [`docs/PLAN.md`](docs/PLAN.md).
 
 > **Unofficial fan project.** Not affiliated with, endorsed by, or sponsored by
 > Electronic Arts. "Command & Conquer" and "Tiberian Dawn" are trademarks of
-> Electronic Arts Inc. **No game assets are included.** You need your own copy of
-> the game (the Remastered Collection on Steam).
+> Electronic Arts Inc. **No game files are included.** You need your own copy of
+> the game (the Remastered Collection on Steam). The screenshots in the
+> [dev log](docs/DEVLOG.md) show EA's original art, as rustydawn draws it, only to
+> illustrate the project.
 
-**Status:** early groundwork. The original file formats load, and each mission's
-opening map (terrain, trees, Tiberium, walls, and every building, vehicle and
-soldier in its side's colours) draws in a window you can pan and zoom. Nothing
-moves and nothing is playable yet. An oracle runs the real game headless from
-your install (`tools/oracle`), so rustydawn can be diffed against it tick by tick.
-Every campaign map's opening state already matches it exactly: every object,
-the random number generators and the player's shroud.
+**Status:** GDI's first mission plays from start to finish, with the 1995
+sidebar, cursors and sounds; see the [dev log](docs/DEVLOG.md). An oracle runs
+the real game headless from your install (`tools/oracle`), so rustydawn can be
+diffed against it tick by tick: every object, the random number generators and
+every sound. The test maps match it throughout (one has a known limit), and the
+campaign missions through their first thousand ticks, up to a few known
+divergences.
 
 ## Building
 
@@ -26,8 +28,7 @@ cargo test                    # the core crates; needs no game data
 cargo run -p td-headless -- mix list path/to/CONQUER.MIX
 ```
 
-To view a scenario's map (arrow keys, WASD or a right-button drag to pan; the mouse
-wheel or `+`/`-` to zoom; `0` to reset the zoom):
+To play a scenario (`--help` lists the controls):
 
 ```bash
 export RUSTYDAWN_TD_DATA=/path/to/CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN

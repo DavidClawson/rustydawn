@@ -77,9 +77,17 @@ enum Command {
         #[arg(long)]
         unshroud: bool,
         /// Save the 1995 game's screen after the last tick as a PNG: the
-        /// map's top-left corner at 640×400, with the tab bar and sidebar.
+        /// map at 640×400, with the tab bar and sidebar.
         #[arg(long)]
         screen: Option<PathBuf>,
+        /// For `--screen`: the map cell at the screen's top-left (kept over
+        /// the map); the map's top-left corner if not given.
+        #[arg(long, requires = "screen")]
+        view: Option<u16>,
+        /// For `--screen`: the player's finished building waiting to be put
+        /// down shows its placement cursor with its corner on this cell.
+        #[arg(long, requires = "screen")]
+        cursor: Option<u16>,
         /// Save what the player hears as a WAV file: the original's mixer,
         /// at the default game speed, with the whole map on screen.
         #[arg(long)]
@@ -223,6 +231,8 @@ fn main() -> Result<()> {
             scale,
             unshroud,
             screen,
+            view,
+            cursor,
             sound,
             sounds,
         } => {
@@ -251,7 +261,11 @@ fn main() -> Result<()> {
                 determinism,
                 &log,
                 png.as_deref().map(|p| (p, scale, unshroud)),
-                screen.as_deref(),
+                screen.as_deref().map(|p| run::Screen {
+                    path: p,
+                    view,
+                    cursor,
+                }),
                 sound.as_deref(),
                 sounds,
             )

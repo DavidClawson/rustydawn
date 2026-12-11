@@ -368,7 +368,7 @@ pub fn run(
     determinism: bool,
     log: &CommandLog,
     png: Option<(&Path, u32, bool)>,
-    screen: Option<&Path>,
+    screen: Option<Screen>,
     sound: Option<&Path>,
     print_sounds: bool,
 ) -> Result<()> {
@@ -415,9 +415,9 @@ pub fn run(
         crate::shapes::write_png(path, w, h, &rgba)?;
         println!("# {}: the view after tick {ticks}", path.display());
     }
-    if let Some(path) = screen {
-        save_screen(data, &world, &art, path)?;
-        println!("# {}: the screen after tick {ticks}", path.display());
+    if let Some(screen) = screen {
+        save_screen(data, &world, &art, &screen)?;
+        println!("# {}: the screen after tick {ticks}", screen.path.display());
     }
     if let Some(path) = sound {
         save_sound(data, &heard, ticks, path)?;
@@ -425,12 +425,24 @@ pub fn run(
     Ok(())
 }
 
-/// Plays what was heard through the original's mixer into a WAV file, at
-/// the default game speed (15 ticks a second) with the whole map on screen,
-/// and prints how many of each sound there were.
-/// The 1995 game's screen: the map's top-left corner under the tab bar, and
-/// the sidebar (settled, as if it had been out a while).
-fn save_screen(data: &mut GameData, world: &World, art: &TheaterArt, path: &Path) -> Result<()> {
+/// What `--screen` saves.
+pub struct Screen<'a> {
+    pub path: &'a Path,
+    /// The map cell at the screen's top-left.
+    pub view: Option<u16>,
+    /// Where a waiting building's placement cursor shows.
+    pub cursor: Option<u16>,
+}
+
+/// The 1995 game's screen: the map under the tab bar from the view's cell
+/// (kept over the map), and the sidebar (settled, as if it had been out a
+/// while); with a waiting building's placement cursor, if asked.
+fn save_screen(
+    data: &mut GameData,
+    world: &World,
+    art: &TheaterArt,
+    screen: &Screen,
+) -> Result<()> {
     use td_assets::sidebar::{SCREEN_H, SidebarArt, SidebarView};
     let (w, h) = (640, SCREEN_H);
     let ui = td_assets::ui::UiArt::load(data)?;
@@ -443,12 +455,24 @@ fn save_screen(data: &mut GameData, world: &World, art: &TheaterArt, path: &Path
     for p in rgba.chunks_mut(4) {
         p[3] = 255;
     }
-    let page = render_view(world, art, Some(world.scenario.player));
+    let mut page = render_view(world, art, Some(world.scenario.player));
+    if let (Some(corner), Some((_, building))) = (screen.cursor, world.pending_building()) {
+        let trans = td_formats::IconSet::from_bytes(data.read("TRANS.ICN")?)?;
+        let marks = world.placement_marks(building, corner);
+        td_assets::sidebar::draw_placement(&mut page, &trans, &marks);
+    }
     let (mw, mh, map) = playable_rgba(&page, &world.bounds, &art.palette);
     let (left, top, right, bottom) = view.map_rect(w, h);
+    // The view's offset into the playable area, kept over it.
+    let b = world.bounds;
+    let (cx, cy) = screen
+        .view
+        .map_or((b.x, b.y), |c| (i32::from(c % 64), i32::from(c / 64)));
+    let ox = ((cx - b.x) * 24).clamp(0, (mw as i32 - (right - left)).max(0)) as u32;
+    let oy = ((cy - b.y) * 24).clamp(0, (mh as i32 - (bottom - top)).max(0)) as u32;
     for y in top..bottom {
         for x in left..right {
-            let (mx, my) = ((x - left) as u32, (y - top) as u32);
+            let (mx, my) = ((x - left) as u32 + ox, (y - top) as u32 + oy);
             if mx < mw && my < mh {
                 let from = ((my * mw + mx) * 4) as usize;
                 let to = ((y * w + x) * 4) as usize;
@@ -464,9 +488,12 @@ fn save_screen(data: &mut GameData, world: &World, art: &TheaterArt, path: &Path
             to.copy_from_slice(from);
         }
     }
-    crate::shapes::write_png(path, w as u32, h as u32, &rgba)
+    crate::shapes::write_png(screen.path, w as u32, h as u32, &rgba)
 }
 
+/// Plays what was heard through the original's mixer into a WAV file, at
+/// the default game speed (15 ticks a second) with the whole map on screen,
+/// and prints how many of each sound there were.
 fn save_sound(data: &mut GameData, heard: &[(u32, Sound)], ticks: u32, path: &Path) -> Result<()> {
     use td_assets::audio::{Audio, Mixer, OUTPUT_RATE, View};
     let per_tick = (f64::from(OUTPUT_RATE) * td_game_tick_seconds()) as usize;
