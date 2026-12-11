@@ -2,8 +2,9 @@
 //!
 //! - Pan: arrow keys or WASD, or drag with the right or middle mouse button.
 //! - Edge scroll, as the original: hold the mouse at the window's edge.
-//! - Zoom: mouse wheel (towards the cursor) or `+`/`-`, in fixed steps from 1×
-//!   to 4×; `0` returns to 2×.
+//! - Zoom: mouse wheel (towards the cursor) or `+`/`-`, in fixed steps from
+//!   0.5× to 4×; `0` returns to 2×. Below 1×, for big screens and small
+//!   windows, the map is smoothed as it's shrunk.
 //! - F11: fullscreen, where the mouse is kept on the screen as it was in 1995
 //!   so the edges are easy to hold.
 //! - The view stays over the map; when the window is bigger than the map, the map
@@ -14,8 +15,8 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 /// Screen pixels per map pixel at each zoom step.
-const ZOOMS: [f32; 5] = [1.0, 1.5, 2.0, 3.0, 4.0];
-const DEFAULT_ZOOM: usize = 2;
+const ZOOMS: [f32; 7] = [0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0];
+const DEFAULT_ZOOM: usize = 4;
 /// Keyboard pan speed, in screen pixels per second.
 const PAN_SPEED: f32 = 900.0;
 /// Pixel-based scroll (touchpads) per zoom step.
@@ -24,12 +25,16 @@ const SCROLL_PIXELS_PER_STEP: f32 = 40.0;
 pub struct MapCameraPlugin {
     /// The map picture's size in pixels. It is drawn centred on the origin.
     pub map_size: Vec2,
+    /// The zoom to start at, in screen pixels per map pixel (the nearest
+    /// step is taken); 2× without one.
+    pub zoom: Option<f32>,
 }
 
 impl Plugin for MapCameraPlugin {
     fn build(&self, app: &mut App) {
+        let start = self.zoom.map_or(DEFAULT_ZOOM, nearest_zoom);
         app.insert_resource(MapSize(self.map_size))
-            .insert_resource(Zoom(DEFAULT_ZOOM))
+            .insert_resource(Zoom(start))
             .init_resource::<MapView>()
             .add_systems(Startup, spawn_camera)
             .init_resource::<EdgeScroll>()
@@ -70,6 +75,23 @@ impl MapView {
 #[derive(Resource)]
 pub(crate) struct Zoom(usize);
 
+impl Zoom {
+    /// Screen pixels per map pixel.
+    pub(crate) fn factor(&self) -> f32 {
+        ZOOMS[self.0]
+    }
+}
+
+/// The zoom step nearest `factor` screen pixels per map pixel.
+fn nearest_zoom(factor: f32) -> usize {
+    (0..ZOOMS.len())
+        .min_by(|&a, &b| {
+            let d = |i: usize| (ZOOMS[i] - factor).abs();
+            d(a).total_cmp(&d(b))
+        })
+        .unwrap_or(DEFAULT_ZOOM)
+}
+
 /// Screen pixels per map pixel now.
 fn zoom_factor(zoom: usize) -> f32 {
     ZOOMS[zoom]
@@ -79,12 +101,12 @@ fn scale_for(zoom: usize) -> f32 {
     1.0 / ZOOMS[zoom]
 }
 
-fn spawn_camera(mut commands: Commands) {
+fn spawn_camera(mut commands: Commands, zoom: Res<Zoom>) {
     commands.spawn((
         Camera2d,
         MapCamera,
         Projection::Orthographic(OrthographicProjection {
-            scale: scale_for(DEFAULT_ZOOM),
+            scale: scale_for(zoom.0),
             ..OrthographicProjection::default_2d()
         }),
     ));
@@ -567,6 +589,14 @@ mod tests {
         // Back to the same place on screen.
         let back = Tactical::of(moved.centre(view, map), view, map);
         assert_eq!(back, moved);
+    }
+
+    #[test]
+    fn a_kept_zoom_takes_the_nearest_step() {
+        assert_eq!(ZOOMS[nearest_zoom(0.75)], 0.75);
+        assert_eq!(ZOOMS[nearest_zoom(2.2)], 2.0);
+        assert_eq!(ZOOMS[nearest_zoom(0.1)], 0.5);
+        assert_eq!(ZOOMS[nearest_zoom(9.0)], 4.0);
     }
 
     #[test]

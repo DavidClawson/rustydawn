@@ -2232,3 +2232,19 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - Next: the shroud's edges (`TERRAIN\SHROUD\SHADOW-*.DDS`), animated
     water, the night look on HD, then lights inside buildings and
     per-pixel shading.
+- **A bigger screen (2026-12-11):** td-game `window_state`: the window's
+  size, fullscreen and the map's zoom are kept in `window.ini` in the
+  user's data folder (written a second after they settle), and the game
+  opens as last left; the first time, maximized. Recordings
+  (`--screenshot`, `--frames`) open at the default 1280×720 and leave the
+  file alone, so clips don't depend on how the game was last played.
+  `map_camera` zooms from 0.5× (steps 0.5, 0.75, 1, 1.5, 2, 3, 4); `--zoom`
+  starts at one. Classic art is smoothed when shrunk (linear minification,
+  nearest magnification), and the HD art has its mip chains. Tests: the
+  file reads back; a kept zoom takes the nearest step.
+- **The hovercraft's passengers drawn (2026-12-11):** the scene draws a
+  hovercraft's cargo on its deck, the first at the cell's middle spot and
+  the rest at the other stopping spots (from its coordinate less half a
+  cell), as the original does until they're put ashore. Drawing only:
+  they were already carried. Found by the user (the hovercraft looked
+  empty).

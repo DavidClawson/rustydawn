@@ -57,6 +57,11 @@ cargo run -p td-game
 cargo run -p td-game -- SCG01EA
 ```
 
+The window can be any size, and F11 makes it fullscreen. The mouse wheel
+zooms the map from 0.5× to 4×, and the arrow keys, a right-button drag or the
+screen's edge move around it. The first time, the window opens maximized;
+after that it opens as you left it, at the zoom you left it.
+
 Units glide between the game's steps; `--stepped` makes them step as they did
 in 1995, and `--classic-drawing` draws the map exactly as the original did.
 `--lighting night` (or `L` while playing) shows the map at night, lit by the

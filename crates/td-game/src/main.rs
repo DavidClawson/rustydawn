@@ -36,6 +36,7 @@ mod score;
 mod shadows;
 mod sidebar;
 mod sound;
+mod window_state;
 
 #[derive(Parser)]
 #[command(
@@ -65,6 +66,10 @@ struct Cli {
     /// (4 at first).
     #[arg(long, value_parser = clap::value_parser!(u8).range(0..=7))]
     speed: Option<u8>,
+    /// The map's zoom to start at, in screen pixels per map pixel (0.5 to
+    /// 4; the nearest step), rather than as last left.
+    #[arg(long)]
+    zoom: Option<f32>,
     /// Seconds to wait before the screenshot.
     #[arg(long, default_value_t = 1.5)]
     screenshot_after: f32,
@@ -325,11 +330,27 @@ fn main() -> Result<()> {
         Some(name) => format!("rustydawn: {}", name.to_ascii_uppercase()),
         None => "rustydawn".to_string(),
     };
+    // Recordings open at the default size, whatever the player last left.
+    let recording = cli.screenshot.is_some() || cli.frames.is_some();
+    let kept = (!recording).then(window_state::WindowState::load).flatten();
+    let mut window = Window { title, ..default() };
+    let mut cursor_options = bevy::window::CursorOptions::default();
+    if let Some(kept) = kept {
+        window.resolution = (kept.width, kept.height).into();
+        if kept.fullscreen {
+            window.mode = bevy::window::WindowMode::BorderlessFullscreen(
+                bevy::window::MonitorSelection::Current,
+            );
+            // As F11 does: the mouse kept on the screen.
+            cursor_options.grab_mode = bevy::window::CursorGrabMode::Confined;
+        }
+    }
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
             .set(WindowPlugin {
-                primary_window: Some(Window { title, ..default() }),
+                primary_window: Some(window),
+                primary_cursor_options: Some(cursor_options),
                 ..default()
             })
             // Pixel art: no smoothing when zoomed.
@@ -337,6 +358,7 @@ fn main() -> Result<()> {
     )
     .add_plugins(map_camera::MapCameraPlugin {
         map_size: Vec2::new(map_size.0 as f32, map_size.1 as f32),
+        zoom: cli.zoom.or(kept.map(|k| k.zoom)),
     })
     .add_plugins(live::LivePlugin)
     .add_plugins(cursors)
@@ -386,6 +408,9 @@ fn main() -> Result<()> {
     }
     if let Some(path) = cli.record.clone() {
         app.insert_resource(live::Recorder::new(path));
+    }
+    if !recording {
+        app.add_plugins(window_state::WindowStatePlugin { kept });
     }
     if let Some(path) = cli.screenshot {
         // The screenshot counts as saved once the file exists, so an old one would

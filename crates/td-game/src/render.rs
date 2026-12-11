@@ -193,8 +193,8 @@ fn split_shadow(images: &mut Assets<Image>, w: u32, h: u32, rgba: &[u8]) -> Shad
         }
     }
     (
-        images.add(map_image(w, h, body)),
-        images.add(map_image(w, h, shadow)),
+        images.add(pixel_image(w, h, body)),
+        images.add(pixel_image(w, h, shadow)),
     )
 }
 
@@ -251,6 +251,19 @@ fn split_hd_shadow(images: &mut Assets<Image>, w: u32, h: u32, rgba: &[u8]) -> S
         images.add(hd_image(w, h, body)),
         images.add(hd_image(w, h, shadow)),
     )
+}
+
+/// A picture of classic art as an image: its pixels sharp when drawn
+/// bigger, smoothed when drawn smaller (zoomed out below 1×), where taking
+/// every other pixel would make it shimmer.
+fn pixel_image(width: u32, height: u32, rgba: Vec<u8>) -> Image {
+    let mut image = map_image(width, height, rgba);
+    image.sampler = ImageSampler::Descriptor(bevy::image::ImageSamplerDescriptor {
+        mag_filter: bevy::image::ImageFilterMode::Nearest,
+        min_filter: bevy::image::ImageFilterMode::Linear,
+        ..default()
+    });
+    image
 }
 
 /// A Remastered picture as an image: smoothed when drawn bigger or smaller,
@@ -367,7 +380,7 @@ pub(crate) fn draw(
                 }
             }
             None => {
-                let image = images.add(map_image(w, h, rgba));
+                let image = images.add(pixel_image(w, h, rgba));
                 let entity = commands
                     .spawn((Sprite::from_image(image.clone()), MapPart))
                     .id();
@@ -451,7 +464,7 @@ fn chunks(
                 );
                 images.add(hd_image(hw, hh, vec![0; (hw * hh * 4) as usize]))
             } else {
-                images.add(map_image(w, h, vec![0; (w * h * 4) as usize]))
+                images.add(pixel_image(w, h, vec![0; (w * h * 4) as usize]))
             };
             let corner = (cells.min * CELL_PIXELS as i32).as_vec2();
             let at = world_at(corner, &b, size);
@@ -621,7 +634,7 @@ fn place(
                 let found = render.shapes.entry(key).or_insert_with(|| {
                     shape_rgba(art, shape, frame, ghost, remap).map(|(w, h, rgba)| {
                         (
-                            images.add(map_image(w, h, rgba)),
+                            images.add(pixel_image(w, h, rgba)),
                             Vec2::new(w as f32, h as f32),
                         )
                     })
@@ -686,7 +699,7 @@ fn place(
                     let (w, h, rgba) =
                         td_assets::sidebar::stamp_rgba(&sidebar.trans, icon, &art.palette)
                             .unwrap_or((1, 1, vec![0; 4]));
-                    images.add(map_image(w, h, rgba))
+                    images.add(pixel_image(w, h, rgba))
                 })
             });
         let cell = CELL_PIXELS as f32;
