@@ -16,12 +16,21 @@
 //! a table. Units glide between ticks unless `--stepped`; with
 //! `--classic-drawing` the reference renderer draws the map exactly, as
 //! before, a whole picture after each tick.
+//!
+//! With `--art remastered`, the ground and the shapes are drawn from the
+//! Remastered Collection's art instead ([`td_assets::remaster`]), where it
+//! has them: the same chunks and sprites, at 128 pixels a cell, sized down
+//! to the map's 24 and smoothed (with smaller copies for zooming out).
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use std::sync::Mutex;
+
+use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
+use td_assets::remaster::{HD_CELL, RemasterArt, art_name, recolor, team_of_remap};
 use td_assets::scenario_map::{
     CELL_PIXELS, Draw, ShapeRef, Shroud, page_rgba, playable_rgba, render_ground, render_view,
     scene, shape_rgba, shroud_at, shroud_rgba,
@@ -49,12 +58,24 @@ pub struct Settings {
     pub smooth: bool,
 }
 
-pub struct RenderPlugin(pub Settings);
+/// The art the map is drawn in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, clap::ValueEnum)]
+pub enum ArtSet {
+    /// The 1995 game's.
+    Classic,
+    /// The Remastered Collection's, where it has it.
+    Remastered,
+}
+
+/// The settings, and the Remastered art if it's drawn with (taken when the
+/// plugin is built).
+pub struct RenderPlugin(pub Settings, pub Mutex<Option<RemasterArt>>);
 
 impl Plugin for RenderPlugin {
     fn build(&self, app: &mut App) {
+        let hd = self.1.lock().ok().and_then(|mut hd| hd.take());
         app.insert_resource(self.0)
-            .init_resource::<MapRender>()
+            .insert_resource(MapRender { hd, ..default() })
             .add_systems(Update, glide.after(crate::live::LiveSet));
     }
 }
@@ -91,7 +112,22 @@ struct Wanted {
     color: Color,
     size: Vec2,
     at: Vec2,
+    /// Where the classic shape's top-left corner is, which moves as the
+    /// thing does (a Remastered frame's picture is placed from it by its
+    /// crop, which changes from frame to frame).
+    anchor: Vec2,
     object: Option<ObjectRef>,
+}
+
+/// A shape's frame in the Remastered art, as drawn: its image, its size
+/// and its offset from the classic shape's corner, in map pixels, and its
+/// painted shadow split off.
+#[derive(Clone)]
+struct HdSprite {
+    image: Handle<Image>,
+    size: Vec2,
+    offset: Vec2,
+    parts: Option<ShadowParts>,
 }
 
 /// A shape's picture without its painted shadow, and the shadow alone.
@@ -117,6 +153,11 @@ pub(crate) struct MapRender {
     /// the shadow, and the shadow alone (its translucent pixels), for
     /// `shadows` to fade the painted shadow under a flare.
     parts: HashMap<ShapeKey, Option<ShadowParts>>,
+    /// The Remastered art, with `--art remastered`.
+    hd: Option<RemasterArt>,
+    /// Each shape's frame in the Remastered art (none if it has no such
+    /// frame, and the classic is drawn).
+    hd_shapes: HashMap<ShapeKey, Option<HdSprite>>,
     /// The placement marks: where a building may go, and where not.
     marks: Option<[Handle<Image>; 2]>,
     /// The sprites things are drawn with, in drawing order.
@@ -155,6 +196,115 @@ fn split_shadow(images: &mut Assets<Image>, w: u32, h: u32, rgba: &[u8]) -> Shad
         images.add(map_image(w, h, body)),
         images.add(map_image(w, h, shadow)),
     )
+}
+
+/// The Remastered art's frame for a shape, made into an image: in its
+/// house's colours, or as a shade (a thing in the air's shadow), with its
+/// painted shadow split off.
+fn hd_sprite(
+    hd: &mut RemasterArt,
+    images: &mut Assets<Image>,
+    theater: td_data::Theater,
+    key: ShapeKey,
+) -> Option<HdSprite> {
+    let (shape, frame, ghost, remap) = key;
+    let found = hd.frame(theater, &art_name(shape)?, frame)?;
+    let mut rgba = found.rgba.clone();
+    match ghost {
+        Ghost::Shade => {
+            for px in rgba.as_chunks_mut::<4>().0 {
+                *px = [0, 0, 0, px[3] / 2];
+            }
+        }
+        _ => {
+            if let Some(team) = remap.and_then(team_of_remap).and_then(|t| hd.team(t)) {
+                recolor(&mut rgba, &team);
+            }
+        }
+    }
+    let (w, h) = (found.width, found.height);
+    let parts = (ghost == Ghost::Shadow).then(|| split_hd_shadow(images, w, h, &rgba));
+    let scale = CELL_PIXELS as f32 / HD_CELL as f32;
+    Some(HdSprite {
+        image: images.add(hd_image(w, h, rgba)),
+        size: Vec2::new(w as f32, h as f32) * scale,
+        offset: Vec2::new(found.offset.0 as f32, found.offset.1 as f32) * scale,
+        parts,
+    })
+}
+
+/// A Remastered picture split in two: without its painted shadow (its
+/// dark see-through pixels), and the shadow alone.
+fn split_hd_shadow(images: &mut Assets<Image>, w: u32, h: u32, rgba: &[u8]) -> ShadowParts {
+    let mut body = rgba.to_vec();
+    let mut shadow = rgba.to_vec();
+    let pixels = body.as_chunks_mut::<4>().0.iter_mut();
+    for (b, s) in pixels.zip(shadow.as_chunks_mut::<4>().0) {
+        let dark = b[3] < 255 && b[0].max(b[1]).max(b[2]) < 48;
+        if dark {
+            b.fill(0);
+        } else {
+            s.fill(0);
+        }
+    }
+    (
+        images.add(hd_image(w, h, body)),
+        images.add(hd_image(w, h, shadow)),
+    )
+}
+
+/// A Remastered picture as an image: smoothed when drawn bigger or smaller,
+/// with smaller copies for drawing it small.
+pub(crate) fn hd_image(width: u32, height: u32, rgba: Vec<u8>) -> Image {
+    let (levels, data) = mip_chain(width, height, rgba);
+    let mut image = map_image(width, height, vec![0; (width * height * 4) as usize]);
+    image.texture_descriptor.mip_level_count = levels;
+    image.data = Some(data);
+    image.sampler = ImageSampler::linear();
+    image
+}
+
+/// A picture and its smaller copies, each half the last (to 1×1), one
+/// after another: each pixel of a copy the four beneath it averaged, their
+/// colours weighted by how solid they are.
+fn mip_chain(width: u32, height: u32, rgba: Vec<u8>) -> (u32, Vec<u8>) {
+    let mut levels = 1;
+    let mut data = rgba;
+    let (mut w, mut h) = (width as usize, height as usize);
+    let mut start = 0;
+    while w > 1 || h > 1 {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let mut next = vec![0u8; nw * nh * 4];
+        {
+            let last = &data[start..start + w * h * 4];
+            for y in 0..nh {
+                for x in 0..nw {
+                    let (mut sum, mut alpha) = ([0u32; 3], 0u32);
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
+                        let p = &last[(sy * w + sx) * 4..][..4];
+                        let a = u32::from(p[3]);
+                        for c in 0..3 {
+                            sum[c] += u32::from(p[c]) * a;
+                        }
+                        alpha += a;
+                    }
+                    let out = &mut next[(y * nw + x) * 4..][..4];
+                    for c in 0..3 {
+                        if let Some(v) = sum[c].checked_div(alpha) {
+                            out[c] = v as u8;
+                        }
+                    }
+                    out[3] = ((alpha + 2) / 4) as u8;
+                }
+            }
+        }
+        start = data.len();
+        data.extend_from_slice(&next);
+        (w, h) = (nw, nh);
+        levels += 1;
+    }
+    (levels, data)
 }
 
 /// One of the sprites things are drawn with.
@@ -227,10 +377,11 @@ pub(crate) fn draw(
         return;
     }
     if render.ground.is_empty() {
-        render.ground = chunks(&mut commands, &mut images, game, size, false);
-        render.shroud = chunks(&mut commands, &mut images, game, size, true);
+        let hd = render.hd.is_some();
+        render.ground = chunks(&mut commands, &mut images, game, size, false, hd);
+        render.shroud = chunks(&mut commands, &mut images, game, size, true, false);
     }
-    draw_chunks(&mut render, &mut images, game);
+    draw_chunks(&mut commands, &mut render, &mut images, game);
     place(
         &mut commands,
         &mut render,
@@ -256,6 +407,8 @@ fn start_again(commands: &mut Commands, render: &mut MapRender) {
     }
     // The theater's palette may be another.
     render.shapes.clear();
+    render.parts.clear();
+    render.hd_shapes.clear();
     render.marks = None;
     render.placed.clear();
     render.moves.clear();
@@ -263,13 +416,14 @@ fn start_again(commands: &mut Commands, render: &mut MapRender) {
 
 /// The ground's chunks over the playable area, or the shroud's over the
 /// whole map (so that nothing outside the playable area shows), each with
-/// a blank image to be drawn.
+/// a blank image to be drawn (`hd`: at the Remastered art's size).
 fn chunks(
     commands: &mut Commands,
     images: &mut Assets<Image>,
     game: &Game,
     size: Vec2,
     shroud: bool,
+    hd: bool,
 ) -> Vec<Chunk> {
     let b = game.world.bounds;
     let area = if shroud {
@@ -290,12 +444,24 @@ fn chunks(
                 (cells.width() * CELL_PIXELS as i32) as u32,
                 (cells.height() * CELL_PIXELS as i32) as u32,
             );
-            let image = images.add(map_image(w, h, vec![0; (w * h * 4) as usize]));
+            let image = if hd {
+                let (hw, hh) = (
+                    cells.width() as u32 * HD_CELL as u32,
+                    cells.height() as u32 * HD_CELL as u32,
+                );
+                images.add(hd_image(hw, hh, vec![0; (hw * hh * 4) as usize]))
+            } else {
+                images.add(map_image(w, h, vec![0; (w * h * 4) as usize]))
+            };
             let corner = (cells.min * CELL_PIXELS as i32).as_vec2();
             let at = world_at(corner, &b, size);
             let entity = commands
                 .spawn((
-                    Sprite::from_image(image.clone()),
+                    Sprite {
+                        image: image.clone(),
+                        custom_size: Some(Vec2::new(w as f32, h as f32)),
+                        ..default()
+                    },
                     Anchor::TOP_LEFT,
                     Transform::from_xyz(at.x, at.y, if shroud { 6.0 } else { 0.0 }),
                     MapPart,
@@ -314,10 +480,16 @@ fn chunks(
 }
 
 /// Draws again each chunk whose cells have changed.
-fn draw_chunks(render: &mut MapRender, images: &mut Assets<Image>, game: &Game) {
+fn draw_chunks(
+    commands: &mut Commands,
+    render: &mut MapRender,
+    images: &mut Assets<Image>,
+    game: &Game,
+) {
     let world = &game.world;
     let w = i32::from(MAP_CELL_W);
     let cell_index = |x: i32, y: i32| (y * w + x) as usize;
+    let render = &mut *render;
     for chunk in &mut render.ground {
         // The cells around it too: their overlay can reach into it.
         let margin = chunk
@@ -344,9 +516,28 @@ fn draw_chunks(render: &mut MapRender, images: &mut Assets<Image>, game: &Game) 
         }
         chunk.signature = signature;
         let c = chunk.cells;
-        let page = render_ground(world, &game.art, c.min.x, c.min.y, c.width(), c.height());
-        if let Some(mut image) = images.get_mut(&chunk.image) {
-            image.data = Some(page_rgba(&page, &game.art.palette));
+        match &mut render.hd {
+            Some(hd) => {
+                // A new image, not new data in the old: Bevy copies changed
+                // data into only a texture's biggest level, and the chunk,
+                // drawn smaller, would go on showing its old ground.
+                let (w, h, rgba) =
+                    hd.ground(world, &game.art, c.min.x, c.min.y, c.width(), c.height());
+                let image = images.add(hd_image(w, h, rgba));
+                images.remove(&chunk.image);
+                commands.entity(chunk.entity).insert(Sprite {
+                    image: image.clone(),
+                    custom_size: Some((c.size() * CELL_PIXELS as i32).as_vec2()),
+                    ..default()
+                });
+                chunk.image = image;
+            }
+            None => {
+                let page = render_ground(world, &game.art, c.min.x, c.min.y, c.width(), c.height());
+                if let Some(mut image) = images.get_mut(&chunk.image) {
+                    image.data = Some(page_rgba(&page, &game.art.palette));
+                }
+            }
         }
     }
     let house = world.scenario.player;
@@ -405,6 +596,28 @@ fn place(
                 remap,
             } => {
                 let key = (shape, frame, ghost, remap.map(|r| r.name));
+                let anchor = Vec2::new(x as f32, y as f32);
+                if let Some(hd) = &mut render.hd {
+                    let theater = world.theater;
+                    let found = render
+                        .hd_shapes
+                        .entry(key)
+                        .or_insert_with(|| hd_sprite(hd, images, theater, key))
+                        .clone();
+                    if let Some(found) = found {
+                        wanted.push(Wanted {
+                            shape: Some(shape),
+                            parts: found.parts,
+                            image: Some(found.image),
+                            color: Color::WHITE,
+                            size: found.size,
+                            at: anchor + found.offset,
+                            anchor,
+                            object: Some(item.object),
+                        });
+                        continue;
+                    }
+                }
                 let found = render.shapes.entry(key).or_insert_with(|| {
                     shape_rgba(art, shape, frame, ghost, remap).map(|(w, h, rgba)| {
                         (
@@ -427,14 +640,14 @@ fn place(
                     None
                 };
                 if let Some((image, size)) = &found {
-                    let at = Vec2::new(x as f32, y as f32);
                     wanted.push(Wanted {
                         shape: Some(shape),
                         parts,
                         image: Some(image.clone()),
                         color: Color::WHITE,
                         size: *size,
-                        at,
+                        at: anchor,
+                        anchor,
                         object: Some(item.object),
                     });
                 }
@@ -456,6 +669,7 @@ fn place(
                     color: Color::srgb_u8(r, g, b),
                     size,
                     at,
+                    anchor: at,
                     object: Some(item.object),
                 });
             }
@@ -486,6 +700,7 @@ fn place(
                 color: Color::WHITE,
                 size: Vec2::splat(cell),
                 at: corner,
+                anchor: corner,
                 object: None,
             });
         }
@@ -496,7 +711,10 @@ fn place(
     let mut moves = HashMap::new();
     let mut parts: Vec<Option<(ObjectRef, usize)>> = Vec::with_capacity(wanted.len());
     let mut last: Option<(ObjectRef, usize)> = None;
-    for &Wanted { at, object, .. } in &wanted {
+    for &Wanted {
+        anchor: at, object, ..
+    } in &wanted
+    {
         let part = object.map(|o| match last {
             Some((p, k)) if p == o => (o, k + 1),
             _ => (o, 0),
@@ -605,6 +823,7 @@ pub(crate) fn glide(
         let Ok(mut transform) = sprites.get_mut(entity) else {
             continue;
         };
+        // Moves are of the classic corner; the picture keeps its offset.
         let back = match placed.part.and_then(|part| render.moves.get(&part)) {
             Some(&(before, now)) => {
                 let step = now - before;

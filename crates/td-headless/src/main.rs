@@ -37,6 +37,22 @@ enum Command {
     /// the game data.
     #[command(subcommand)]
     Shp(ShpCommand),
+    /// A frame of the Remastered Collection's art (`MTNK 0`, `T01 0`,
+    /// `CLEAR1 5`), read from the player's install: print where it sits on
+    /// its canvas, and optionally save it as a PNG.
+    Hd {
+        /// The classic shape's name, without its extension.
+        name: String,
+        frame: u16,
+        /// The theater, for terrain.
+        #[arg(long, default_value = "TEMPERATE")]
+        theater: String,
+        /// A team colour to paint it in (`GOOD`, `BAD_UNIT`, ...).
+        #[arg(long)]
+        team: Option<String>,
+        #[arg(long)]
+        png: Option<PathBuf>,
+    },
     /// Load and render scenario maps (terrain templates so far).
     #[command(subcommand)]
     Map(MapCommand),
@@ -265,6 +281,10 @@ enum MapCommand {
         /// Show the whole 64×64 map, with the area outside the playable rectangle darkened.
         #[arg(long)]
         full: bool,
+        /// Only the ground, in the Remastered Collection's art (128 pixels a
+        /// cell), of the playable area.
+        #[arg(long)]
+        hd: bool,
         /// The C runtime rand()'s starting state, which picks Tiberium art. The
         /// real single-player game starts it at 1.
         #[arg(long, default_value_t = 1)]
@@ -353,14 +373,38 @@ fn main() -> Result<()> {
     match cli.command {
         Command::Mix(cmd) => mix(cmd),
         Command::Map(cmd) => {
-            let mut data = open_data(cli.data)?;
+            let mut data = open_data(cli.data.clone())?;
             match cmd {
+                MapCommand::Png {
+                    scenario,
+                    hd: true,
+                    seed,
+                    out,
+                    ..
+                } => {
+                    let classic = td_assets::locate_data(cli.data.as_deref())?;
+                    let dir = td_assets::remaster::RemasterArt::find(&classic)
+                        .context("no Remastered art (TEXTURES_TD_SRGB.MEG) above the game data")?;
+                    let mut hd = td_assets::remaster::RemasterArt::open(&dir)?;
+                    let (world, art) = td_assets::scenario_map::load_map(
+                        &mut data,
+                        &scenario.to_ascii_uppercase(),
+                        seed,
+                    )?;
+                    let b = world.bounds;
+                    let (w, h, rgba) = hd.ground(&world, &art, b.x, b.y, b.width, b.height);
+                    for name in hd.missing() {
+                        println!("classic: {name}");
+                    }
+                    shapes::write_png(&out, w, h, &rgba)
+                }
                 MapCommand::Png {
                     scenario,
                     full,
                     seed,
                     scale,
                     out,
+                    ..
                 } => terrain::png(
                     &mut data,
                     &scenario.to_ascii_uppercase(),
@@ -551,6 +595,35 @@ fn main() -> Result<()> {
         } => {
             let mut data = open_data(cli.data)?;
             shapes::wsa(&mut data, &name, &pal, png.as_deref(), every)
+        }
+        Command::Hd {
+            name,
+            frame,
+            theater,
+            team,
+            png,
+        } => {
+            let classic = td_assets::locate_data(cli.data.as_deref())?;
+            let dir = td_assets::remaster::RemasterArt::find(&classic)
+                .context("no Remastered art (TEXTURES_TD_SRGB.MEG) above the game data")?;
+            let mut art = td_assets::remaster::RemasterArt::open(&dir)?;
+            let theater = td_data::Theater::from_name(&theater).context("unknown theater")?;
+            let hd = art
+                .frame(theater, &name, frame)
+                .with_context(|| format!("no art for {name} frame {frame}"))?;
+            println!(
+                "{name} {frame}: {}×{} at ({}, {}) of a {}×{} canvas",
+                hd.width, hd.height, hd.offset.0, hd.offset.1, hd.canvas.0, hd.canvas.1
+            );
+            let mut rgba = hd.rgba.clone();
+            if let Some(team) = team {
+                let colour = art.team(&team).context("unknown team colour")?;
+                td_assets::remaster::recolor(&mut rgba, &colour);
+            }
+            match png {
+                Some(path) => shapes::write_png(&path, hd.width, hd.height, &rgba),
+                None => Ok(()),
+            }
         }
         Command::Shp(cmd) => {
             let mut data = open_data(cli.data)?;

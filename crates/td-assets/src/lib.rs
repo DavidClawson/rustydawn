@@ -11,6 +11,7 @@ pub mod map_select;
 pub mod movie;
 pub mod options;
 pub mod radar;
+pub mod remaster;
 pub mod save;
 pub mod scenario_map;
 pub mod score_screen;

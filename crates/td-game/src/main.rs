@@ -88,6 +88,10 @@ struct Cli {
     /// edges through its colour tables, stepping each tick.
     #[arg(long)]
     classic_drawing: bool,
+    /// The art the map is drawn in: the 1995 game's (the default), or the
+    /// Remastered Collection's, read from its install, where it has it.
+    #[arg(long, value_enum, default_value_t = render::ArtSet::Classic)]
+    art: render::ArtSet,
     /// An extra the original never had: the map at night, lit by gunfire,
     /// explosions, fires, the bases and Tiberium; or seen through night
     /// vision. `L` changes it while playing. Without it, the look last
@@ -304,6 +308,19 @@ fn main() -> Result<()> {
             movie::Start::Mission,
         )
     };
+    let remastered = match cli.art {
+        render::ArtSet::Classic => None,
+        render::ArtSet::Remastered => {
+            let classic = td_assets::locate_data(cli.data.as_deref())?;
+            let dir = td_assets::remaster::RemasterArt::find(&classic).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "--art remastered: no TEXTURES_TD_SRGB.MEG in the folders above {}",
+                    classic.display()
+                )
+            })?;
+            Some(td_assets::remaster::RemasterArt::open(&dir)?)
+        }
+    };
     let title = match &cli.scenario {
         Some(name) => format!("rustydawn: {}", name.to_ascii_uppercase()),
         None => "rustydawn".to_string(),
@@ -336,10 +353,13 @@ fn main() -> Result<()> {
     .insert_resource(sound)
     .insert_resource(ending)
     .insert_resource(ClearColor(Color::BLACK))
-    .add_plugins(render::RenderPlugin(render::Settings {
-        classic: cli.classic_drawing,
-        smooth: !cli.stepped && !cli.classic_drawing,
-    }))
+    .add_plugins(render::RenderPlugin(
+        render::Settings {
+            classic: cli.classic_drawing,
+            smooth: !cli.stepped && !cli.classic_drawing,
+        },
+        std::sync::Mutex::new(remastered),
+    ))
     .insert_resource(campaign::Campaign {
         seed: cli.seed,
         choice: 0,

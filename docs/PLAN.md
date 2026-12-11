@@ -2189,3 +2189,46 @@ are parked in `docs/IDEAS.md` until one is taken up.
   and the painted shadow is drawn apart, fading as the flare's shadow
   darkens. Tests: the decomposition rebuilds its matrix; a soldier south
   of a flare casts his shadow south.
+- **Remastered art, step 1 (2026-12-11):** opt-in (`td-game --art
+  remastered`), the classic art staying the default; nothing of EA's art
+  is in the repository, it's read from the player's install.
+  - td-formats `meg` (Petroglyph's MEG archives, format 3 and 1, index
+    only), `zip` (stored and deflated files), `tga` (true colour, plain
+    and packed, either row order) and `dds` (DXT1, DXT3, DXT5 and plain
+    32-bit). Tests on bytes made up in the tests.
+  - td-assets `remaster`: `RemasterArt::find` looks above the classic data
+    folder for `TEXTURES_TD_SRGB.MEG`. A shape's frame is its classic
+    file's name and frame number: a theater's terrain DDS
+    (`TERRAIN\TEMPERATE\T01\T01.TEM-0000.DDS`) or a ZIP's TGA
+    (`UNITS\MTNK.ZIP`, `STRUCTURES`, `VFX`, and `COMMON\VFX` for the
+    rotors) with its `.meta` crop of a canvas that is the classic frame
+    scaled by 16/3 (128 pixels a cell against 24), corners together.
+    `ground` draws a chunk's cells (template by icon, smudge, overlay
+    centred by the classic shape's size) at 128 a cell, the classic art
+    scaled up wherever the Remaster has none. House colours: the art's
+    green (hues between `CNCTDTEAMCOLORS.XML`'s bounds) shifted in hue,
+    saturation and value per team, in linear light (in sRGB numbers
+    GDI's shift gives orange; in linear light the gold of its radar
+    colour). A classic remap names the team (`gold` GOOD, `ltblue`
+    BAD_UNIT, `red` BAD_STRUCTURE, ...). Tests: the colours, the scaling,
+    blending, the names.
+  - td-game `render`: with the Remastered art, the ground chunks are
+    1024×1024 images drawn at 192 map pixels, and a shape's sprite is its
+    HD picture at 3/16 the size, placed from the classic corner by its
+    crop; anything without an HD frame is drawn classic. HD images are
+    smoothed (linear filtering) with a mip chain made on the CPU, colours
+    weighted by alpha. A changed chunk gets a new image: Bevy copies new
+    data into only a texture's biggest level, so the smaller ones it's
+    drawn from kept the old ground (walls broken in the sim stayed whole
+    on screen). Gliding follows the classic corner (the crop moves as a
+    turret turns). The painted shadow is split off as its dark
+    see-through pixels, for the flare shadows; an aircraft's shade is its
+    picture in half-see-through black.
+  - td-headless `hd NAME FRAME [--team T] [--png]` and `map png --hd`
+    (which lists the frames drawn classic). Every campaign map's ground
+    is all HD: the Remaster's step suffixes (`-00`, `-0000`), its
+    `NAME.WIN` folders outside Temperate and TI8's files without the
+    theater are all looked for.
+  - Next: the shroud's edges (`TERRAIN\SHROUD\SHADOW-*.DDS`), animated
+    water, the night look on HD, then lights inside buildings and
+    per-pixel shading.
