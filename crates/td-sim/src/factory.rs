@@ -19,7 +19,8 @@
 //! The airstrip's vehicles are flown in by a cargo plane, sent from the
 //! east edge level with the runway (see [`World::cargo_plane_unload`]).
 //!
-//! Not ported yet: the player's production (the sidebar).
+//! The player's production goes through the same factories, started and
+//! stopped from the sidebar (see [`crate::sidebar`]).
 //!
 //! port: FACTORY.CPP FactoryClass, HOUSE.CPP HouseClass::Suggest_New_Object,
 //! BUILDING.CPP BuildingClass::AI (production), BuildingClass::Exit_Object
@@ -63,9 +64,71 @@ pub enum Product {
     Infantry(&'static InfantryType),
     Unit(&'static UnitType),
     Building(&'static BuildingType),
+    /// Listed on the sidebar; building one isn't ported yet.
+    Aircraft(&'static td_data::AircraftType),
 }
 
 impl Product {
+    /// The type of a kind numbered `id`.
+    pub fn of(kind: BuildKind, id: i8) -> Option<Product> {
+        match kind {
+            BuildKind::Building => BuildingType::get(id).map(Product::Building),
+            BuildKind::Unit => UnitType::get(id).map(Product::Unit),
+            BuildKind::Infantry => InfantryType::get(id).map(Product::Infantry),
+            BuildKind::Aircraft => td_data::AircraftType::get(id).map(Product::Aircraft),
+        }
+    }
+
+    /// What kind of thing it is.
+    pub fn kind(self) -> BuildKind {
+        match self {
+            Product::Infantry(_) => BuildKind::Infantry,
+            Product::Unit(_) => BuildKind::Unit,
+            Product::Building(_) => BuildKind::Building,
+            Product::Aircraft(_) => BuildKind::Aircraft,
+        }
+    }
+
+    /// Its type number.
+    pub fn id(self) -> i8 {
+        match self {
+            Product::Infantry(c) => c.id,
+            Product::Unit(c) => c.id,
+            Product::Building(c) => c.id,
+            Product::Aircraft(c) => c.id,
+        }
+    }
+
+    /// The buildings a house needs to build it (C++ `Pre`).
+    fn pre(self) -> u32 {
+        match self {
+            Product::Infantry(c) => c.pre,
+            Product::Unit(c) => c.pre,
+            Product::Building(c) => c.pre,
+            Product::Aircraft(c) => c.pre,
+        }
+    }
+
+    /// The first campaign mission it can be built in (C++ `Scenario`).
+    fn scenario(self) -> u32 {
+        u32::from(match self {
+            Product::Infantry(c) => c.scenario,
+            Product::Unit(c) => c.scenario,
+            Product::Building(c) => c.scenario,
+            Product::Aircraft(c) => c.scenario,
+        })
+    }
+
+    /// The name it goes by in scenario files.
+    pub fn name(self) -> &'static str {
+        match self {
+            Product::Infantry(c) => c.name,
+            Product::Unit(c) => c.name,
+            Product::Building(c) => c.name,
+            Product::Aircraft(c) => c.name,
+        }
+    }
+
     /// What it costs (`Cost_Of`, and, with every house's cost bias 1, a
     /// factory's starting balance).
     fn cost(self) -> i32 {
@@ -73,6 +136,7 @@ impl Product {
             Product::Infantry(c) => c.cost,
             Product::Unit(c) => c.cost,
             Product::Building(c) => c.cost,
+            Product::Aircraft(c) => c.cost,
         })
     }
 
@@ -114,16 +178,23 @@ pub struct Factory {
     pub balance: i32,
     /// Not building: stopped, or finished (C++ `IsSuspended`).
     pub is_suspended: bool,
+    /// Something changed since the sidebar last looked (C++ `IsDifferent`).
+    pub is_different: bool,
+    /// The finished item couldn't get out of its factory, and is to be
+    /// tried again (C++ `IsBlocked`, a Remaster addition).
+    pub is_blocked: bool,
 }
 
 impl Factory {
-    fn new(house: House) -> Self {
+    pub(crate) fn new(house: House) -> Self {
         Self {
             house,
             object: None,
             stage: Stage::default(),
             balance: 0,
             is_suspended: false,
+            is_different: false,
+            is_blocked: false,
         }
     }
 
@@ -135,6 +206,20 @@ impl Factory {
     /// port: FACTORY.H FactoryClass::Is_Building
     pub fn is_building(&self) -> bool {
         self.stage.rate() != 0
+    }
+
+    /// How far along it is, in steps out of [`STEP_COUNT`].
+    ///
+    /// port: FACTORY.CPP FactoryClass::Completion
+    pub fn completion(&self) -> u16 {
+        self.stage.stage
+    }
+
+    /// Whether something changed since the last asking; asking clears it.
+    ///
+    /// port: FACTORY.CPP FactoryClass::Has_Changed
+    pub(crate) fn has_changed(&mut self) -> bool {
+        std::mem::take(&mut self.is_different)
     }
 
     /// What the next step costs: an even share of what is still to pay.
@@ -175,7 +260,7 @@ impl World {
     }
 
     /// port: HOUSE.CPP HouseClass::Refund_Money
-    fn refund_money(&mut self, house: House, money: i32) {
+    pub(crate) fn refund_money(&mut self, house: House, money: i32) {
         self.credits[house as usize] += money;
     }
 
@@ -226,21 +311,76 @@ impl World {
         time * 256 / inv_scale
     }
 
-    /// Whether the house may build the type. The computer may build anything
-    /// buildable it may own.
+    /// Whether the house may build the type as a house acting like
+    /// `act_like` (which must be allowed to own it). The computer may build
+    /// anything buildable; the player needs its prerequisite buildings (a
+    /// better one standing in for some), a mission far enough on, and is
+    /// kept from a few things: GDI's bazooka soldier before mission 7,
+    /// rocket launcher before mission 9 and sandbags before mission 8, Nod's
+    /// APC and helipad, and the other side's special buildings and units.
     ///
     /// port: HOUSE.CPP HouseClass::Can_Build
-    fn can_build(&self, product: Product, house: House) -> bool {
-        debug_assert!(
-            !self.is_human(house),
-            "the player's production isn't ported"
-        );
+    pub(crate) fn can_build(&self, product: Product, house: House, act_like: House) -> bool {
         let (buildable, ownable) = match product {
             Product::Infantry(c) => (true, c.ownable),
             Product::Unit(c) => (c.is_buildable, c.ownable),
             Product::Building(c) => (c.is_buildable, c.ownable),
+            Product::Aircraft(c) => (c.is_buildable, c.ownable),
         };
-        buildable && ownable & (1 << house as u16) != 0
+        if !buildable || ownable & (1 << act_like as u16) == 0 {
+            return false;
+        }
+        if !self.is_human(house) {
+            return true;
+        }
+        let bit = |name: &str| {
+            1u32 << BuildingType::from_name(name)
+                .expect("the building exists")
+                .id
+        };
+        let mut flags = self.houses[house as usize].active_bscan as u32;
+        for (better, stands_in_for) in [
+            ("NUK2", "NUKE"),
+            ("HAND", "PYLE"),
+            ("OBLI", "ATWR"),
+            ("TMPL", "EYE"),
+            ("AFLD", "WEAP"),
+            ("SAM", "HPAD"),
+        ] {
+            if flags & bit(better) != 0 {
+                flags |= bit(stands_in_for);
+            }
+        }
+        let mut pre = product.pre();
+        let mut level = self.scenario.build_level;
+        let (good, bad) = (act_like == House::Good, act_like == House::Bad);
+        let (side_good, side_bad) = (house == House::Good, house == House::Bad);
+        match product {
+            // Nod's stealth tank needs the mission objective in mission 11.
+            Product::Unit(c) if bad && c.name == "STNK" && level == 11 => {
+                pre = bit("MISS");
+                level = product.scenario();
+            }
+            Product::Infantry(c) if good && c.name == "E3" && level < 7 => return false,
+            Product::Unit(c) if good && c.name == "MLRS" && level < 9 => return false,
+            Product::Unit(c) if bad && c.name == "APC" => return false,
+            Product::Building(c) if side_good && matches!(c.name, "TMPL" | "OBLI") => {
+                return false;
+            }
+            Product::Unit(c) if side_bad && c.name == "MLRS" => return false,
+            Product::Building(c) if side_bad && c.name == "EYE" => return false,
+            Product::Building(c) if bad && level >= 12 && c.name == "NUK2" => {
+                level = product.scenario();
+            }
+            Product::Building(c) if bad && c.name == "HPAD" => return false,
+            Product::Building(c) if good && level < 8 && c.name == "SBAG" => return false,
+            _ => {}
+        }
+        // GDI's second training mission feels like the first.
+        if good && level == 2 {
+            level = 1;
+        }
+        pre & flags == pre && product.scenario() <= level
     }
 
     /// What the house should build next of a kind, if anything: what its
@@ -367,7 +507,7 @@ impl World {
         let mut bestval = -1;
         let mut best = Vec::new();
         for (product, &count) in types.zip(counter) {
-            if count > 0 && self.can_build(product, house) && product.cost() <= money {
+            if count > 0 && self.can_build(product, house, house) && product.cost() <= money {
                 if bestval == -1 || bestval < count {
                     bestval = count;
                     best.clear();
@@ -386,7 +526,7 @@ impl World {
     /// with the whole cost still to pay. False if it couldn't be made.
     ///
     /// port: FACTORY.CPP FactoryClass::Set
-    fn factory_set(&mut self, f: usize, product: Product, house: House) -> bool {
+    pub(crate) fn factory_set(&mut self, f: usize, product: Product, house: House) -> bool {
         self.factory_abandon(f);
         let fac = &mut self.factories[f];
         fac.is_suspended = true;
@@ -396,8 +536,13 @@ impl World {
             Product::Infantry(c) => self.create_infantry(c, house).map(ObjectRef::Infantry),
             Product::Unit(c) => self.create_unit(c, house).map(ObjectRef::Unit),
             Product::Building(c) => self.create_building(c, house).map(ObjectRef::Building),
+            Product::Aircraft(_) => {
+                debug_assert!(false, "building aircraft isn't ported");
+                None
+            }
         };
         let fac = &mut self.factories[f];
+        fac.is_different = true;
         fac.object = object;
         if object.is_some() {
             fac.house = house;
@@ -410,7 +555,7 @@ impl World {
     /// is money for the first step.
     ///
     /// port: FACTORY.CPP FactoryClass::Start
-    fn factory_start(&mut self, f: usize) -> bool {
+    pub(crate) fn factory_start(&mut self, f: usize) -> bool {
         let fac = &self.factories[f];
         let Some(object) = fac.object else {
             return false;
@@ -431,7 +576,7 @@ impl World {
     }
 
     /// What a factory's item is.
-    fn product_of(&self, object: ObjectRef) -> Product {
+    pub(crate) fn product_of(&self, object: ObjectRef) -> Product {
         match object {
             ObjectRef::Infantry(i) => Product::Infantry(self.infantry[i].class()),
             ObjectRef::Unit(u) => Product::Unit(self.units[u].class()),
@@ -443,7 +588,7 @@ impl World {
     /// Gives up the item: refunds what was paid, and deletes it.
     ///
     /// port: FACTORY.CPP FactoryClass::Abandon
-    fn factory_abandon(&mut self, f: usize) -> bool {
+    pub(crate) fn factory_abandon(&mut self, f: usize) -> bool {
         let Some(object) = self.factories[f].object else {
             return false;
         };
@@ -460,19 +605,34 @@ impl World {
         fac.stage.set_rate(0);
         fac.stage.stage = 0;
         fac.is_suspended = true;
+        fac.is_different = true;
+        true
+    }
+
+    /// Stops building for now.
+    ///
+    /// port: FACTORY.CPP FactoryClass::Suspend
+    pub(crate) fn factory_suspend(&mut self, f: usize) -> bool {
+        let fac = &mut self.factories[f];
+        if fac.is_suspended {
+            return false;
+        }
+        fac.is_suspended = true;
+        fac.stage.set_rate(0);
         true
     }
 
     /// The item has gone out into the world: the factory lets go of it.
     ///
     /// port: FACTORY.CPP FactoryClass::Completed
-    fn factory_completed(&mut self, f: usize) -> bool {
+    pub(crate) fn factory_completed(&mut self, f: usize) -> bool {
         let fac = &mut self.factories[f];
         if !fac.has_completed() {
             return false;
         }
         fac.object = None;
         fac.is_suspended = true;
+        fac.is_different = true;
         fac.stage.stage = 0;
         fac.stage.set_rate(0);
         true
@@ -487,31 +647,41 @@ impl World {
         for at in 0..self.factories.len() {
             let f = self.factories.ids()[at];
             let fac = &self.factories[f];
-            if fac.is_suspended || fac.object.is_none() {
+            let Some(object) = fac.object else {
+                continue;
+            };
+            if fac.is_suspended {
                 continue;
             }
-            debug_assert!(
-                !self.is_human(fac.house),
-                "the player's production isn't ported"
-            );
             let house = fac.house;
-            if fac.has_completed() || !self.factories[f].stage.graphic_logic() {
-                continue;
-            }
-            let fac = &self.factories[f];
-            let cost = fac.cost_per_tick().min(fac.balance);
-            if cost > self.available_money(house) {
-                self.factories[f].stage.stage -= 1;
+            // The player's production runs a step per factory building of
+            // the kind (the computer's one building at a time).
+            let stages = if self.is_human(house) {
+                let kind = self.product_of(object).kind();
+                self.houses[house as usize].factory_count[kind as usize].max(1)
             } else {
-                self.spend_money(house, cost);
-                self.factories[f].balance -= cost;
-            }
-            if self.factories[f].stage.stage == STEP_COUNT {
-                let fac = &mut self.factories[f];
-                fac.is_suspended = true;
-                fac.stage.set_rate(0);
-                let balance = std::mem::take(&mut fac.balance);
-                self.spend_money(house, balance);
+                1
+            };
+            for _ in 0..stages {
+                if self.factories[f].has_completed() || !self.factories[f].stage.graphic_logic() {
+                    continue;
+                }
+                self.factories[f].is_different = true;
+                let fac = &self.factories[f];
+                let cost = fac.cost_per_tick().min(fac.balance);
+                if cost > self.available_money(house) {
+                    self.factories[f].stage.stage -= 1;
+                } else {
+                    self.spend_money(house, cost);
+                    self.factories[f].balance -= cost;
+                }
+                if self.factories[f].stage.stage == STEP_COUNT {
+                    let fac = &mut self.factories[f];
+                    fac.is_suspended = true;
+                    fac.stage.set_rate(0);
+                    let balance = std::mem::take(&mut fac.balance);
+                    self.spend_money(house, balance);
+                }
             }
         }
     }
@@ -589,7 +759,7 @@ impl World {
     /// cell of its exit list, held by radio until clear of it.
     ///
     /// port: BUILDING.CPP BuildingClass::Exit_Object
-    fn factory_exit_object(&mut self, id: usize, object: ObjectRef) -> i32 {
+    pub(crate) fn factory_exit_object(&mut self, id: usize, object: ObjectRef) -> i32 {
         let class = self.buildings[id].class();
         match object {
             ObjectRef::Infantry(i) => {
@@ -728,15 +898,11 @@ impl World {
         const INITIAL: i32 = 0;
         const DURING: i32 = 1;
         let object = ObjectRef::Building(id);
-        // (It would tell whoever it is in radio contact with that it is
-        // going up, and then done; nothing is, for the computer's buildings.)
-        debug_assert!(
-            self.buildings[id].radio.is_none(),
-            "a building going up in radio contact isn't ported"
-        );
         match self.buildings[id].missions.status {
             INITIAL => {
                 self.begin_mode(id, td_data::BSTATE_CONSTRUCTION, self.scenario_init > 0);
+                // The player's construction yard acts busy meanwhile.
+                self.transmit(object, Radio::Building, None);
                 // The player's buildings are heard going up.
                 if self.buildings[id].house == self.scenario.player {
                     let coord = self.buildings[id].coord;
@@ -745,6 +911,8 @@ impl World {
                 self.buildings[id].missions.status = DURING;
             }
             DURING if self.buildings[id].ready_to_commence => {
+                self.transmit(object, Radio::Complete, None);
+                self.transmit(object, Radio::OverOut, None);
                 self.begin_mode(id, td_data::BSTATE_IDLE, self.scenario_init > 0);
                 if self.buildings[id].class().name != "FACT" {
                     self.grand_opening(id);

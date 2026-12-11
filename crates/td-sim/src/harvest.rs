@@ -52,6 +52,10 @@ pub enum Radio {
     /// "I'm clear."
     Unloaded,
     Negative,
+    /// "I'm starting construction now... act busy."
+    Building,
+    /// "I've finished construction. You are free."
+    Complete,
     /// "Oops, sorry. I might have bumped you a little."
     Redraw,
     /// "I'm trying to load up now."
@@ -497,6 +501,20 @@ impl World {
                     };
                 }
                 return Radio::Negative;
+            }
+            // A building going up has its construction yard act busy until
+            // it is done.
+            Radio::Building => {
+                self.assign_mission(object, Mission::Repair);
+                self.techno_receive(object, from, message, param);
+                return Radio::Roger;
+            }
+            Radio::Complete => {
+                if self.buildings[id].missions.current != Some(Mission::Deconstruction) {
+                    self.assign_mission(object, Mission::Guard);
+                }
+                self.techno_receive(object, from, message, param);
+                return Radio::Roger;
             }
             Radio::ImIn => {
                 if self.buildings[id].missions.current == Some(Mission::Deconstruction) {

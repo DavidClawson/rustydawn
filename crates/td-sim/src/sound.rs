@@ -90,6 +90,17 @@ impl World {
         }
     }
 
+    /// A sound effect from nowhere in particular, heard at full volume.
+    ///
+    /// port: AUDIO.CPP Sound_Effect(VocType, COORDINATE, int) (no coordinate)
+    pub(crate) fn sound_effect_unplaced(&mut self, name: &str) {
+        self.sounds.push(Sound::Effect {
+            voc: voc(name),
+            variation: 0,
+            coord: None,
+        });
+    }
+
     /// An announcement by the EVA voice.
     ///
     /// port: AUDIO.CPP Speak

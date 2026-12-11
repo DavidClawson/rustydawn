@@ -522,6 +522,9 @@ pub struct BuildingType {
     pub scenario: u8,
     /// The houses that may own it, one bit per house number (C++ `ownable`, `Ownable`).
     pub ownable: u16,
+    /// The buildings the house must have to build it, one bit per building type number
+    /// (C++ `pre`, `Pre`).
+    pub pre: u32,
     /// What kind of object it builds, if it is a factory (C++ `tobuild`, `ToBuild`).
     pub to_build: Option<BuildKind>,
     /// Where a finished object comes out, from its top left corner (C++ `exitpoint`,
@@ -668,6 +671,9 @@ pub struct UnitType {
     pub scenario: u8,
     /// The houses that may own it, one bit per house number (C++ `ownable`, `Ownable`).
     pub ownable: u16,
+    /// The buildings the house must have to build it, one bit per building type number
+    /// (C++ `pre`, `Pre`).
+    pub pre: u32,
 }
 
 /// How an object gets about.
@@ -752,8 +758,17 @@ pub struct AircraftType {
     pub max_speed: u8,
     /// How fast it turns, in 256ths of a circle a tick (C++ `ROT`).
     pub rot: u8,
+    /// Can be built at all (C++ `is_buildable`, `IsBuildable`).
+    pub is_buildable: bool,
     /// What it costs to build (C++ `Cost`).
     pub cost: u16,
+    /// The first campaign mission it can be built in (C++ `scenario`, `Scenario`).
+    pub scenario: u8,
+    /// The houses that may own it, one bit per house number (C++ `ownable`, `Ownable`).
+    pub ownable: u16,
+    /// The buildings the house must have to build it, one bit per building type number
+    /// (C++ `pre`, `Pre`).
+    pub pre: u32,
 }
 
 /// C++ `WEAPON_NONE`: no weapon.
@@ -1006,6 +1021,9 @@ pub struct InfantryType {
     pub scenario: u8,
     /// The houses that may own it, one bit per house number (C++ `ownable`, `Ownable`).
     pub ownable: u16,
+    /// The buildings the house must have to build it, one bit per building type number
+    /// (C++ `pre`, `Pre`).
+    pub pre: u32,
 }
 
 /// No infantry.

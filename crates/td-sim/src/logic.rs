@@ -241,6 +241,17 @@ impl World {
             self.announce_base(house);
         }
         self.house_triggers_ai(house);
+        // What the player can build, worked out again after the scan bits.
+        if house == self.scenario.player && self.houses[h].is_recalc_needed {
+            self.houses[h].is_recalc_needed = false;
+            self.sidebar_recalc();
+            for at in 0..self.buildings.len() {
+                let id = self.buildings.ids()[at];
+                if self.buildings[id].house == house {
+                    self.update_buildables(id);
+                }
+            }
+        }
     }
 
     /// The player hears of the base's troubles, each at most every two

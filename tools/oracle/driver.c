@@ -103,6 +103,7 @@ typedef bool(__cdecl *SelectFn)(uint64_t, int, int);
 typedef void(__cdecl *ClearSelectionFn)(uint64_t);
 typedef void(__cdecl *UnitRequestFn)(int, uint64_t);
 typedef void(__cdecl *InputFn)(int, unsigned char, uint64_t, int, int, int, int);
+typedef void(__cdecl *SidebarFn)(int, uint64_t, int, int, short, short);
 
 /* DLLInterface.h InputRequestEnum. */
 enum { INPUT_REQUEST_COMMAND_AT_POSITION = 9 };
@@ -110,6 +111,15 @@ enum { INPUT_REQUEST_COMMAND_AT_POSITION = 9 };
 /* DLLInterface.h DllObjectTypeEnum and UnitRequestEnum. */
 enum { DLL_INFANTRY = 1, DLL_UNIT = 2, DLL_AIRCRAFT = 3, DLL_BUILDING = 4 };
 enum { INPUT_UNIT_SCATTER = 1, INPUT_UNIT_GUARD_MODE = 4, INPUT_UNIT_STOP = 5 };
+/* SidebarRequestEnum (DLLInterface.h) and RTTIType's *TYPE values (DEFINES.H). */
+enum {
+    SIDEBAR_REQUEST_START_CONSTRUCTION = 0,
+    SIDEBAR_REQUEST_HOLD_CONSTRUCTION = 1,
+    SIDEBAR_REQUEST_CANCEL_CONSTRUCTION = 2,
+    SIDEBAR_REQUEST_START_PLACEMENT = 3,
+    SIDEBAR_REQUEST_PLACE = 4
+};
+enum { RTTI_INFANTRYTYPE = 2, RTTI_UNITTYPE = 4, RTTI_AIRCRAFTTYPE = 6, RTTI_BUILDINGTYPE = 8 };
 
 /*
  * A command log, as td_sim::command::CommandLog reads it: each line is the
@@ -120,8 +130,9 @@ enum { INPUT_UNIT_SCATTER = 1, INPUT_UNIT_GUARD_MODE = 4, INPUT_UNIT_STOP = 5 };
 typedef struct {
     int tick;
     char verb[16];
-    int kind; /* DllObjectTypeEnum, for select */
+    int kind; /* DllObjectTypeEnum, for select; RTTIType, for the sidebar */
     int id;
+    int cell; /* for place */
 } Command;
 
 static Command *commands;
@@ -161,6 +172,21 @@ static int read_commands(const char *path)
                      : strcmp(kind, "building") == 0 ? DLL_BUILDING
                                                      : 0;
             ok = ok && c.kind != 0;
+        } else if (ok && (strcmp(c.verb, "build") == 0 || strcmp(c.verb, "hold") == 0 ||
+                          strcmp(c.verb, "cancel") == 0 || strcmp(c.verb, "placing") == 0 ||
+                          strcmp(c.verb, "place") == 0)) {
+            /* build|hold|cancel|placing KIND TYPE, place building TYPE CELL. */
+            c.kind = strcmp(kind, "infantry") == 0   ? RTTI_INFANTRYTYPE
+                     : strcmp(kind, "unit") == 0     ? RTTI_UNITTYPE
+                     : strcmp(kind, "aircraft") == 0 ? RTTI_AIRCRAFTTYPE
+                     : strcmp(kind, "building") == 0 ? RTTI_BUILDINGTYPE
+                                                     : 0;
+            if (strcmp(c.verb, "place") == 0) {
+                ok = sscanf(p, "%d %15s %15s %d %d", &c.tick, c.verb, kind, &c.id, &c.cell) == 5 &&
+                     c.kind == RTTI_BUILDINGTYPE;
+            } else {
+                ok = fields == 4 && c.kind != 0;
+            }
         } else if (ok) {
             ok = fields == 2 && (strcmp(c.verb, "clear") == 0 || strcmp(c.verb, "guard") == 0 ||
                                  strcmp(c.verb, "stop") == 0 || strcmp(c.verb, "scatter") == 0);
@@ -381,7 +407,9 @@ static void usage(void)
             "  --every N    only read and print the state every N ticks (and the last)\n"
             "  --shroud     draw the player's shroud: # mapped, a-l shadow icon 0-11, . neither\n"
             "  --commands   a command log (td_sim::command): lines of `TICKS COMMAND`, e.g.\n"
-            "               `30 select unit 0`, `30 guard`, `60 stop`, `61 clear`, `90 scatter`, `90 move 1428`, `95 click unit 3`\n"
+            "               `30 select unit 0`, `30 guard`, `60 stop`, `61 clear`, `90 scatter`, `90 move 1428`, `95 click unit 3`;\n"
+            "               and the sidebar's: `100 build infantry 0` (KIND TYPE), `hold`, `cancel`, `placing building 14`,\n"
+            "               `place building 14 1500` (TYPE CELL)\n"
             "  --dump       with each printed tick, the first BYTES bytes of one object's memory in\n"
             "               the game (KIND as listed: INF, UNIT, AIR, BLDG), for finding fields that\n"
             "               the export doesn't show\n"
@@ -524,8 +552,9 @@ int main(int argc, char **argv)
     ClearSelectionFn clear_selection = (ClearSelectionFn)GetProcAddress(dll, "CNC_Clear_Object_Selection");
     UnitRequestFn unit_request = (UnitRequestFn)GetProcAddress(dll, "CNC_Handle_Unit_Request");
     InputFn input = (InputFn)GetProcAddress(dll, "CNC_Handle_Input");
+    SidebarFn sidebar = (SidebarFn)GetProcAddress(dll, "CNC_Handle_Sidebar_Request");
     if (!version || !add_mod_path || !init || !start || !start_custom || !advance || !state || !select_object ||
-        !clear_selection || !unit_request || !input) {
+        !clear_selection || !unit_request || !input || !sidebar) {
         fprintf(stderr, "missing CNC_* exports\n");
         return 1;
     }
@@ -598,6 +627,22 @@ int main(int argc, char **argv)
                 unit_request(INPUT_UNIT_STOP, 0);
             } else if (strcmp(c->verb, "scatter") == 0) {
                 unit_request(INPUT_UNIT_SCATTER, 0);
+            } else if (strcmp(c->verb, "build") == 0) {
+                sidebar(SIDEBAR_REQUEST_START_CONSTRUCTION, 0, c->kind, c->id, 0, 0);
+            } else if (strcmp(c->verb, "hold") == 0) {
+                sidebar(SIDEBAR_REQUEST_HOLD_CONSTRUCTION, 0, c->kind, c->id, 0, 0);
+            } else if (strcmp(c->verb, "cancel") == 0) {
+                sidebar(SIDEBAR_REQUEST_CANCEL_CONSTRUCTION, 0, c->kind, c->id, 0, 0);
+            } else if (strcmp(c->verb, "placing") == 0) {
+                sidebar(SIDEBAR_REQUEST_START_PLACEMENT, 0, c->kind, c->id, 0, 0);
+            } else if (strcmp(c->verb, "place") == 0) {
+                /*
+                 * The DLL counts the cell from the corner of the playable
+                 * area's one-cell border (DLLExportClass::Place).
+                 */
+                short x = (short)(c->cell % 64 - (map_x - 1));
+                short y = (short)(c->cell / 64 - (map_y - 1));
+                sidebar(SIDEBAR_REQUEST_PLACE, 0, c->kind, c->id, x, y);
             } else if (strcmp(c->verb, "move") == 0) {
                 int px = (c->id % 64 - map_x) * 24 + 12;
                 int py = (c->id / 64 - map_y) * 24 + 12;

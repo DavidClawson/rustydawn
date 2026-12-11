@@ -458,14 +458,13 @@ impl World {
 
     /// Tells an object that a house has found it. The first time the player finds
     /// one of their own, it looks around; a building revealed to its own house
-    /// opens for business, which gives a helipad its aircraft. Returns whether
-    /// this was news.
+    /// opens for business, which gives a helipad its aircraft, and has its
+    /// house work out again what it can build. Returns whether this was news.
     ///
     /// The player finding another house's object springs the object's
     /// "discovered" trigger and marks its house discovered.
     ///
-    /// Not ported: a computer house's ambushers turning to hunt, and the
-    /// house's "just built" note.
+    /// Not ported: a computer house's ambushers turning to hunt.
     ///
     /// port: TECHNO.CPP TechnoClass::Revealed (single player), BUILDING.CPP
     /// BuildingClass::Revealed
@@ -498,6 +497,7 @@ impl World {
             if self.scenario_init == 0 {
                 self.houses[owner as usize].just_built = Some(self.buildings[id].btype);
             }
+            self.houses[owner as usize].is_recalc_needed = true;
             // One going up opens once it is up.
             let b = &self.buildings[id];
             if b.radio.is_none()
@@ -677,7 +677,8 @@ impl World {
     /// refinery built during the game comes with a free harvester, by its
     /// south-west corner or (if that's taken) the nearest clear cell, and the
     /// money back if there's nowhere. A helipad comes with an aircraft parked
-    /// on it, an Orca for GDI and an attack helicopter for anyone else.
+    /// on it, an Orca for GDI and an attack helicopter for anyone else. The
+    /// house works out again what it can build.
     ///
     /// port: BUILDING.CPP BuildingClass::Grand_Opening
     pub(crate) fn grand_opening(&mut self, building: usize) {
@@ -685,9 +686,11 @@ impl World {
         self.drain[b.house as usize] += i32::from(b.class().drain);
         let (house, capacity) = (b.house, i32::from(b.class().capacity));
         self.adjust_capacity(house, capacity, false);
+        self.houses[house as usize].is_recalc_needed = true;
         let b = &self.buildings[building];
+        // (The player's gets one too: one built cost more than its raw cost,
+        // and one there from the start cost nothing.)
         if b.class().name == "PROC" && self.scenario_init == 0 {
-            debug_assert!(!self.is_human(house), "the player's refinery isn't ported");
             let center = i32::from(coord_cell(b.center_coord()));
             let cell = (center + crate::map::Facing::SW.cell_offset()) as CellNumber;
             let harv = td_data::UnitType::from_name("HARV").expect("the harvester exists");

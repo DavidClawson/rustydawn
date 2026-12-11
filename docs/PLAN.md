@@ -1279,9 +1279,9 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - The oracle driver prints the DLL's sound events (`--sounds`), and
     `compare.py --sounds` checks them tick by tick: the SCG01EA play-through,
     every test map and the campaign missions through tick 1,000 (up to where
-    their game state parts) match, sound for sound, except "new
-    construction options", which comes from the sidebar (`StripClass::Add`)
-    and waits for it.
+    their game state parts) match, sound for sound. ("New construction
+    options", which comes from the sidebar's `StripClass::Add`, matches
+    since the player's production.)
   - Two classic rules the DLL leaves to its client are kept: a selection
     the DLL leaves silent still answers, if nothing else answered that tick
     (its words from a random number of its own), and the end of a mission
@@ -1298,3 +1298,32 @@ are parked in `docs/IDEAS.md` until one is taken up.
     sound to a WAV file, with the whole map on screen.
   - Not yet: music (the score), the sidebar's and other interface sounds,
     the nuke and ion cannon, and a volume control.
+- **The player's production (2026-12-10):**
+  - The sidebar's lists (`td_sim::sidebar`): each of the player's buildings,
+    once found, offers what it can make that the player can build
+    (`Update_Buildables`, `Can_Build`'s prerequisites and mission levels,
+    with a better building standing in for some, and its special cases).
+    An entry goes when nothing could build it any more (`Recalc`). The
+    house works this out again after a building arrives, opens, is found
+    or is destroyed. Every new entry outside loading is announced ("new
+    construction options").
+  - The buttons, as the DLL's sidebar requests: start (announced, and
+    carried out at once), hold and resume, cancel (refunded), pick up a
+    finished building and set it down: next to the base (each cell's
+    neighbours, the house's own or a building of its own), else "cannot
+    deploy here". One factory of each kind; the player's factories pay as
+    they go, as many steps a tick as the house has factories of the kind.
+    A soldier or vehicle walks out of its barracks or weapons factory when
+    done ("unit ready" for soldiers; vehicles fall through to
+    "construction complete", as in the Remaster). A building going up has
+    its construction yard act busy until it is done.
+  - The command log and the oracle driver have the verbs (`build`, `hold`,
+    `cancel`, `placing`, `place`). `PRODUCE.INI` checks them against the
+    real game, sound for sound. The DLL starts a test map without
+    `Fill_In_Data`, so its sidebar fills on the first tick, announced; the
+    campaign's fills quietly at load. Every test map, the SCG01EA
+    play-through and the campaign missions through tick 1,000 (up to their
+    known divergences) still match, sound for sound.
+  - Not yet: building aircraft (the helipad lists them), the primary
+    factory, the special weapons' entries, and the sidebar itself on
+    screen (next).

@@ -1413,21 +1413,38 @@ impl World {
         self.aircraft.retire(id);
     }
 
-    /// The helipad's turn while it holds an aircraft: if it needs rearming,
-    /// put it to sleep and load a shot every few seconds (faster with more
-    /// power) until full, then send it back to guarding.
+    /// The construction yard's turn while a building it made goes up: it
+    /// acts busy until the building stops talking to it. The helipad's
+    /// while it holds an aircraft: if it needs rearming, put it to sleep
+    /// and load a shot every few seconds (faster with more power) until
+    /// full, then send it back to guarding.
     ///
-    /// Not ported yet: the construction yard and repair bay.
+    /// Not ported yet: the repair bay.
     ///
-    /// port: BUILDING.CPP BuildingClass::Mission_Repair (the helipad)
+    /// port: BUILDING.CPP BuildingClass::Mission_Repair (the construction
+    /// yard, the helipad)
     pub(crate) fn building_mission_repair(&mut self, id: usize) -> i32 {
         let object = ObjectRef::Building(id);
+        const INITIAL: i32 = 0;
+        const DURING: i32 = 1;
+        if self.buildings[id].class().name == "FACT" {
+            match self.buildings[id].missions.status {
+                INITIAL => {
+                    self.begin_mode(id, td_data::BSTATE_ACTIVE, false);
+                    self.buildings[id].missions.status = DURING;
+                }
+                _ => {
+                    if self.buildings[id].radio.is_none() {
+                        self.assign_mission(object, Mission::Guard);
+                    }
+                }
+            }
+            return 1;
+        }
         debug_assert!(
             self.buildings[id].class().name == "HPAD",
             "repairing isn't ported"
         );
-        const INITIAL: i32 = 0;
-        const DURING: i32 = 1;
         match self.buildings[id].missions.status {
             INITIAL => {
                 if self.transmit(object, Radio::NeedToMove, None) == Radio::Roger

@@ -257,6 +257,20 @@ pub struct HouseState {
     pub new_active_uscan: u64,
     pub new_active_ascan: u64,
     pub new_active_bscan: u64,
+    /// The player's factory for each kind of thing, in [`BuildKind`] order
+    /// (C++ `BuildingFactory`, `UnitFactory`, `InfantryFactory`,
+    /// `AircraftFactory`).
+    ///
+    /// [`BuildKind`]: td_data::BuildKind
+    pub production: [Option<usize>; 4],
+    /// How many buildings the house has that make each kind of thing, in
+    /// [`BuildKind`](td_data::BuildKind) order: each beyond the first makes
+    /// the player's production of that kind faster (C++
+    /// `BuildingFactories` and so on).
+    pub factory_count: [i32; 4],
+    /// What the player can build has to be worked out again (C++
+    /// `IsRecalcNeeded`).
+    pub is_recalc_needed: bool,
 }
 
 /// How often a house makes a team (C++ `TEAM_DELAY`).
@@ -304,6 +318,9 @@ impl Default for HouseState {
             new_active_uscan: 0,
             new_active_ascan: 0,
             new_active_bscan: 0,
+            production: [None; 4],
+            factory_count: [0; 4],
+            is_recalc_needed: true,
         }
     }
 }

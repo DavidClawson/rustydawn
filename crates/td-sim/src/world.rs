@@ -110,6 +110,8 @@ pub struct World {
     /// What the houses are building, in the order the factories were made
     /// (C++ `Factories`).
     pub factories: Heap<crate::factory::Factory>,
+    /// The player's sidebar: what they can build.
+    pub sidebar: crate::sidebar::Sidebar,
     /// The computer's base plan (C++ `Base`).
     pub base: Vec<crate::base::BaseNode>,
     /// The triggers each house's turn springs, in order (C++
@@ -229,6 +231,7 @@ impl World {
             teams: Heap::new(crate::team::TEAM_MAX),
             triggers: Heap::new(crate::trigger::TRIGGER_MAX),
             factories: Heap::new(crate::factory::FACTORY_MAX),
+            sidebar: crate::sidebar::Sidebar::default(),
             base: Vec::new(),
             house_triggers: std::array::from_fn(|_| Vec::new()),
             cell_triggers: vec![None; MAP_CELL_TOTAL],
@@ -268,12 +271,14 @@ impl World {
     /// Loads scenario `name` from its INI and map (`.BIN`) files. `art` answers
     /// which template icons exist in the theater. Without a map file the ground is
     /// all clear, as for the purpose-made test scenarios. `custom` for a map
-    /// loaded from a file rather than the campaign (it sets the build level).
+    /// loaded from a file rather than the campaign (it sets the build level,
+    /// and leaves the sidebar to fill on the first tick).
     ///
     /// Not ported yet: the base list and the `[AIRCRAFT]` section (no
     /// campaign scenario has one).
     ///
-    /// port: INI.CPP Read_Scenario_Ini (the map and object steps, in its order)
+    /// port: INI.CPP Read_Scenario_Ini (the map and object steps, in its
+    /// order), SCENARIO.CPP Read_Scenario (Fill_In_Data)
     pub fn load(
         name: &str,
         ini: &Profile,
@@ -355,6 +360,12 @@ impl World {
         smudge::read_ini(ini, &world.bounds, &mut world.cells);
         overpass(&mut world.cells, &world.bounds, &mut world.rand);
         crate::trigger::remaster_fixups(&mut world);
+        // Read_Scenario fills in the sidebar quietly; the DLL's start from a
+        // file (CNC_Start_Custom_Instance) reads the INI alone, so a custom
+        // map's sidebar fills on the player's first turn, announced.
+        if !custom {
+            world.fill_in_data();
+        }
         Ok(world)
     }
 
@@ -432,6 +443,8 @@ impl World {
         for &command in commands {
             self.command(command);
         }
+        // Map.Input: the sidebar's turn.
+        self.sidebar_ai();
         self.end_of_orders();
 
         self.sort_ground_layer();

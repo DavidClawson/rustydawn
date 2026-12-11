@@ -138,7 +138,8 @@ listed.
   exposes them, both random generators and the player's shroud. Missions and
   credits aren't covered yet; other `GAME_STATE_*` requests and the player info
   can add them.
-- **Player commands, so far: selecting, guard, stop, scatter, move and click.**
+- **Player commands, so far: selecting, guard, stop, scatter, move, click and
+  the sidebar.**
   `--commands` (for both `run.sh` and `td-headless run`) plays a command log,
   one DLL call per command between ticks: `CNC_Select_Object`,
   `CNC_Clear_Object_Selection`, `CNC_Handle_Unit_Request`, and for `move CELL`
@@ -146,11 +147,19 @@ listed.
   `INPUT_REQUEST_COMMAND_AT_POSITION`; the driver turns the cell into a pixel
   in the map's view); for `click KIND ID` a left click where the object is
   drawn (an attack order, or on the only selected object, an MCV unfolding
-  or a transport unloading). The sidebar (`CNC_Handle_Sidebar_Request`)
-  comes with production. The first selection of a game plays a voice reply whose pick
+  or a transport unloading). The sidebar's buttons go through
+  `CNC_Handle_Sidebar_Request`: `build`, `hold` and `cancel KIND TYPE`,
+  `placing building TYPE` (picking up a finished building) and `place
+  building TYPE CELL` (setting it down; the driver counts the cell from the
+  corner of the map's border, as the DLL does). The first selection of a game plays a voice reply whose pick
   moves `Sim_Random`, so rustydawn keeps that draw too.
 - **Single player only.** Campaign maps start through
   `CNC_Start_Instance_Variation`, test maps through `CNC_Start_Custom_Instance`.
+  The custom start reads the INI alone, without `Fill_In_Data`, so a test
+  map's sidebar fills on the first tick, with an announcement for each entry.
+- **The player's buildings must be found.** A building is only on the sidebar
+  once the player has discovered it, which takes a unit of theirs in sight of
+  it at the start.
 - **The player must see something.** The DLL fails the object query when no
   object is listed, so a test map needs at least one object the player can see.
 - **One scenario per process.** The DLL keeps static state (e.g. the C `rand()`

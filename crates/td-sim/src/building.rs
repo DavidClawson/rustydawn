@@ -358,8 +358,7 @@ impl World {
     /// it starts going up. A computer house's building is revealed to it at
     /// once; the player's only if it went up where they can see.
     ///
-    /// Not ported: the house's factory counts and base centre, and the
-    /// sidebar.
+    /// Not ported: the house's base centre.
     ///
     /// port: BUILDING.CPP BuildingClass::Unlimbo, TECHNO.CPP TechnoClass::Unlimbo,
     /// OBJECT.CPP ObjectClass::Unlimbo, BUILDING.CPP BuildingClass::Mark (MARK_DOWN),
@@ -411,6 +410,11 @@ impl World {
         // The house knows it has one at once.
         self.bscan[house as usize] |= 1 << class.id;
         self.houses[house as usize].active_bscan |= 1 << class.id;
+        if let Some(kind) = class.to_build {
+            self.houses[house as usize].factory_count[kind as usize] += 1;
+        }
+        // What the player can build may change.
+        self.houses[house as usize].is_recalc_needed = true;
         self.buildings[id].last_strength = 0;
         let human = self.is_human(house);
         let seen = self.cells[usize::from(cell)].is_visible(house);

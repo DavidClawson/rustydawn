@@ -717,9 +717,20 @@ impl World {
     pub(crate) fn building_crumble(&mut self, id: usize) {
         let object = ObjectRef::Building(id);
         let b = &self.buildings[id];
-        // BuildingClass::Limbo. (No factories or sidebar yet.)
+        // BuildingClass::Limbo.
         let house = b.house;
         let h = house as usize;
+        if let Some(kind) = b.class().to_build {
+            self.houses[h].factory_count[kind as usize] -= 1;
+        }
+        self.houses[h].is_recalc_needed = true;
+        // The sidebar, told it's gone (it is still on the map for now).
+        if house == self.scenario.player && self.scenario_init == 0 {
+            self.buildings[id].is_in_limbo = true;
+            self.sidebar_recalc();
+            self.buildings[id].is_in_limbo = false;
+        }
+        let b = &self.buildings[id];
         self.power[h] -= b.power_output();
         self.drain[h] -= i32::from(b.class().drain);
         let capacity = i32::from(b.class().capacity);

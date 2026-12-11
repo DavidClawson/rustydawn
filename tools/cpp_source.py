@@ -1,4 +1,5 @@
-"""Helpers shared by gen_buildings.py, gen_units.py and gen_infantry.py for reading EA's C++.
+"""Helpers shared by gen_buildings.py, gen_units.py, gen_infantry.py and gen_aircraft.py for
+reading EA's C++.
 
 The older generators (gen_terrains.py, gen_overlays.py, ...) carry their own copies of
 strip_comments/call_args/enum_values; these are the same ideas plus a small preprocessor,
@@ -310,3 +311,52 @@ def ownable(var, v, defines):
             fail(f"{flag} isn't (1<<HOUSE_{m.group(1)})")
         mask |= 1 << houses.index(f"HOUSE_{m.group(1)}")
     return mask
+
+
+_STRUCTS = None
+
+
+def prerequisites(var, v, defines):
+    """A `pre` argument: STRUCTF_NONE (0L) or STRUCTF_* flags or'd together, each
+    `(1L << STRUCT_*)` (DEFINES.H), as a mask with one bit per StructType number."""
+    global _STRUCTS
+    if _STRUCTS is None:
+        _STRUCTS, _ = enum_values(defines, "StructType", "STRUCT", "char")
+    if v == "STRUCTF_NONE":
+        if not re.search(r"^\s*#define\s+STRUCTF_NONE\s+0L\s*$", defines, re.M):
+            fail("STRUCTF_NONE isn't 0L")
+        return 0
+    mask = 0
+    for flag in v.split("|"):
+        flag = flag.strip()
+        m = re.fullmatch(r"STRUCTF_(\w+)", flag)
+        if not m or f"STRUCT_{m.group(1)}" not in _STRUCTS:
+            fail(f"{var}: unknown prerequisite flag {flag!r} in {v!r}")
+        if not re.search(rf"^\s*#define\s+{flag}\s+\(1L << STRUCT_{m.group(1)}\)\s*$", defines, re.M):
+            fail(f"{flag} isn't (1L << STRUCT_{m.group(1)})")
+        bit = _STRUCTS.index(f"STRUCT_{m.group(1)}")
+        if bit >= 31:
+            fail(f"{flag} is bit {bit}, past a positive 32-bit long")
+        if mask & (1 << bit):
+            fail(f"{var}: {flag} appears twice in {v!r}")
+        mask |= 1 << bit
+    return mask
+
+
+def techno_sets(techno, member, arg):
+    """Fails unless the TechnoTypeClass constructor's body (TECHNO.CPP, comment-stripped)
+    contains `member = arg;`."""
+    ctor = re.search(r"\bTechnoTypeClass::TechnoTypeClass\s*\(", techno)
+    if not ctor:
+        fail("no TechnoTypeClass constructor in TECHNO.CPP")
+    start = techno.index("{", ctor.end())
+    depth = 0
+    for i in range(start, len(techno)):
+        depth += {"{": 1, "}": -1}.get(techno[i], 0)
+        if depth == 0:
+            body = techno[start:i]
+            break
+    else:
+        fail("TechnoTypeClass constructor body is unterminated")
+    if not re.search(rf"(?<![\w.>])\b{member}\s*=\s*{arg}\s*;", body):
+        fail(f"the TechnoTypeClass constructor no longer sets {member} = {arg}")

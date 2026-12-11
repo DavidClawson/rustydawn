@@ -41,6 +41,7 @@ pub mod random;
 pub mod reinf;
 pub mod scenario;
 pub mod shroud;
+pub mod sidebar;
 pub mod smudge;
 pub mod sound;
 pub mod sprites;

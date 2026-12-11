@@ -20,7 +20,8 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # no tools/__pycache__ from importing cpp_source
 from cpp_source import (boolean, call_args, check_macros, constructor_params, enum_values, fail,
                         ini_name, integer, lib_consts, objects, ownable, pointers, preprocess,
-                        read_source, strip_comments, text_id, weapon)
+                        prerequisites, read_source, strip_comments, techno_sets, text_id,
+                        weapon)
 
 src = Path(sys.argv[1])
 check_macros(src)
@@ -71,9 +72,10 @@ for param, arg in [("bool is_theater", "is_theater"), ("int ammo", "ammo"),
                    ("MPHType maxspeed", "maxspeed"), ("int risk", "risk"), ("int reward", "reward"),
                    ("bool is_legal_target", "true"), ("bool is_twoshooter", "false"),
                    ("bool is_buildable", "true"), ("int cost", "cost"), ("int scenario", "scenario"),
-                   ("int ownable", "ownable")]:
+                   ("int ownable", "ownable"), ("long pre", "pre")]:
     if passed.get(param) != arg:
         fail(f"InfantryTypeClass passes {passed.get(param)} as TechnoTypeClass's {param}, expected {arg}")
+techno_sets(techno, "Pre", "pre")
 body_start = after.index("{", base.end())
 depth = 0
 for i in range(body_start, len(after)):
@@ -167,7 +169,7 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"primary: {weapon(var, a['primary'], defines)}, secondary: {weapon(var, a['secondary'], defines)}, "
         f"max_speed: {mph(var, a['maxspeed'])}, cost: {integer(var, a['cost'], 0, 0x7FFF)}, "
         f"scenario: {integer(var, a['scenario'], 0, 255)}, ownable: {ownable(var, a['ownable'], defines)}, "
-        f"do_controls: &{rust_name(m.group(1))} }}, // {enum_name} ({var})"
+        f"pre: {prerequisites(var, a['pre'], defines)}, do_controls: &{rust_name(m.group(1))} }}, // {enum_name} ({var})"
     )
 if set(used) != set(tables):
     fail(f"unused *Dos tables: {sorted(set(tables) - set(used))}")

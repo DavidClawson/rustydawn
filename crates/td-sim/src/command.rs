@@ -20,15 +20,22 @@
 //! 60 clear
 //! 60 select infantry 2
 //! 60 move 1428
+//! # A rifleman (infantry type 0) from the sidebar, then a power plant
+//! # (building type 12), picked up and set down at cell 1307.
+//! 90 build infantry 0
+//! 90 build building 12
+//! 400 placing building 12
+//! 400 place building 12 1307
 //! ```
 //!
 //! port: DLLInterface.cpp (CNC_Select_Object, CNC_Clear_Object_Selection,
-//! CNC_Handle_Unit_Request and the DLLExportClass functions behind them),
+//! CNC_Handle_Unit_Request, CNC_Handle_Sidebar_Request and the
+//! DLLExportClass functions behind them),
 //! EVENT.CPP EventClass::Execute, QUEUE.CPP Queue_AI_Normal
 
 use std::fmt;
 
-use td_data::WEAPON_NONE;
+use td_data::{BuildKind, WEAPON_NONE};
 
 use crate::anim::ANIM_MOVE_FLASH;
 use crate::click::Action;
@@ -38,6 +45,7 @@ use crate::layer::ObjectRef;
 use crate::map::{CellNumber, MAP_CELL_TOTAL};
 use crate::mission::Mission;
 use crate::path::MoveType;
+use crate::sidebar::Construction;
 use crate::sound::Reply;
 use crate::target::Target;
 use crate::world::World;
@@ -64,6 +72,13 @@ pub enum Command {
     /// an attack order on an enemy; on the only selected object, an MCV
     /// unfolds or a transport unloads (`INPUT_REQUEST_COMMAND_AT_POSITION`).
     Click(ObjectRef),
+    /// A sidebar request on the entry for the type of a kind numbered so
+    /// (`CNC_Handle_Sidebar_Request`): start, hold, cancel, or pick up a
+    /// finished building to place it.
+    Sidebar(Construction, BuildKind, i8),
+    /// Puts the finished building of that type down with its corner at the
+    /// cell (`SIDEBAR_REQUEST_PLACE`).
+    Place(i8, CellNumber),
 }
 
 /// An order on its way to an object.
@@ -88,6 +103,18 @@ pub enum Event {
         anim: i8,
         owner: House,
         coord: Coordinate,
+    },
+    /// The player starts (or resumes) building something (`PRODUCE`).
+    Produce { kind: BuildKind, id: i8 },
+    /// The player holds production of a kind (`SUSPEND`).
+    Suspend(BuildKind),
+    /// The player gives up production of a kind (`ABANDON`).
+    Abandon(BuildKind),
+    /// The player's finished item of a kind goes out: a soldier or vehicle
+    /// by itself, a building onto a cell (`PLACE`).
+    Place {
+        kind: BuildKind,
+        cell: Option<CellNumber>,
     },
 }
 
@@ -143,6 +170,8 @@ impl World {
                     self.click(coord);
                 }
             }
+            Command::Sidebar(action, kind, id) => self.construction(action, kind, id),
+            Command::Place(id, cell) => self.place(id, cell),
         }
     }
 
@@ -274,7 +303,7 @@ impl World {
         }
     }
 
-    fn queue_event(&mut self, event: Event) {
+    pub(crate) fn queue_event(&mut self, event: Event) {
         self.out_list.push((self.frame, event));
     }
 
@@ -425,6 +454,22 @@ impl World {
                 if let Some(id) = self.create_anim(anim, coord, 0, 1) {
                     self.set_anim_owner(id, owner);
                 }
+            }
+            Event::Produce { kind, id } => {
+                let player = self.scenario.player;
+                self.begin_production(player, kind, id);
+            }
+            Event::Suspend(kind) => {
+                let player = self.scenario.player;
+                self.suspend_production(player, kind);
+            }
+            Event::Abandon(kind) => {
+                let player = self.scenario.player;
+                self.abandon_production(player, kind);
+            }
+            Event::Place { kind, cell } => {
+                let player = self.scenario.player;
+                self.place_object(player, kind, cell);
             }
         }
     }
@@ -593,6 +638,41 @@ impl CommandLog {
                         Command::Select(object)
                     }
                 }
+                "build" | "hold" | "cancel" | "placing" | "place" => {
+                    let kind = match words.next() {
+                        Some("building") => BuildKind::Building,
+                        Some("unit") => BuildKind::Unit,
+                        Some("infantry") => BuildKind::Infantry,
+                        Some("aircraft") => BuildKind::Aircraft,
+                        _ => return Err(fail("expected a kind of thing to build")),
+                    };
+                    let id: i8 = words
+                        .next()
+                        .and_then(|w| w.parse().ok())
+                        .ok_or_else(|| fail("expected a type number"))?;
+                    let action = match verb {
+                        "build" => Construction::Start,
+                        "hold" => Construction::Hold,
+                        "cancel" => Construction::Cancel,
+                        "placing" => Construction::StartPlacement,
+                        _ => {
+                            if kind != BuildKind::Building {
+                                return Err(fail("only buildings are placed"));
+                            }
+                            let cell = words
+                                .next()
+                                .and_then(|w| w.parse::<CellNumber>().ok())
+                                .filter(|&c| usize::from(c) < MAP_CELL_TOTAL)
+                                .ok_or_else(|| fail("expected a cell number"))?;
+                            entries.push((tick, Command::Place(id, cell)));
+                            if words.next().is_some() {
+                                return Err(fail("unexpected words after the command"));
+                            }
+                            continue;
+                        }
+                    };
+                    Command::Sidebar(action, kind, id)
+                }
                 "clear" => Command::ClearSelection,
                 "guard" => Command::Guard,
                 "stop" => Command::Stop,
@@ -650,7 +730,27 @@ impl fmt::Display for Command {
             Command::Stop => f.write_str("stop"),
             Command::Scatter => f.write_str("scatter"),
             Command::Move(cell) => write!(f, "move {cell}"),
+            Command::Sidebar(action, kind, id) => {
+                let verb = match action {
+                    Construction::Start => "build",
+                    Construction::Hold => "hold",
+                    Construction::Cancel => "cancel",
+                    Construction::StartPlacement => "placing",
+                };
+                write!(f, "{verb} {} {id}", kind_word(*kind))
+            }
+            Command::Place(id, cell) => write!(f, "place building {id} {cell}"),
         }
+    }
+}
+
+/// The word a command log uses for a kind of thing to build.
+fn kind_word(kind: BuildKind) -> &'static str {
+    match kind {
+        BuildKind::Building => "building",
+        BuildKind::Unit => "unit",
+        BuildKind::Infantry => "infantry",
+        BuildKind::Aircraft => "aircraft",
     }
 }
 
@@ -810,6 +910,28 @@ mod tests {
         assert_eq!(log.at(90)[1], Command::Move(1428));
         assert_eq!(log.at(30)[1], Command::Select(ObjectRef::Infantry(4)));
         assert_eq!(CommandLog::parse(&log.to_string()).unwrap(), log);
+    }
+
+    #[test]
+    fn sidebar_logs_round_trip() {
+        use crate::sidebar::Construction;
+        let text = "10 build infantry 0\n60 hold unit 8\n70 cancel unit 8\n\
+                    280 placing building 12\n300 place building 12 1307\n";
+        let log = CommandLog::parse(text).unwrap();
+        assert_eq!(
+            log.at(10)[0],
+            Command::Sidebar(Construction::Start, BuildKind::Infantry, 0)
+        );
+        assert_eq!(log.at(300)[0], Command::Place(12, 1307));
+        assert_eq!(CommandLog::parse(&log.to_string()).unwrap(), log);
+        for bad in [
+            "10 build tree 0",
+            "10 build unit",
+            "10 place unit 8 1300",
+            "10 place building 12",
+        ] {
+            assert!(CommandLog::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
