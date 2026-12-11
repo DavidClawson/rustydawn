@@ -88,6 +88,13 @@ enum Command {
         /// down shows its placement cursor with its corner on this cell.
         #[arg(long, requires = "screen")]
         cursor: Option<u16>,
+        /// For `--screen`: the sidebar's Repair or Sell mode is on, its
+        /// button lit, with its cursor over the cell `--mouse` names.
+        #[arg(long, requires = "mouse", value_parser = ["repair", "sell"])]
+        mode: Option<String>,
+        /// For `--mode`: the cell the mouse is over.
+        #[arg(long, requires = "mode")]
+        mouse: Option<u16>,
         /// Save what the player hears as a WAV file: the original's mixer,
         /// at the default game speed, with the whole map on screen.
         #[arg(long)]
@@ -233,6 +240,8 @@ fn main() -> Result<()> {
             screen,
             view,
             cursor,
+            mode,
+            mouse,
             sound,
             sounds,
         } => {
@@ -265,6 +274,14 @@ fn main() -> Result<()> {
                     path: p,
                     view,
                     cursor,
+                    mode: mode.as_deref().zip(mouse).map(|(m, cell)| {
+                        let mode = if m == "repair" {
+                            td_sim::click::Mode::Repair
+                        } else {
+                            td_sim::click::Mode::Sell
+                        };
+                        (mode, cell)
+                    }),
                 }),
                 sound.as_deref(),
                 sounds,

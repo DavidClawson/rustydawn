@@ -131,7 +131,7 @@ impl Product {
 
     /// What it costs (`Cost_Of`, and, with every house's cost bias 1, a
     /// factory's starting balance).
-    fn cost(self) -> i32 {
+    pub(crate) fn cost(self) -> i32 {
         i32::from(match self {
             Product::Infantry(c) => c.cost,
             Product::Unit(c) => c.cost,

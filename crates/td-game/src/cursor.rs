@@ -41,6 +41,10 @@ fn control(cursor: Cursor) -> Control {
         Cursor::Deploy => (53, 9, 4, (15, 12)),
         Cursor::CanSelect => (12, 6, 4, (15, 12)),
         Cursor::CanAttack => (18, 8, 4, (15, 12)),
+        Cursor::Repair => (29, 24, 2, (15, 12)),
+        Cursor::NoRepair => (126, 1, 0, (15, 12)),
+        Cursor::Sell => (62, 24, 2, (15, 12)),
+        Cursor::NoSell => (125, 1, 0, (15, 12)),
     };
     Control {
         start,
@@ -90,7 +94,12 @@ fn small_control(cursor: Cursor) -> Control {
         Cursor::NoMove => small(27, 1, 0, (15, 12)),
         Cursor::CanMove => small(26, 1, 0, (15, 12)),
         Cursor::CanAttack => small(140, 8, 4, (15, 12)),
-        Cursor::Deploy | Cursor::CanSelect => control(cursor),
+        Cursor::Deploy
+        | Cursor::CanSelect
+        | Cursor::Repair
+        | Cursor::NoRepair
+        | Cursor::Sell
+        | Cursor::NoSell => control(cursor),
     }
 }
 
@@ -259,7 +268,7 @@ fn update_cursor(
                 }
             }
             (None, Some(RadarSpot::Edge), _) => Shape::Click(Cursor::Normal),
-            (None, None, Some(pixel)) => Shape::Click(game.hover(pixel)),
+            (None, None, Some(pixel)) => Shape::Click(game.hover(pixel, sidebar.view.mode)),
             (None, None, None) => Shape::Click(Cursor::Normal),
         },
         // The original hides the mouse while the banner is up.

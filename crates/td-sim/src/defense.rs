@@ -707,14 +707,23 @@ impl World {
 const ANIM_FBALL1: i8 = 0;
 
 impl World {
-    /// Clears away a destroyed building: it stops using and making power and
-    /// comes off the map, taking its concrete with it, then leaves its
-    /// rubble, and is gone.
+    /// Clears away a destroyed building: it comes off the map, then leaves
+    /// its rubble, and is gone.
     ///
-    /// port: BUILDING.CPP BuildingClass::AI (Strength 0), BuildingClass::Limbo,
-    /// OBJECT.CPP ObjectClass::Limbo, BuildingClass::Mark (MARK_UP), SMUDGE.CPP
-    /// SmudgeClass::Disown, BuildingClass::~BuildingClass
+    /// port: BUILDING.CPP BuildingClass::AI (Strength 0),
+    /// BuildingClass::~BuildingClass
     pub(crate) fn building_crumble(&mut self, id: usize) {
+        self.building_limbo(id);
+        self.drop_debris(id);
+        self.buildings.free(id);
+    }
+
+    /// Takes a building off the map: it stops using and making power, lets
+    /// go of everything, and takes its concrete with it.
+    ///
+    /// port: BUILDING.CPP BuildingClass::Limbo, OBJECT.CPP ObjectClass::Limbo,
+    /// BuildingClass::Mark (MARK_UP), SMUDGE.CPP SmudgeClass::Disown
+    pub(crate) fn building_limbo(&mut self, id: usize) {
         let object = ObjectRef::Building(id);
         let b = &self.buildings[id];
         // BuildingClass::Limbo.
@@ -762,13 +771,12 @@ impl World {
         if let Some(at) = self.logic.iter().position(|&o| o == object) {
             self.logic.remove(at);
         }
-        self.drop_debris(id);
-        self.buildings.free(id);
     }
 
     /// What's left of a destroyed building, cell by cell: sometimes a
     /// survivor, who runs and then hunts (or guards, for the player); smoke
-    /// half the time; and a scorch mark or a crater.
+    /// half the time; and a scorch mark or a crater. A building sold before
+    /// it was destroyed has already let its crew out.
     ///
     /// Not ported yet: Dr. Chan in the Nod mission, and the survivors who
     /// attack whoever planted the explosives that blew the building up
@@ -793,14 +801,14 @@ impl World {
             let at = cell_coord(newcell);
             // (The house isn't about to blow up: winning and losing aren't
             // ported.)
-            if self.rand.irandom(0, odds) == 1 {
+            if !self.buildings[id].is_survivorless && self.rand.irandom(0, odds) == 1 {
                 let crew = self.building_crew_type(id);
                 let crew = td_data::InfantryType::get(crew).expect("crew types exist");
-                debug_assert!(
-                    !crew.is_civilian,
-                    "technicians from buildings aren't ported"
-                );
                 if let Some(i) = self.create_infantry(crew, house) {
+                    // A civilian from a building that can be built is one
+                    // of its technicians.
+                    self.infantry[i].is_technician =
+                        self.buildup_art[class.id as usize] && crew.is_civilian;
                     if self.infantry_unlimbo(i, at, crate::dir::DIR_N, true) {
                         let max = i32::from(self.infantry[i].class().strength);
                         self.infantry[i].strength = self.rand.irandom(5, max) as i16;
@@ -839,7 +847,7 @@ impl World {
     /// silo), and any civilian from a neutral one.
     ///
     /// An engineer sometimes runs out of the player's construction yard.
-    fn building_crew_type(&mut self, id: usize) -> i8 {
+    pub(crate) fn building_crew_type(&mut self, id: usize) -> i8 {
         const E1: i8 = 0;
         // The engineer, E6 in scenarios (C++ `INFANTRY_E7`).
         const E7: i8 = 5;

@@ -104,9 +104,12 @@ typedef void(__cdecl *ClearSelectionFn)(uint64_t);
 typedef void(__cdecl *UnitRequestFn)(int, uint64_t);
 typedef void(__cdecl *InputFn)(int, unsigned char, uint64_t, int, int, int, int);
 typedef void(__cdecl *SidebarFn)(int, uint64_t, int, int, short, short);
+typedef void(__cdecl *StructureFn)(int, uint64_t, int);
 
 /* DLLInterface.h InputRequestEnum. */
-enum { INPUT_REQUEST_COMMAND_AT_POSITION = 9 };
+enum { INPUT_REQUEST_SELL_AT_POSITION = 7, INPUT_REQUEST_COMMAND_AT_POSITION = 9 };
+/* DLLInterface.h StructureRequestEnum. */
+enum { INPUT_STRUCTURE_REPAIR = 2, INPUT_STRUCTURE_SELL = 4 };
 
 /* DLLInterface.h DllObjectTypeEnum and UnitRequestEnum. */
 enum { DLL_INFANTRY = 1, DLL_UNIT = 2, DLL_AIRCRAFT = 3, DLL_BUILDING = 4 };
@@ -172,6 +175,11 @@ static int read_commands(const char *path)
                      : strcmp(kind, "building") == 0 ? DLL_BUILDING
                                                      : 0;
             ok = ok && c.kind != 0;
+        } else if (ok && (strcmp(c.verb, "repair") == 0 || strcmp(c.verb, "sell") == 0)) {
+            /* repair building ID, sell building ID, sell wall CELL. */
+            ok = fields == 4 && (strcmp(kind, "building") == 0 ||
+                                 (strcmp(c.verb, "sell") == 0 && strcmp(kind, "wall") == 0));
+            c.kind = strcmp(kind, "wall") == 0 ? 0 : DLL_BUILDING;
         } else if (ok && (strcmp(c.verb, "build") == 0 || strcmp(c.verb, "hold") == 0 ||
                           strcmp(c.verb, "cancel") == 0 || strcmp(c.verb, "placing") == 0 ||
                           strcmp(c.verb, "place") == 0)) {
@@ -409,7 +417,8 @@ static void usage(void)
             "  --commands   a command log (td_sim::command): lines of `TICKS COMMAND`, e.g.\n"
             "               `30 select unit 0`, `30 guard`, `60 stop`, `61 clear`, `90 scatter`, `90 move 1428`, `95 click unit 3`;\n"
             "               and the sidebar's: `100 build infantry 0` (KIND TYPE), `hold`, `cancel`, `placing building 14`,\n"
-            "               `place building 14 1500` (TYPE CELL)\n"
+            "               `place building 14 1500` (TYPE CELL); `repair building 3`, `sell building 3`,\n"
+            "               `sell wall 1500` (CELL)\n"
             "  --dump       with each printed tick, the first BYTES bytes of one object's memory in\n"
             "               the game (KIND as listed: INF, UNIT, AIR, BLDG), for finding fields that\n"
             "               the export doesn't show\n"
@@ -553,8 +562,9 @@ int main(int argc, char **argv)
     UnitRequestFn unit_request = (UnitRequestFn)GetProcAddress(dll, "CNC_Handle_Unit_Request");
     InputFn input = (InputFn)GetProcAddress(dll, "CNC_Handle_Input");
     SidebarFn sidebar = (SidebarFn)GetProcAddress(dll, "CNC_Handle_Sidebar_Request");
+    StructureFn structure = (StructureFn)GetProcAddress(dll, "CNC_Handle_Structure_Request");
     if (!version || !add_mod_path || !init || !start || !start_custom || !advance || !state || !select_object ||
-        !clear_selection || !unit_request || !input || !sidebar) {
+        !clear_selection || !unit_request || !input || !sidebar || !structure) {
         fprintf(stderr, "missing CNC_* exports\n");
         return 1;
     }
@@ -643,6 +653,15 @@ int main(int argc, char **argv)
                 short x = (short)(c->cell % 64 - (map_x - 1));
                 short y = (short)(c->cell / 64 - (map_y - 1));
                 sidebar(SIDEBAR_REQUEST_PLACE, 0, c->kind, c->id, x, y);
+            } else if (strcmp(c->verb, "repair") == 0) {
+                structure(INPUT_STRUCTURE_REPAIR, 0, c->id);
+            } else if (strcmp(c->verb, "sell") == 0 && c->kind == DLL_BUILDING) {
+                structure(INPUT_STRUCTURE_SELL, 0, c->id);
+            } else if (strcmp(c->verb, "sell") == 0) {
+                /* sell wall CELL: a sell click on the cell's centre. */
+                int px = (c->id % 64 - map_x) * 24 + 12;
+                int py = (c->id / 64 - map_y) * 24 + 12;
+                input(INPUT_REQUEST_SELL_AT_POSITION, 0, 0, px, py, 0, 0);
             } else if (strcmp(c->verb, "move") == 0) {
                 int px = (c->id % 64 - map_x) * 24 + 12;
                 int py = (c->id / 64 - map_y) * 24 + 12;

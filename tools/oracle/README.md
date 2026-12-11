@@ -151,7 +151,10 @@ listed.
   `CNC_Handle_Sidebar_Request`: `build`, `hold` and `cancel KIND TYPE`,
   `placing building TYPE` (picking up a finished building) and `place
   building TYPE CELL` (setting it down; the driver counts the cell from the
-  corner of the map's border, as the DLL does). The first selection of a game plays a voice reply whose pick
+  corner of the map's border, as the DLL does). `repair building ID` and
+  `sell building ID` go through `CNC_Handle_Structure_Request`, and `sell
+  wall CELL` is a sell click on the middle of the cell (`CNC_Handle_Input`
+  with `INPUT_REQUEST_SELL_AT_POSITION`). The first selection of a game plays a voice reply whose pick
   moves `Sim_Random`, so rustydawn keeps that draw too.
 - **Single player only.** Campaign maps start through
   `CNC_Start_Instance_Variation`, test maps through `CNC_Start_Custom_Instance`.

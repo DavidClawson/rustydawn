@@ -122,7 +122,10 @@ fn records(world: &World, art: &TheaterArt) -> Vec<Record> {
                     .object(Art::Building(b.btype))
                     .map_or(0, |s| s.frame_count());
                 // The building's own shape comes first.
-                let shape = building_sprites(b, frames, world.silo_level(b.house)).first().map_or(0, |s| s.frame);
+                let buildup = world.buildup_anims[b.btype as usize];
+                let shape = building_sprites(b, frames, world.silo_level(b.house), buildup)
+                    .first()
+                    .map_or(0, |s| s.frame);
                 Record {
                     kind: BUILDING,
                     name: b.class().name,
@@ -432,12 +435,15 @@ pub struct Screen<'a> {
     pub view: Option<u16>,
     /// Where a waiting building's placement cursor shows.
     pub cursor: Option<u16>,
+    /// The Repair or Sell mode, and the cell the mouse is over.
+    pub mode: Option<(td_sim::click::Mode, u16)>,
 }
 
 /// The 1995 game's screen: the map under the tab bar from the view's cell
 /// (kept over the map), and the sidebar (settled, as if it had been out a
 /// while, its radar open if the player has one); with a waiting building's
-/// placement cursor, if asked.
+/// placement cursor, if asked; or in the Repair or Sell mode, with its
+/// cursor.
 fn save_screen(
     data: &mut GameData,
     world: &World,
@@ -452,6 +458,7 @@ fn save_screen(
     for _ in 0..240 {
         view.ai(world);
     }
+    view.mode = screen.mode.map(|(mode, _)| mode);
     let mut rgba = vec![0u8; (w * h * 4) as usize];
     for p in rgba.chunks_mut(4) {
         p[3] = 255;
@@ -501,6 +508,31 @@ fn save_screen(
     for (to, from) in rgba.chunks_mut(4).zip(over.chunks(4)) {
         if from[3] != 0 {
             to.copy_from_slice(from);
+        }
+    }
+    // The mode's cursor (its first frame), its hotspot on the cell's middle.
+    // port: MOUSE.CPP MouseClass::MouseControl (MOUSE_REPAIR to
+    // MOUSE_NO_SELL_BACK)
+    if let Some((mode, cell)) = screen.mode {
+        use td_sim::click::Cursor;
+        let frame = match world.mode_click(mode, td_sim::coord::cell_coord(cell)).0 {
+            Cursor::Repair => 29,
+            Cursor::Sell => 62,
+            Cursor::NoSell => 125,
+            _ => 126,
+        };
+        let shapes = td_formats::shape_block::parse_shape_block(&data.read("MOUSE.SHP")?)?;
+        let shape = &shapes[frame];
+        let (cx, cy) = (i32::from(cell % 64), i32::from(cell / 64));
+        let x0 = left + (cx - b.x) * 24 + 12 - ox as i32 - 15;
+        let y0 = top + (cy - b.y) * 24 + 12 - oy as i32 - 12;
+        let colours = art.palette.to_rgba(&shape.pixels, true);
+        for (i, from) in colours.chunks(4).enumerate() {
+            let (x, y) = (x0 + (i % shape.width) as i32, y0 + (i / shape.width) as i32);
+            if from[3] != 0 && (0..w).contains(&x) && (0..h).contains(&y) {
+                let to = ((y * w + x) * 4) as usize;
+                rgba[to..to + 4].copy_from_slice(from);
+            }
         }
     }
     crate::shapes::write_png(screen.path, w as u32, h as u32, &rgba)

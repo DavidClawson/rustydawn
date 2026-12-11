@@ -26,6 +26,10 @@
 //! 90 build building 12
 //! 400 placing building 12
 //! 400 place building 12 1307
+//! # Building 3 is repaired, building 4 sold, and the wall at 1500 sold.
+//! 500 repair building 3
+//! 500 sell building 4
+//! 500 sell wall 1500
 //! ```
 //!
 //! port: DLLInterface.cpp (CNC_Select_Object, CNC_Clear_Object_Selection,
@@ -79,6 +83,14 @@ pub enum Command {
     /// Puts the finished building of that type down with its corner at the
     /// cell (`SIDEBAR_REQUEST_PLACE`).
     Place(i8, CellNumber),
+    /// Starts or stops repairing one of the player's buildings
+    /// (`INPUT_STRUCTURE_REPAIR`).
+    Repair(usize),
+    /// Sells one of the player's buildings (`INPUT_STRUCTURE_SELL`).
+    Sell(usize),
+    /// Sells the player's wall in the cell, clicked in its middle
+    /// (`INPUT_REQUEST_SELL_AT_POSITION`).
+    SellWall(CellNumber),
 }
 
 /// An order on its way to an object.
@@ -172,6 +184,12 @@ impl World {
             }
             Command::Sidebar(action, kind, id) => self.construction(action, kind, id),
             Command::Place(id, cell) => self.place(id, cell),
+            Command::Repair(id) => self.request_repair(id),
+            Command::Sell(id) => self.request_sell(id),
+            Command::SellWall(cell) => {
+                let player = self.scenario.player;
+                self.sell_wall(player, cell);
+            }
         }
     }
 
@@ -673,6 +691,18 @@ impl CommandLog {
                     };
                     Command::Sidebar(action, kind, id)
                 }
+                "repair" | "sell" => {
+                    let what = words.next();
+                    let number = words.next().and_then(|w| w.parse::<usize>().ok());
+                    match (verb, what, number) {
+                        ("repair", Some("building"), Some(id)) => Command::Repair(id),
+                        ("sell", Some("building"), Some(id)) => Command::Sell(id),
+                        ("sell", Some("wall"), Some(cell)) if cell < MAP_CELL_TOTAL => {
+                            Command::SellWall(cell as CellNumber)
+                        }
+                        _ => return Err(fail("expected `building N` or (to sell) `wall CELL`")),
+                    }
+                }
                 "clear" => Command::ClearSelection,
                 "guard" => Command::Guard,
                 "stop" => Command::Stop,
@@ -740,6 +770,9 @@ impl fmt::Display for Command {
                 write!(f, "{verb} {} {id}", kind_word(*kind))
             }
             Command::Place(id, cell) => write!(f, "place building {id} {cell}"),
+            Command::Repair(id) => write!(f, "repair building {id}"),
+            Command::Sell(id) => write!(f, "sell building {id}"),
+            Command::SellWall(cell) => write!(f, "sell wall {cell}"),
         }
     }
 }
@@ -910,6 +943,29 @@ mod tests {
         assert_eq!(log.at(90)[1], Command::Move(1428));
         assert_eq!(log.at(30)[1], Command::Select(ObjectRef::Infantry(4)));
         assert_eq!(CommandLog::parse(&log.to_string()).unwrap(), log);
+    }
+
+    #[test]
+    fn repair_and_sell_logs_round_trip() {
+        let text = "10 repair building 3\n10 sell building 4\n12 sell wall 1500\n";
+        let log = CommandLog::parse(text).unwrap();
+        assert_eq!(
+            log.entries,
+            [
+                (10, Command::Repair(3)),
+                (10, Command::Sell(4)),
+                (12, Command::SellWall(1500))
+            ]
+        );
+        assert_eq!(log.to_string(), text);
+        for bad in [
+            "1 repair wall 1500",
+            "1 sell unit 2",
+            "1 sell wall 99999",
+            "1 repair building",
+        ] {
+            assert!(CommandLog::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

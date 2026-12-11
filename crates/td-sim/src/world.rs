@@ -151,6 +151,9 @@ pub struct World {
     /// (C++ `Anims[BSTATE_CONSTRUCTION]`, as BuildingTypeClass::One_Time
     /// sets it).
     pub buildup_anims: Vec<td_data::BuildingAnim>,
+    /// Which building types have going-up art (C++ `Get_Buildup_Data`):
+    /// only they can be sold.
+    pub buildup_art: Vec<bool>,
     /// The ground layer (C++ `Map.Layer[LAYER_GROUND]`): draw order, and the order
     /// objects are listed in the digest.
     pub layer: Layer,
@@ -248,6 +251,7 @@ impl World {
                 .iter()
                 .map(|b| b.anims[td_data::BSTATE_CONSTRUCTION])
                 .collect(),
+            buildup_art: vec![false; td_data::BUILDINGS.len()],
             layer: Layer::new(),
             air_layer: Vec::new(),
             top_layer: Vec::new(),
@@ -344,6 +348,7 @@ impl World {
         // port: BDATA.CPP BuildingTypeClass::One_Time (BuildupData)
         for (id, anim) in world.buildup_anims.iter_mut().enumerate() {
             if let Some(count) = art.buildup_frames(id as i8) {
+                world.buildup_art[id] = true;
                 let count = count as i16;
                 let rate = if count != 0 {
                     5 * crate::logic::TICKS_PER_SECOND as i16 / count

@@ -45,6 +45,8 @@ pub struct TheaterArt {
     infantry: Vec<Option<Shp>>,
     wake: Option<Shp>,
     war_factory_door: Option<Shp>,
+    /// `SELECT.SHP`: the repair wrench.
+    select: Option<Shp>,
     /// `NAMEMAKE.SHP`: a building going up. Not every building has one.
     buildups: Vec<Option<Shp>>,
     anims: Vec<Option<Shp>>,
@@ -156,8 +158,17 @@ impl TheaterArt {
         )?;
         let units = objects(UNITS.iter().map(|u| format!("{}.SHP", u.name)).collect())?;
         let infantry = objects(INFANTRY.iter().map(|i| format!("{}.SHP", i.name)).collect())?;
-        let mut extras = objects(vec!["WAKE.SHP".into(), "WEAP2.SHP".into()])?.into_iter();
-        let (wake, war_factory_door) = (extras.next().flatten(), extras.next().flatten());
+        let mut extras = objects(vec![
+            "WAKE.SHP".into(),
+            "WEAP2.SHP".into(),
+            "SELECT.SHP".into(),
+        ])?
+        .into_iter();
+        let (wake, war_factory_door, select) = (
+            extras.next().flatten(),
+            extras.next().flatten(),
+            extras.next().flatten(),
+        );
         let anims = objects(ANIMS.iter().map(|a| format!("{}.SHP", a.name)).collect())?;
         let aircraft = objects(AIRCRAFT.iter().map(|a| format!("{}.SHP", a.name)).collect())?;
         let mut rotors = objects(vec!["RROTOR.SHP".into(), "LROTOR.SHP".into()])?.into_iter();
@@ -206,6 +217,7 @@ impl TheaterArt {
             infantry,
             wake,
             war_factory_door,
+            select,
             buildups,
             anims,
             missing_objects,
@@ -257,6 +269,7 @@ impl TheaterArt {
             Art::Infantry(id) => Self::shape(&self.infantry, id),
             Art::Wake => self.wake.as_ref(),
             Art::WarFactoryDoor => self.war_factory_door.as_ref(),
+            Art::Select => self.select.as_ref(),
             Art::BuildUp(id) => Self::shape(&self.buildups, id),
             Art::Anim(id) => Self::shape(&self.anims, id),
         }
@@ -555,7 +568,8 @@ fn draw_object(page: &mut Page, map: &World, art: &TheaterArt, object: ObjectRef
                 let frames = art
                     .object(Art::Building(b.btype))
                     .map_or(0, |s| s.frame_count());
-                for sprite in building_sprites(b, frames, map.silo_level(b.house)) {
+                let buildup = map.buildup_anims[b.btype as usize];
+                for sprite in building_sprites(b, frames, map.silo_level(b.house), buildup) {
                     page.draw_sprite(art, &sprite);
                 }
             }

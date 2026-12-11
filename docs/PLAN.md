@@ -1353,8 +1353,9 @@ are parked in `docs/IDEAS.md` until one is taken up.
     "unable to comply" for a picture whose kind is already being built,
     where the DLL is silent.
   - `td-headless run --screen FILE` saves the screen at the end of a run.
-  - Not yet: the radar map, Repair, Sell, the Options menu, the help text
-    under the mouse, aircraft, the primary factory, the special weapons.
+  - Not yet: the Options menu, the help text under the mouse, aircraft,
+    the primary factory, the special weapons. (The radar, Repair and Sell
+    follow.)
 - **The radar (2026-12-10):**
   - `td_assets::radar`, from RADAR.CPP: with a Communications Center (or
     Advanced) and the power for it, the radar opens (its frame's animation,
@@ -1378,3 +1379,38 @@ are parked in `docs/IDEAS.md` until one is taken up.
     buildable until mission 3, so the original never shows it. Vanilla
     Conquer starts on the whole map instead; that could be an option.
   - Not yet: the multiplayer player-names page.
+- **Repair and Sell (2026-12-10):**
+  - `td_sim::sell`, from BUILDING.CPP: a damaged building being repaired
+    gets 5 points back every 15 frames, paid for as it goes, its wrench
+    blinking (`SELECT.SHP`); a click switches it on or off (`Repair`, with
+    the click or scold the player hears). A building sold (`Sell_Back`,
+    `Mission_Deconstruction`) waits for anything docked to leave, lets its
+    crew out (one per 200 credits it cost, one to five, at most one
+    engineer; civilians are its technicians), makes the money-pile sound,
+    plays its going-up animation backwards and is gone: counted as lost,
+    the house paid half its price (all of it for the computer). If it is
+    destroyed meanwhile, nobody else runs out. A wall sold pays half its
+    price at once and its neighbours reconnect (`Sell_Wall`); walls placed
+    as structures now own their cells, as `OverlayClass::Mark`'s `ToOwn`
+    has it. Only kinds with going-up art can be sold, never the hospital
+    (`is_unsellable`, now generated), nor a refinery with its harvester
+    inside.
+  - The computer now sells a badly damaged building it can't afford to
+    mend, when angry (more often in later missions), except GDI's last
+    mission's temple; it used to stop there.
+  - The commands are the DLL's: `CNC_Handle_Structure_Request` repairs
+    only what can be repaired, but sells any building of the player's
+    (the interface checks `Can_Demolish`), and `INPUT_REQUEST_SELL_AT_POSITION`
+    sells a wall. The command log has `repair building ID`, `sell building
+    ID` and `sell wall CELL`; `SELL.INI` checks them against the real game,
+    sound for sound.
+  - On screen: the Repair and Sell buttons are toggles, pressed while
+    their mode is on (`Repair_Mode_Control`, `Sell_Mode_Control`: not
+    while a building is picked up, nor with no buildings; coming on, they
+    empty the selection). In a mode the cursor is the wrench or the dollar
+    sign, crossed out where a click would do nothing (`Mouse_Left_Up`); a
+    left click repairs or sells, a right click on the map ends the mode,
+    and selling the last building ends the Sell mode.
+  - Not yet: selling a vehicle on the repair bay (nothing docks with it
+    yet), a construction yard folding back into an MCV (an option the
+    campaign leaves off), and building walls from the sidebar.

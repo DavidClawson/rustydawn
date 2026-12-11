@@ -18,11 +18,18 @@
 //!   concrete apron (bib) and all, from the cell under the mouse down and
 //!   right: white where it may, red where not. Left click puts it there,
 //!   right click puts it back.
+//! - The Repair and Sell buttons switch their mode on and off (not while a
+//!   building is picked up, nor with no buildings), emptying the selection.
+//!   In it a left click on one of the player's buildings repairs it (or
+//!   stops repairing it), or sells it or a wall; a right click on the map
+//!   ends the mode. Selling the last building ends the Sell mode.
 //!
 //! port: SIDEBAR.CPP StripClass::SelectClass::Action (what a click on a
 //! picture does), SidebarClass::AI (the Tab key), TAB.CPP TabClass
 //! (the Sidebar tab); DISPLAY.CPP DisplayClass::Set_Cursor_Pos (the
-//! footprint under the mouse), Mouse_Right_Press (putting it back);
+//! footprint under the mouse), Mouse_Right_Press (putting it back, ending
+//! a mode), Repair_Mode_Control, Sell_Mode_Control; HOUSE.CPP
+//! HouseClass::AI (Sell mode with no buildings left);
 //! RADAR.CPP RadarClass::TacticalClass::Action (clicks on the radar)
 
 use bevy::asset::RenderAssetUsages;
@@ -37,7 +44,7 @@ use td_assets::sidebar::{Hit, SCREEN_H, SidebarArt, SidebarView};
 use td_assets::ui::Canvas;
 use td_data::BuildKind;
 use td_formats::IconSet;
-use td_sim::click::Cursor;
+use td_sim::click::{Cursor, Mode};
 use td_sim::command::Command;
 use td_sim::coord::cell_coord;
 use td_sim::map::CellNumber;
@@ -73,7 +80,7 @@ pub struct Sidebar {
     pub zone: Option<CellNumber>,
     /// The game tick the interface last moved on.
     seen: u32,
-    dirty: bool,
+    pub(crate) dirty: bool,
 }
 
 impl Sidebar {
@@ -243,6 +250,12 @@ fn follow_game(game: Res<Game>, mut sidebar: ResMut<Sidebar>, mut ui_sounds: Res
         sidebar.seen = ticks;
         sidebar.dirty = true;
     }
+    // No buildings left, nothing to sell.
+    let player = game.world.scenario.player as usize;
+    if sidebar.view.mode == Some(Mode::Sell) && game.world.bscan[player] == 0 {
+        sidebar.view.mode = None;
+        sidebar.dirty = true;
+    }
     if sidebar.placing.is_some() && game.world.pending_building().is_none() {
         sidebar.placing = None;
         sidebar.zone = None;
@@ -298,6 +311,8 @@ fn input(
                 sidebar.view.radar.toggle_zoom();
                 sidebar.view.pressed = Some(hit);
             }
+            Hit::RepairButton => mode_control(&mut sidebar, &mut game, Mode::Repair),
+            Hit::SellButton => mode_control(&mut sidebar, &mut game, Mode::Sell),
             Hit::Cameo(column, slot) => {
                 left_click(&mut sidebar, &mut game, &mut ui_sounds, column, slot)
             }
@@ -309,6 +324,25 @@ fn input(
         && let Hit::Cameo(column, slot) = hit
     {
         right_click(&mut sidebar, &mut game, column, slot);
+    }
+}
+
+/// The Repair or Sell button: switches its mode on (the other off), or off.
+/// Nothing changes while a building is picked up, and a mode only comes on
+/// if the player has a building; coming on, it empties the selection.
+///
+/// port: DISPLAY.CPP DisplayClass::Repair_Mode_Control,
+/// DisplayClass::Sell_Mode_Control (-1)
+fn mode_control(sidebar: &mut Sidebar, game: &mut Game, mode: Mode) {
+    if sidebar.placing.is_some() {
+        return;
+    }
+    let player = game.world.scenario.player as usize;
+    if sidebar.view.mode != Some(mode) && game.world.bscan[player] != 0 {
+        sidebar.view.mode = Some(mode);
+        game.pending.push(Command::ClearSelection);
+    } else {
+        sidebar.view.mode = None;
     }
 }
 

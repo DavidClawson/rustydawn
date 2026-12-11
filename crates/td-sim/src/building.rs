@@ -98,6 +98,9 @@ pub struct Building {
     /// The repair wrench, blinking on and off with each step (C++
     /// `IsWrenchVisible`).
     pub is_wrench_visible: bool,
+    /// Sold, its crew already out: nobody runs out of it if it is destroyed
+    /// now (C++ `IsSurvivorless`).
+    pub is_survivorless: bool,
 }
 
 impl Building {
@@ -141,6 +144,7 @@ impl Building {
             placement_delay: Countdown::new(frame, 0),
             is_repairing: false,
             is_wrench_visible: false,
+            is_survivorless: false,
         }
     }
 }
@@ -296,8 +300,13 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
             if legal_placement(class, origin, &bounds)
                 && let Some(wall) = OverlayType::from_name(class.name)
             {
-                // Walls never fail to mark down; only concrete can.
+                // Walls never fail to mark down; only concrete can. The
+                // house owns the cell, so it can sell the wall.
+                // port: OVERLAY.CPP OverlayClass::Mark (`ToOwn`)
                 let _ = overlay::mark_down(&mut world.cells, wall, cell);
+                if world.cells[usize::from(cell)].overlay == wall.id {
+                    world.cells[usize::from(cell)].owner = Some(house);
+                }
             }
             continue;
         }

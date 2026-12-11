@@ -58,22 +58,6 @@ use crate::world::World;
 pub const TICKS_PER_SECOND: i32 = 15;
 
 impl World {
-    /// Starts a building's repair, if it isn't already under way (the
-    /// player would hear a click, or a scolding for one already whole).
-    ///
-    /// port: BUILDING.CPP BuildingClass::Repair (1)
-    pub(crate) fn building_start_repair(&mut self, id: usize) {
-        let b = &mut self.buildings[id];
-        if b.is_repairing {
-            return;
-        }
-        b.is_repairing = true;
-        if b.strength != b.class().max_strength as i16 {
-            // (It flashes for the player.)
-            b.is_wrench_visible = true;
-        }
-    }
-
     /// Every thinking object's turn, in placement order. An object that removes
     /// others makes the walk step back so none is skipped.
     ///
@@ -491,10 +475,10 @@ impl World {
 
     /// A building's turn: its animation, its missions, reloading, its power
     /// output following its strength, the obelisk's charge, and a turret
-    /// turning. A destroyed building crumbles once its countdown runs out.
+    /// turning; a damaged one being repaired; the computer's repairing or
+    /// selling. A destroyed building crumbles once its countdown runs out.
     ///
-    /// Not ported yet: selling, explosives going off, and the computer
-    /// selling.
+    /// Not ported yet: explosives going off.
     ///
     /// port: BUILDING.CPP BuildingClass::AI
     fn building_ai(&mut self, id: usize) {
@@ -542,6 +526,11 @@ impl World {
         }
 
         self.mission_ai(ObjectRef::Building(id));
+        // A building sold is gone. (The original carries on with the rest of
+        // its turn on the deleted object.)
+        if self.buildings.get(id).is_none() {
+            return;
+        }
         // TechnoClass::AI: the door, and reloading.
         let b = &mut self.buildings[id];
         b.door.ai();
@@ -636,8 +625,7 @@ impl World {
 
         // The computer repairs a badly damaged building if it can afford to,
         // and otherwise, if angry, may sell it off (more likely in later
-        // missions).
-        // Not ported yet: selling.
+        // missions). GDI's last mission keeps the temple standing.
         let b = &self.buildings[id];
         let house = b.house;
         if !self.is_human(house) && !building_up {
@@ -650,13 +638,16 @@ impl World {
             if class.is_repairable && b.health_ratio() <= ratio {
                 let ticked_off = b.arms.is_ticked_off;
                 if self.available_money(house) >= REPAIR_THRESHHOLD {
-                    self.building_start_repair(id);
+                    self.building_repair(id, crate::sell::Switch::On);
                 } else if ticked_off
                     && number > 2
                     && self.rand.irandom(0, 50) < number
                     && self.buildings[id].trigger.is_none()
+                    && !(number == 15
+                        && self.act_like(self.scenario.player) == crate::house::House::Good
+                        && class.name == "TMPL")
                 {
-                    debug_assert!(false, "the computer selling its buildings isn't ported");
+                    self.building_sell_back(id, crate::sell::Switch::On);
                 }
             }
             // A factory, once the house is started, builds what the house
@@ -774,11 +765,16 @@ impl World {
             Some(Mission::Repair) if let ObjectRef::Building(i) = object => {
                 self.building_mission_repair(i)
             }
+            Some(Mission::Deconstruction) if let ObjectRef::Building(i) = object => {
+                self.building_mission_deconstruction(i)
+            }
             // Not ported yet: MissionClass's own handlers sleep for 30 seconds.
             _ => TICKS_PER_SECOND * 30,
         };
-        // An MCV that unfolded is gone.
-        if matches!(object, ObjectRef::Unit(i) if self.units.get(i).is_none()) {
+        // An MCV that unfolded, or a building sold, is gone.
+        if matches!(object, ObjectRef::Unit(i) if self.units.get(i).is_none())
+            || matches!(object, ObjectRef::Building(i) if self.buildings.get(i).is_none())
+        {
             return;
         }
         if let Some(missions) = self.missions_mut(object) {

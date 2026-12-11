@@ -79,10 +79,18 @@ impl Game {
         )
     }
 
-    /// The cursor for a pointer over a pixel of the map picture.
-    pub fn hover(&mut self, pixel: Vec2) -> td_sim::click::Cursor {
+    /// The cursor for a pointer over a pixel of the map picture, in the
+    /// Repair or Sell mode if one is on.
+    pub fn hover(
+        &mut self,
+        pixel: Vec2,
+        mode: Option<td_sim::click::Mode>,
+    ) -> td_sim::click::Cursor {
         let coord = self.map_coord(pixel);
-        self.world.hover(coord)
+        match mode {
+            Some(mode) => self.world.mode_click(mode, coord).0,
+            None => self.world.hover(coord),
+        }
     }
 }
 
@@ -198,10 +206,10 @@ pub(crate) fn click(
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform, &Projection), With<MapCamera>>,
     map_view: Res<MapView>,
-    sidebar: Res<crate::sidebar::Sidebar>,
     images: Res<Assets<Image>>,
     map_image: Res<MapImage>,
     mut drag: ResMut<Drag>,
+    mut sidebar: ResMut<crate::sidebar::Sidebar>,
     mut game: ResMut<Game>,
 ) {
     // Once the mission is over, orders mean nothing.
@@ -220,6 +228,26 @@ pub(crate) fn click(
     let Some(world) = cursor_world(window, camera, camera_transform) else {
         return;
     };
+    // In the Repair or Sell mode, a right click on the map ends it, and a
+    // left click (never a band) repairs or sells what is under it.
+    if let Some(mode) = sidebar.view.mode {
+        drag.start = None;
+        if !map_view.over(window) || sidebar.placing.is_some() {
+            return;
+        }
+        if mouse.just_pressed(MouseButton::Right) {
+            sidebar.view.mode = None;
+            sidebar.dirty = true;
+        } else if mouse.just_released(MouseButton::Left)
+            && let Some(pixel) = map_pixel(world, size)
+        {
+            let coord = game.map_coord(pixel);
+            if let (_, Some(command)) = game.world.mode_click(mode, coord) {
+                game.pending.push(command);
+            }
+        }
+        return;
+    }
     // A press over the sidebar, or while putting a building down, isn't
     // the map's.
     if mouse.just_pressed(MouseButton::Left) && map_view.over(window) && sidebar.placing.is_none() {

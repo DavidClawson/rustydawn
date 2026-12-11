@@ -516,6 +516,8 @@ pub struct BuildingType {
     pub is_repairable: bool,
     /// Can't be damaged (C++ `IsImmune`).
     pub is_immune: bool,
+    /// Can't be sold back (C++ `is_unsellable`).
+    pub is_unsellable: bool,
     /// What it costs to build, in credits (C++ `cost`, `Cost`).
     pub cost: u16,
     /// The first campaign mission it can be built in (C++ `scenario`, `Scenario`).

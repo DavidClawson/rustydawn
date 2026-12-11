@@ -11,6 +11,29 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-10: Repair and Sell
+
+![GDI's damaged base in the second mission: the barracks under repair, with the Sell cursor over it](devlog/2026-12-10-repair-sell.png)
+
+The sidebar's last two buttons work. Press Repair, then click a damaged
+building of yours. It mends a little every second while a wrench blinks
+over it, and the cost comes out of your credits as it goes. Click it again
+to stop.
+
+Press Sell and the cursor becomes a dollar sign over anything you can
+sell. Click a building and its crew runs out, a soldier for every 200
+credits it cost. Then it folds back down, playing its construction
+animation in reverse, and you get half its price back. Walls sell too.
+A right click on the map leaves either mode.
+
+The computer uses the same rules. If it can't afford to mend a badly
+damaged building that has been attacked, it may now sell it off instead,
+as the original does.
+
+All of it matches the Remastered Collection's game code: a new test map
+repairs, sells and sells a wall, and the original and the port agree tick
+by tick, down to each click of a button and pile of cash.
+
 ## 2026-12-10: The radar
 
 ![A GDI base with the radar open, zoomed in on the base](devlog/2026-12-10-radar.png)
@@ -74,4 +97,4 @@ match. All but one of the test maps match it throughout. The campaign
 missions mostly match through their first thousand ticks, and a few known
 divergences are still being chased.
 
-Next: Repair and Sell, and the computer's bases.
+Next: the computer's bases.

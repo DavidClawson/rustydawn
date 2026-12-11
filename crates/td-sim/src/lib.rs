@@ -40,6 +40,7 @@ pub mod path;
 pub mod random;
 pub mod reinf;
 pub mod scenario;
+pub mod sell;
 pub mod shroud;
 pub mod sidebar;
 pub mod smudge;

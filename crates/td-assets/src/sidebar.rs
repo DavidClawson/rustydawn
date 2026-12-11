@@ -14,8 +14,11 @@
 //!
 //! The radar in the sidebar's top is [`crate::radar`]'s.
 //!
-//! Not yet: the Repair and Sell modes, the help text over a picture, and the
-//! special weapons.
+//! The Repair and Sell buttons each switch a mode of the mouse on or off
+//! (`mode`), and show pressed while it is on; what a click does in each is
+//! the simulation's (`td_sim::click::World::mode_click`).
+//!
+//! Not yet: the help text over a picture, and the special weapons.
 //!
 //! port: SIDEBAR.CPP (the 1995 SidebarClass and StripClass drawing and
 //! input), POWER.CPP PowerClass, TAB.CPP TabClass, CREDITS.CPP CreditClass,
@@ -73,9 +76,13 @@ const PIP_HOLDING: u16 = 4;
 /// `ShapeButtonClass` frames.
 const PRESSED_SHAPE: u16 = 1;
 const DISABLED_SHAPE: u16 = 2;
-/// The Map button's place (`SidebarClass::One_Time`: `Zoom`), as the
-/// 640-wide screen has it; its size is its shape's.
+/// The Repair, Sell (`Upgrade`) and Map (`Zoom`) buttons' places
+/// (`SidebarClass::One_Time`), as the 640-wide screen has them; each is
+/// its shape's size.
+const REPAIR_BUTTON: (i32, i32) = (484, 160);
+const SELL_BUTTON: (i32, i32) = (480 + 57, 160);
 const MAP_BUTTON: (i32, i32) = (480 + 110, 160);
+const BUTTON_SIZE: (i32, i32) = (49, 16);
 /// Colours (WWSTD.H `ColorType`).
 const BLACK: u8 = 12;
 const GREEN: u8 = 3;
@@ -233,6 +240,10 @@ pub enum Hit {
     Down(usize),
     /// The radar's window.
     Radar,
+    /// The Repair button.
+    RepairButton,
+    /// The Sell button.
+    SellButton,
     /// The Map button (zooms the radar).
     MapButton,
     /// Elsewhere on the sidebar.
@@ -413,6 +424,8 @@ pub struct SidebarView {
     /// A scroll button held down, drawn pressed.
     pub pressed: Option<Hit>,
     pub radar: crate::radar::RadarView,
+    /// The Repair or Sell mode, if one is on.
+    pub mode: Option<td_sim::click::Mode>,
 }
 
 impl SidebarView {
@@ -502,9 +515,15 @@ impl SidebarView {
             return Hit::Map;
         }
         let dx = width - SCREEN_W;
-        let (mx, my) = (MAP_BUTTON.0 + dx, MAP_BUTTON.1);
-        if (mx..mx + 49).contains(&x) && (my..my + 16).contains(&y) {
-            return Hit::MapButton;
+        for (place, hit) in [
+            (REPAIR_BUTTON, Hit::RepairButton),
+            (SELL_BUTTON, Hit::SellButton),
+            (MAP_BUTTON, Hit::MapButton),
+        ] {
+            let (bx, by) = (place.0 + dx, place.1);
+            if (bx..bx + BUTTON_SIZE.0).contains(&x) && (by..by + BUTTON_SIZE.1).contains(&y) {
+                return hit;
+            }
         }
         let (rx, ry) = (width - SIDEBAR_WIDTH + 16, RAD_Y + 7);
         if (rx..rx + 128).contains(&x) && (ry..ry + 128).contains(&y) {
@@ -581,8 +600,26 @@ impl SidebarView {
             for (column, strip) in self.strips.iter().enumerate() {
                 self.draw_strip(art, world, canvas, column, strip, dx);
             }
-            canvas.shape(&art.repair, 0, (484 + dx, 160), all, None);
-            canvas.shape(&art.sell, 0, (537 + dx, 160), all, None);
+            // Repair and Sell show pressed while held or while their mode
+            // is on.
+            for (shape, place, hit, mode) in [
+                (
+                    &art.repair,
+                    REPAIR_BUTTON,
+                    Hit::RepairButton,
+                    td_sim::click::Mode::Repair,
+                ),
+                (
+                    &art.sell,
+                    SELL_BUTTON,
+                    Hit::SellButton,
+                    td_sim::click::Mode::Sell,
+                ),
+            ] {
+                let on = self.mode == Some(mode) || self.pressed == Some(hit);
+                let frame = if on { PRESSED_SHAPE } else { 0 };
+                canvas.shape(shape, frame, (place.0 + dx, place.1), all, None);
+            }
             // Map: there's only something to zoom with the radar on.
             let map_frame = if !self.radar.active {
                 DISABLED_SHAPE
@@ -792,6 +829,13 @@ mod tests {
         assert_eq!(view.hit(w, x0 + dx + 5, 380), Hit::Up(0));
         assert_eq!(view.hit(w, x0 + dx + 40, 380), Hit::Down(0));
         assert_eq!(view.hit(w, w - 150, 100), Hit::Sidebar, "the radar");
+        // Repair, Sell and Map along the top, with gaps between.
+        assert_eq!(view.hit(w, 484 + dx, 160), Hit::RepairButton);
+        assert_eq!(view.hit(w, 484 + dx + 48, 175), Hit::RepairButton);
+        assert_eq!(view.hit(w, 535 + dx, 165), Hit::Sidebar);
+        assert_eq!(view.hit(w, 537 + dx, 165), Hit::SellButton);
+        assert_eq!(view.hit(w, 590 + dx, 165), Hit::MapButton);
+        assert_eq!(view.hit(w, 500 + dx, 176), Hit::Sidebar);
     }
 
     #[test]

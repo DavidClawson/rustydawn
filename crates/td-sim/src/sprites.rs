@@ -48,7 +48,12 @@ pub enum Art {
     LeftRotor,
     /// The shape of a projectile type (its `ini_name`).
     Bullet(u8),
+    /// `SELECT.SHP`: the selection boxes, and the repair wrench.
+    Select,
 }
+
+/// The wrench in `SELECT.SHP` (C++ `SELECT_WRENCH`).
+pub const SELECT_WRENCH: u16 = 2;
 
 /// One shape draw, centred on (`x`, `y`) in map pixels (SHAPE_CENTER).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -310,20 +315,28 @@ impl World {
     }
 }
 
-/// A building's shapes: the building, then (weapons factory only) its door.
-/// A building going up is drawn from its going-up shape, at its animation
-/// stage, and without the door.
-///
-/// Not ported yet: a building coming down plays its going-up shape
+/// A building's shapes: the building, then (weapons factory only) its
+/// door, then the wrench, blinking while it is repaired. A building going
+/// up is drawn from its going-up shape (`buildup`, its animation), at its
+/// animation stage, and without the door; a building being sold plays it
 /// backwards.
 ///
 /// port: BUILDING.CPP BuildingClass::Draw_It, BuildingClass::Remap_Table
-pub fn building_sprites(b: &Building, frame_count: u16, silo_level: u16) -> Vec<Sprite> {
+pub fn building_sprites(
+    b: &Building,
+    frame_count: u16,
+    silo_level: u16,
+    buildup: td_data::BuildingAnim,
+) -> Vec<Sprite> {
     let class = b.class();
     let at = coord_pixel(b.center_coord());
     let remap = b.house.remap(false);
     if b.bstate == Some(BSTATE_CONSTRUCTION) {
-        return vec![techno(Art::BuildUp(class.id), b.stage.stage, at, remap)];
+        let mut frame = i32::from(b.stage.stage);
+        if b.missions.current == Some(crate::mission::Mission::Deconstruction) {
+            frame = i32::from(buildup.start) + i32::from(buildup.count) - 1 - frame;
+        }
+        return vec![techno(Art::BuildUp(class.id), frame as u16, at, remap)];
     }
     let mut out = vec![techno(
         Art::Building(class.id),
@@ -335,6 +348,16 @@ pub fn building_sprites(b: &Building, frame_count: u16, silo_level: u16) -> Vec<
         let damaged = if b.health_ratio() < 0x0080 { 10 } else { 0 };
         let door = b.door.stage() + damaged;
         out.push(techno(Art::WarFactoryDoor, door, at, remap));
+    }
+    if b.is_repairing && b.is_wrench_visible {
+        out.push(Sprite {
+            art: Art::Select,
+            frame: SELECT_WRENCH,
+            x: at.0,
+            y: at.1,
+            remap: None,
+            ghost: Ghost::None,
+        });
     }
     out
 }
@@ -523,6 +546,12 @@ mod tests {
     use crate::infantry::STOPPING_COORD_ABS;
     use td_data::{BuildingType, InfantryType, UnitType};
 
+    const NO_ANIM: td_data::BuildingAnim = td_data::BuildingAnim {
+        start: 0,
+        count: 0,
+        rate: 0,
+    };
+
     /// A building that has just begun its idle animation.
     fn idle_stage(class: &BuildingType) -> crate::stage::Stage {
         let mut stage = crate::stage::Stage::default();
@@ -549,7 +578,7 @@ mod tests {
     #[test]
     fn buildings_draw_centred_in_red_for_nod() {
         let b = building("HAND", 0, 256);
-        let s = building_sprites(&b, 10, 0);
+        let s = building_sprites(&b, 10, 0, b.class().anims[0]);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].frame, 0);
         assert_eq!(s[0].remap.unwrap().name, "red");
@@ -581,12 +610,38 @@ mod tests {
 
     #[test]
     fn weapons_factory_draws_its_door() {
-        let s = building_sprites(&building("WEAP", 0, 256), 4, 0);
+        let s = building_sprites(&building("WEAP", 0, 256), 4, 0, NO_ANIM);
         assert_eq!(s.len(), 2);
         assert_eq!(s[1].art, Art::WarFactoryDoor);
         assert_eq!(s[1].frame, 0);
-        let s = building_sprites(&building("WEAP", 0, 100), 4, 0);
+        let s = building_sprites(&building("WEAP", 0, 100), 4, 0, NO_ANIM);
         assert_eq!((s[0].frame, s[1].frame), (1, 10));
+    }
+
+    #[test]
+    fn a_building_sold_goes_up_backwards_and_one_repaired_shows_a_wrench() {
+        // A going-up shape of 20 frames, at its fifth.
+        let buildup = td_data::BuildingAnim {
+            start: 0,
+            count: 20,
+            rate: 3,
+        };
+        let mut b = building("NUKE", 0, 256);
+        b.bstate = Some(BSTATE_CONSTRUCTION);
+        b.stage.stage = 4;
+        let s = building_sprites(&b, 7, 0, buildup);
+        assert_eq!((s[0].art, s[0].frame), (Art::BuildUp(b.btype), 4));
+        b.missions.current = Some(crate::mission::Mission::Deconstruction);
+        let s = building_sprites(&b, 7, 0, buildup);
+        assert_eq!(s[0].frame, 15);
+
+        let mut b = building("NUKE", 0, 100);
+        b.is_repairing = true;
+        assert_eq!(building_sprites(&b, 7, 0, buildup).len(), 1, "blinked off");
+        b.is_wrench_visible = true;
+        let s = building_sprites(&b, 7, 0, buildup);
+        assert_eq!((s[1].art, s[1].frame), (Art::Select, SELECT_WRENCH));
+        assert_eq!((s[1].x, s[1].y, s[1].remap), (s[0].x, s[0].y, None));
     }
 
     #[test]

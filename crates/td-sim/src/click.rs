@@ -66,6 +66,22 @@ pub enum Cursor {
     CanSelect,
     /// The targeting ring.
     CanAttack,
+    /// The wrench: repair this building (Repair mode).
+    Repair,
+    /// The wrench, crossed out: nothing here to repair.
+    NoRepair,
+    /// The dollar sign: sell this building or wall (Sell mode).
+    Sell,
+    /// The dollar sign, crossed out: nothing here to sell.
+    NoSell,
+}
+
+/// The sidebar's Repair and Sell buttons each put the mouse in a mode, in
+/// which a click on the map repairs or sells instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Repair,
+    Sell,
 }
 
 /// What was clicked on: a cell, or an object.
@@ -152,13 +168,55 @@ impl World {
         )
     }
 
+    /// In the Repair or Sell mode, with nothing selected, what a left click
+    /// at `coord` would do: its cursor, and the command to give. A building
+    /// of the player's, seen, that can be repaired or sold; or, to sell, a
+    /// wall of theirs.
+    ///
+    /// Not ported: selling a vehicle on the repair bay (nothing docks with
+    /// it yet).
+    ///
+    /// port: DISPLAY.CPP DisplayClass::Mouse_Left_Up (IsRepairMode,
+    /// IsSellMode), DisplayClass::Mouse_Left_Release (REPAIR and SELL)
+    pub fn mode_click(
+        &self,
+        mode: Mode,
+        coord: Coordinate,
+    ) -> (Cursor, Option<crate::command::Command>) {
+        use crate::command::Command;
+        let (_, object, _) = self.under(coord);
+        let player = self.scenario.player;
+        let building = match object {
+            Some(ObjectRef::Building(i)) if self.buildings[i].house == player => Some(i),
+            _ => None,
+        };
+        match mode {
+            Mode::Repair => match building {
+                Some(i) if self.can_repair(i) => (Cursor::Repair, Some(Command::Repair(i))),
+                _ => (Cursor::NoRepair, None),
+            },
+            Mode::Sell => match building {
+                Some(i) if self.can_demolish(i) => (Cursor::Sell, Some(Command::Sell(i))),
+                _ => {
+                    let cell = coord_cell(coord);
+                    if self.player_wall(cell) {
+                        (Cursor::Sell, Some(Command::SellWall(cell)))
+                    } else {
+                        (Cursor::NoSell, None)
+                    }
+                }
+            },
+        }
+    }
+
     /// The cursor over the map at `coord`: what a click there would do.
     ///
     /// Like the original, the question can briefly lift an MCV off the map
     /// to see whether it has room to unfold.
     ///
-    /// Not ported: the sell, repair and special weapon modes, and placing
-    /// a building.
+    /// Not here: the sell and repair modes (see [`World::mode_click`]);
+    /// not ported: the special weapons; placing a building is the
+    /// interface's.
     ///
     /// port: DISPLAY.CPP TacticalClass::Action (hovering), DisplayClass::Mouse_Left_Up
     pub fn hover(&mut self, coord: Coordinate) -> Cursor {
