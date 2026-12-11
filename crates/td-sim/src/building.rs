@@ -361,6 +361,32 @@ impl World {
             .all(|c| self.bounds.contains(c) && self.cells[c as usize].is_generally_clear(init))
     }
 
+    /// A wall from the sidebar never goes onto the map as a building: it
+    /// becomes a wall overlay in the cell, which its house owns (so it can
+    /// sell it), lets its builder go, and is deleted. False if the wall
+    /// couldn't go there (a flag spot).
+    ///
+    /// port: BUILDING.CPP BuildingClass::Unlimbo (walls), OVERLAY.CPP
+    /// OverlayClass::Mark (MARK_DOWN)
+    fn wall_unlimbo(&mut self, id: usize, cell: CellNumber) -> bool {
+        let b = &self.buildings[id];
+        let (class, house) = (b.class(), b.house);
+        let Some(wall) = OverlayType::from_name(class.name) else {
+            return false;
+        };
+        // OverlayClass::Mark: the legal placement already found the cell
+        // generally clear.
+        let _ = overlay::mark_down(&mut self.cells, wall, cell);
+        if self.cells[usize::from(cell)].overlay != wall.id {
+            return false;
+        }
+        self.cells[usize::from(cell)].owner = Some(house);
+        let object = ObjectRef::Building(id);
+        self.transmit(object, crate::harvest::Radio::OverOut, None);
+        self.delete_limbo_object(object);
+        true
+    }
+
     /// Puts a building from limbo onto the map with its corner at `coord`,
     /// facing `dir`, if it fits: its bib goes down first. While a scenario
     /// loads it starts idle and guarding, and nothing stops it; otherwise
@@ -376,9 +402,11 @@ impl World {
         let init = self.scenario_init > 0;
         let b = &self.buildings[id];
         let (class, house) = (b.class(), b.house);
-        debug_assert!(!class.is_wall, "walls are overlays");
         if !b.is_in_limbo || (!init && !self.legal_placement(class, coord_cell(coord))) {
             return false;
+        }
+        if class.is_wall {
+            return self.wall_unlimbo(id, coord_cell(coord));
         }
         // BuildingTypeClass::Coord_Fixup: snap to the cell's corner.
         let coord = coord & 0xFF00_FF00;

@@ -762,6 +762,42 @@ mod tests {
     }
 
     #[test]
+    fn a_wall_built_goes_down_as_the_player_s_own_wall() {
+        let mut world = base();
+        // Sandbags come with mission 8.
+        assert!(!listed(&world, BuildKind::Building).contains(&"SBAG"));
+        world.scenario.build_level = 8;
+        world.fill_in_data();
+        let sbag = td_data::BuildingType::from_name("SBAG").unwrap();
+        world.tick(&[Command::Sidebar(
+            Construction::Start,
+            BuildKind::Building,
+            sbag.id,
+        )]);
+        for _ in 0..200 {
+            world.tick(&[]);
+        }
+        let count = |world: &World| world.buildings.ids().len();
+        let before = count(&world);
+        // Too far from the base, then beside the construction yard (1300
+        // to 1302).
+        world.tick(&[
+            Command::Sidebar(Construction::StartPlacement, BuildKind::Building, sbag.id),
+            Command::Place(sbag.id, 1500),
+        ]);
+        assert!(world.pending_building().is_some(), "too far from the base");
+        world.tick(&[Command::Place(sbag.id, 1303)]);
+        let cell = &world.cells[1303];
+        let wall = td_data::OverlayType::get(cell.overlay).expect("a wall");
+        assert_eq!(wall.name, "SBAG");
+        assert_eq!(cell.owner, Some(House::Good));
+        assert_eq!(count(&world), before - 1, "the building is gone");
+        assert!(world.pending_building().is_none());
+        assert!(world.player_wall(1303));
+        assert_eq!(world.credits[House::Good as usize], 950);
+    }
+
+    #[test]
     fn a_building_s_bib_is_part_of_it_when_placed() {
         let mut world = base();
         let nuke = td_data::BuildingType::from_name("NUKE").unwrap().id;

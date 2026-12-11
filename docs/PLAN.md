@@ -1412,5 +1412,18 @@ are parked in `docs/IDEAS.md` until one is taken up.
     left click repairs or sells, a right click on the map ends the mode,
     and selling the last building ends the Sell mode.
   - Not yet: selling a vehicle on the repair bay (nothing docks with it
-    yet), a construction yard folding back into an MCV (an option the
-    campaign leaves off), and building walls from the sidebar.
+    yet), and a construction yard folding back into an MCV (an option the
+    campaign leaves off).
+- **Walls from the sidebar (2026-12-10):**
+  - A wall the player builds never goes onto the map as a building:
+    placed, it becomes a wall overlay in its cell, owned by the player (so
+    it can be sold), lets its construction yard go and is deleted
+    (`BuildingClass::Unlimbo`'s wall branch, `OverlayClass::Mark`). It must
+    be beside the base like any building. A debug build used to stop here.
+  - `WALLS.INI` builds sandbags and a brick wall, places one too far from
+    the base and the rest beside it, and sells one; it matches the real
+    game for 700 ticks, sound for sound. (The digest covers objects, not
+    the map's cells; the sounds show each wall going down and the sale
+    paying, which needs the player's wall in that cell.)
+  - The original's sidebar sorts walls after the other buildings only in
+    code it never compiles (`#ifdef NEVER`), so the order stays as it is.

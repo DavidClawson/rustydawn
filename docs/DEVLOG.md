@@ -26,6 +26,9 @@ credits it cost. Then it folds back down, playing its construction
 animation in reverse, and you get half its price back. Walls sell too.
 A right click on the map leaves either mode.
 
+Walls can be built from the sidebar too. Once placed, a wall belongs to
+you, so you can sell it again.
+
 The computer uses the same rules. If it can't afford to mend a badly
 damaged building that has been attacked, it may now sell it off instead,
 as the original does.
@@ -97,4 +100,5 @@ match. All but one of the test maps match it throughout. The campaign
 missions mostly match through their first thousand ticks, and a few known
 divergences are still being chased.
 
-Next: the computer's bases.
+Next: going on from one mission to the next, with the briefing and the
+score screen.
