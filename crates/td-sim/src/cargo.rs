@@ -747,12 +747,14 @@ impl World {
         match object {
             ObjectRef::Infantry(i) => self.delete_limbo_infantry(i),
             ObjectRef::Unit(u) => self.delete_unit(u),
+            // An aircraft waiting at its helipad.
+            ObjectRef::Aircraft(a) => self.delete_aircraft(a),
             // A building waiting in its factory.
             ObjectRef::Building(b) => {
                 self.detach_all(object, true);
                 self.buildings.free(b);
             }
-            _ => unreachable!("only soldiers, vehicles and factories' buildings are in limbo"),
+            _ => unreachable!("only soldiers, vehicles and factories' products are in limbo"),
         }
     }
 

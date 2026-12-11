@@ -332,7 +332,11 @@ impl World {
                 self.houses[h].just_built = None;
                 continue;
             }
-            // (No civilian is evacuated yet.)
+            if self.houses[h].is_civ_evacuated
+                && self.spring_house_trigger(t, Event::EvacCivilian, house, 0)
+            {
+                continue;
+            }
             let lost = self.houses[h].buildings_lost as i32;
             if self.spring_house_trigger(t, Event::NBuildingsDestroyed, house, lost) {
                 continue;

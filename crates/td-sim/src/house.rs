@@ -230,6 +230,11 @@ pub struct HouseState {
     /// The kind of building the house last had revealed outside the
     /// scenario's loading, for its "built it" triggers (C++ `JustBuilt`).
     pub just_built: Option<i8>,
+    /// A civilian (not the technician) has been flown off the map in one
+    /// of the house's aircraft, for its "civilian evacuated" triggers (C++
+    /// `IsCivEvacuated`).
+    #[serde(default)]
+    pub is_civ_evacuated: bool,
     /// Holds off the player's "base under attack" warning, and the
     /// "attacked" house triggers with it (C++ `SpeakAttackDelay`).
     pub speak_attack_delay: crate::mission::Countdown,
@@ -300,6 +305,7 @@ impl Default for HouseState {
             team_time: Countdown::new(0, TEAM_DELAY),
             alert_time: Countdown::new(0, 0),
             just_built: None,
+            is_civ_evacuated: false,
             speak_attack_delay: Countdown::new(0, 1),
             // Two minutes (Normalize_Delay(SPEAK_DELAY) at game speed 3).
             speak_money_delay: Countdown::new(0, 3600),

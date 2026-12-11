@@ -18,8 +18,7 @@
 //! What the sidebar looks like, and scrolling it, is the interface's
 //! business (`td-game`).
 //!
-//! Not ported yet: building aircraft (they are listed), the special
-//! weapons' entries, the primary factory, and capturing.
+//! Not ported yet: the special weapons' entries, the primary factory, and capturing.
 //!
 //! port: SIDEBAR.CPP SidebarClass, StripClass (the lists, `AI`'s production
 //! part), HOUSE.CPP HouseClass::Begin_Production, Suspend_Production,
@@ -226,7 +225,9 @@ impl World {
                 && b.missions.current != Some(Mission::Deconstruction)
                 && ownable & (1 << act_like as u16) != 0
                 && (!legal || self.can_build(product, b.house, act_like))
-                && (intheory || b.radio.is_none())
+                // (An aircraft's helipad may be busy: a second one flies
+                // in.)
+                && (intheory || b.radio.is_none() || kind == BuildKind::Aircraft)
         };
         // A construction yard is sought from the end of the list; other
         // factories from the start, taking the primary one or else the last
@@ -349,8 +350,7 @@ impl World {
         else {
             return;
         };
-        // (Building aircraft isn't ported yet; they are only listed.)
-        if entry.product().is_none() || kind == BuildKind::Aircraft {
+        if entry.product().is_none() {
             return;
         }
         let player = self.scenario.player;

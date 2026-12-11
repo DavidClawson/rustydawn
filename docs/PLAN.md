@@ -2278,4 +2278,27 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - Not ported yet: vehicles boarding (only the hovercraft carries them,
     as a reinforcement), and the player's aircraft going home to their
     helipad.
+- **The player's aircraft (2026-12-11):** the helipad builds: an aircraft
+  bought from the sidebar is made in limbo (`AircraftTypeClass::
+  Create_One_Of`) and let out by `BuildingClass::Exit_Object`: onto a
+  free pad, held by radio; with the pad taken, in from beyond the side of
+  the map nearer the pad (a random row) to land by the pad (the
+  building's own `Nearby_Location`, which a dump of the real game's
+  aircraft showed). An aircraft's helipad may be busy and still build
+  (`AircraftTypeClass::Who_Can_Build_Me` has no radio check). An
+  aircraft over a friendly helipad that will take it gets the enter
+  action (`AircraftClass::What_Action`, `RADIO_CAN_LOAD` asked of the
+  building without side effects: `building_can_load`), and its
+  `Active_Click_With` gives the order twice, as the original does.
+  Attack orders, flying home when out of ammunition and rearming on the
+  pad were already the computer's and work for the player.
+  - A civilian flown off the map flags its house (`IsCivEvacuated`) and
+    springs its "Civ. Evac." triggers.
+  - Result: the new `AIRORDER.INI` (two pads with their free Orcas, a
+    third bought, two attacks, one sent to a pad, a second attack after
+    rearming, from `AIRORDER.CMD`) matches the real game for 3,600 ticks;
+    the other test maps, the SCG01EA playthrough and the campaign maps
+    (136 of 138 for 300 ticks, as before) still match.
+  - Not ported yet: the repair bay, the primary factory, and the computer
+    building aircraft.
 

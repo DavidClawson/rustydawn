@@ -502,8 +502,17 @@ impl World {
                 {
                     return Action::None;
                 }
+                let mut action = action;
                 if action == Action::Attack && a.class().primary == td_data::WEAPON_NONE {
-                    return Action::None;
+                    action = Action::None;
+                }
+                // Home to a friendly helipad that will take it.
+                if a.house == self.scenario.player
+                    && self.is_ally(a.house, self.owner_of(object))
+                    && let ObjectRef::Building(b) = object
+                    && self.building_can_load(b, me)
+                {
+                    action = Action::Enter;
                 }
                 action
             }
@@ -588,10 +597,14 @@ impl World {
             }
             return;
         }
-        // AircraftClass::Active_Click_With: unloading, then the same again
-        // below.
-        if matches!(me, ObjectRef::Aircraft(_)) && action == Action::SelfClick {
-            self.player_assign_mission(me, Mission::Unload, None, None);
+        // AircraftClass::Active_Click_With: entering or unloading, then the
+        // same again below.
+        if matches!(me, ObjectRef::Aircraft(_)) {
+            match action {
+                Action::Enter => self.player_assign_mission(me, Mission::Enter, None, target),
+                Action::SelfClick => self.player_assign_mission(me, Mission::Unload, None, None),
+                _ => {}
+            }
         }
         match action {
             Action::SelfClick => self.player_assign_mission(me, Mission::Unload, None, None),

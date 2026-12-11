@@ -298,12 +298,15 @@ impl World {
             a.foot.is_locked = true;
         } else if a.missions.current == Some(Mission::Retreat) {
             // Off the map on its way out, it is gone, with its passengers.
-            debug_assert!(
-                self.aircraft[id].cargo.iter().all(|&p| matches!(p,
-                    ObjectRef::Infantry(i) if !self.infantry[i].class().is_civilian
-                        || self.infantry[i].is_technician)),
-                "evacuating civilians isn't ported"
-            );
+            // A civilian aboard (not the technician) counts as evacuated.
+            let evacuated = self.aircraft[id].cargo.iter().any(|&p| {
+                matches!(p, ObjectRef::Infantry(i)
+                    if self.infantry[i].class().is_civilian && !self.infantry[i].is_technician)
+            });
+            if evacuated {
+                let house = self.aircraft[id].house;
+                self.houses[house as usize].is_civ_evacuated = true;
+            }
             // The cargo plane's house gets back what it couldn't deliver.
             if self.aircraft[id].class().name == "C17" {
                 let house = self.aircraft[id].house;

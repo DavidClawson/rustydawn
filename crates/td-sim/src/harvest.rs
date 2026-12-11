@@ -559,6 +559,39 @@ impl World {
         Some(Radio::Roger)
     }
 
+    /// Whether the building would take the object in: not while going up,
+    /// nor (but a refinery) while busy with another; an airstrip takes the
+    /// cargo plane, a helipad a helicopter, a refinery a harvester (one at
+    /// a time, and not the one it's talking to).
+    ///
+    /// Not ported yet: the repair bay (which takes nothing here).
+    ///
+    /// port: BUILDING.CPP BuildingClass::Receive_Message (RADIO_CAN_LOAD)
+    pub(crate) fn building_can_load(&self, id: usize, from: ObjectRef) -> bool {
+        let b = &self.buildings[id];
+        let class = b.class();
+        let refinery = class.name == "PROC";
+        if b.bstate == Some(BSTATE_CONSTRUCTION)
+            || (self.scenario_init == 0 && !refinery && b.radio.is_some())
+        {
+            return false;
+        }
+        match class.name {
+            "AFLD" => {
+                matches!(from, ObjectRef::Aircraft(a) if self.aircraft[a].class().name == "C17")
+            }
+            "HPAD" => {
+                matches!(from, ObjectRef::Aircraft(a) if !self.aircraft[a].class().is_fixed_wing)
+            }
+            "PROC" => {
+                matches!(from, ObjectRef::Unit(u) if self.units[u].class().name == "HARV")
+                    && (self.scenario_init > 0 || b.cargo.is_empty())
+                    && b.radio != Some(from)
+            }
+            _ => false,
+        }
+    }
+
     /// port: BUILDING.CPP BuildingClass::Receive_Message
     fn building_receive(
         &mut self,
@@ -578,41 +611,12 @@ impl World {
             }
             Radio::CanLoad => {
                 self.techno_receive(object, from, message, param);
-                let b = &self.buildings[id];
-                if b.bstate == Some(BSTATE_CONSTRUCTION)
-                    || (self.scenario_init == 0 && !refinery && b.radio.is_some())
-                {
-                    return Radio::Negative;
-                }
                 debug_assert!(class.name != "FIX", "the repair bay isn't ported");
-                if class.name == "AFLD" {
-                    return match from {
-                        ObjectRef::Aircraft(a) if self.aircraft[a].class().name == "C17" => {
-                            Radio::Roger
-                        }
-                        _ => Radio::Negative,
-                    };
-                }
-                if class.name == "HPAD" {
-                    return match from {
-                        ObjectRef::Aircraft(a) if !self.aircraft[a].class().is_fixed_wing => {
-                            Radio::Roger
-                        }
-                        _ => Radio::Negative,
-                    };
-                }
-                if refinery
-                    && let ObjectRef::Unit(u) = from
-                    && self.units[u].class().name == "HARV"
-                    && (self.scenario_init > 0 || b.cargo.is_empty())
-                {
-                    return if b.radio != Some(from) {
-                        Radio::Roger
-                    } else {
-                        Radio::Negative
-                    };
-                }
-                return Radio::Negative;
+                return if self.building_can_load(id, from) {
+                    Radio::Roger
+                } else {
+                    Radio::Negative
+                };
             }
             // A building going up has its construction yard act busy until
             // it is done.

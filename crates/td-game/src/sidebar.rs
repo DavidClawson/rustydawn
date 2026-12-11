@@ -377,10 +377,6 @@ fn left_click(
     let Some(entry) = sidebar.view.entry(world, column, slot) else {
         return;
     };
-    // (Building aircraft isn't ported.)
-    if entry.kind == BuildKind::Aircraft {
-        return;
-    }
     let player = world.scenario.player as usize;
     let busy = world.houses[player].production[entry.kind as usize].is_some();
     let command = |c| Command::Sidebar(c, entry.kind, entry.id);

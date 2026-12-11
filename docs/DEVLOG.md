@@ -11,6 +11,46 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: Soldiers climb aboard, and Orcas of your own
+
+![Three GDI riflemen run to an APC and climb in, its pips under it filling one by one; then a rifleman and a grenadier board a transport helicopter, its pips filling too](devlog/2026-12-11-boarding.gif)
+
+Soldiers can board transports now. Select some infantry and click your
+APC or transport helicopter, and they run to it and climb in, five at
+most. The pips under a selected transport fill as they board, and
+engineers and civilians get pips of their own colours, as in 1995.
+Click the transport itself and they get out again. Boarding is a
+conversation over the original's radio, and it's ported message by
+message: the soldier says hello and asks to dock, the APC turns its back
+to the soldier and opens its door (a helicopter has to be on the
+ground), the soldier is told where to go and reports being in, and the
+door shuts once it's full.
+
+![GDI's base: an Orca flies in from the map's edge and lands beside the two helipads; the pads' Orcas take off, one rocketing a Nod power plant and the other a harvester, and they fly home, one landing beside a pad the new Orca has taken; their pips show the rockets used and loaded again](devlog/2026-12-11-orcas.gif)
+
+The helipad builds Orcas for you now. Each pad comes with one, and a pad
+that's taken still builds: as in the original, the new Orca flies in from
+the side of the map nearer the pad and lands beside it. Orcas attack
+what you click, fly home when their six rockets are gone, rearm on their
+pad (a pip comes back at a time) and are ready again. Click a free
+friendly helipad to send an Orca there. One find on the way: the new
+Orca lands by the pad, not by itself, which the original game's memory
+showed when the two versions first disagreed.
+
+Aircraft don't lift the shroud, a surprise when first noticed. It turns
+out to be the original: every aircraft's sight range is 0, and nothing
+in their code looks around as they fly, so an Orca over unexplored
+ground shows nothing and can't be seen there. (For this clip the map
+has a communications centre in the middle to uncover the route.)
+
+Since the last entry, too: the game opens maximized, remembers its
+window and zooms out to half size, and the hovercraft carries its
+passengers on deck, as in the original, instead of arriving empty.
+
+Both clips are from test maps written for the port, with the same orders
+played in the original game for comparison; they're reduced to 64
+colours.
+
 ## 2026-12-11: The Remastered art
 
 ![GDI's first mission, the beach battle: a divider sweeps across the picture, leaving the 1995 art behind and the Remastered Collection's in front, with the gunboat shelling the Nod turret](devlog/2026-12-11-remastered.gif)

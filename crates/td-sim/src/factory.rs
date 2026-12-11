@@ -5,7 +5,8 @@
 //! suggests comes from its teams: soldiers and vehicles its teams (and the
 //! team types it may make) still want, less the ones standing about with no
 //! team. A computer house with a refinery and no harvester builds one first.
-//! The construction yard rebuilds the base, and the helipad builds nothing.
+//! The construction yard rebuilds the base, and the helipad builds nothing
+//! for the computer.
 //!
 //! A factory outlives its building: destroyed mid-build, it goes on paying
 //! until the item is finished, and then waits for ever with it in limbo (the
@@ -537,10 +538,7 @@ impl World {
             Product::Infantry(c) => self.create_infantry(c, house).map(ObjectRef::Infantry),
             Product::Unit(c) => self.create_unit(c, house).map(ObjectRef::Unit),
             Product::Building(c) => self.create_building(c, house).map(ObjectRef::Building),
-            Product::Aircraft(_) => {
-                debug_assert!(false, "building aircraft isn't ported");
-                None
-            }
+            Product::Aircraft(c) => self.create_aircraft(c, house).map(ObjectRef::Aircraft),
         };
         let fac = &mut self.factories[f];
         fac.is_different = true;
@@ -582,7 +580,8 @@ impl World {
             ObjectRef::Infantry(i) => Product::Infantry(self.infantry[i].class()),
             ObjectRef::Unit(u) => Product::Unit(self.units[u].class()),
             ObjectRef::Building(b) => Product::Building(self.buildings[b].class()),
-            _ => unreachable!("factories make soldiers, vehicles and buildings"),
+            ObjectRef::Aircraft(a) => Product::Aircraft(self.aircraft[a].class()),
+            _ => unreachable!("factories make soldiers, vehicles, aircraft and buildings"),
         }
     }
 
@@ -763,6 +762,41 @@ impl World {
     pub(crate) fn factory_exit_object(&mut self, id: usize, object: ObjectRef) -> i32 {
         let class = self.buildings[id].class();
         match object {
+            // An aircraft from a free helipad is set down on it, held by
+            // radio. With the pad taken, it flies in from beyond the side
+            // of the map nearer the pad, somewhere along it, to land near
+            // the pad.
+            ObjectRef::Aircraft(a) => {
+                self.aircraft[a].foot.is_locked = true;
+                let building = ObjectRef::Building(id);
+                self.scenario_init += 1;
+                if self.buildings[id].radio.is_none() {
+                    self.aircraft[a].altitude = 0;
+                    let dock = self.docking_coord(id);
+                    let dir = self.aircraft[a].pose_dir();
+                    self.aircraft_unlimbo(a, dock, dir);
+                    self.transmit(building, Radio::Hello, Some(object));
+                    self.transmit(building, Radio::Tether, None);
+                } else {
+                    let b = self.bounds;
+                    let x = i32::from(coord_cell(self.buildings[id].center_coord())) & 63;
+                    let edge = if x - b.x < b.width / 2 {
+                        b.x - 1
+                    } else {
+                        b.x + b.width
+                    };
+                    let y = self.rand.irandom(0, b.height - 1) + b.y;
+                    let cell = (y * 64 + edge) as CellNumber;
+                    self.aircraft_unlimbo(a, cell_coord(cell), crate::dir::DIR_N);
+                    // (The helipad's nearby cell: the original calls its own
+                    // `Nearby_Location`.)
+                    let near = self.techno_nearby_location(building);
+                    self.assign_destination(object, Some(Target::Cell(near)));
+                    self.assign_mission(object, Mission::Move);
+                }
+                self.scenario_init -= 1;
+                2
+            }
             ObjectRef::Infantry(i) => {
                 self.infantry[i].foot.is_locked = true;
                 debug_assert!(
@@ -855,7 +889,7 @@ impl World {
                     0
                 }
             }
-            _ => unreachable!("factories make soldiers, vehicles and buildings"),
+            _ => unreachable!("factories make soldiers, vehicles, aircraft and buildings"),
         }
     }
 
