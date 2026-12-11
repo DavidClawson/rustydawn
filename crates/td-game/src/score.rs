@@ -45,6 +45,7 @@ enum Message {
     Frame(Vec<u8>, Box<Palette>),
     Sound(&'static str, u8),
     Theme(Song),
+    Settings(Box<td_assets::settings::Settings>),
     Done(Outcome),
 }
 
@@ -139,6 +140,9 @@ impl Host for ThreadHost {
 
     fn theme(&mut self, song: Song) {
         let _ = self.messages.send(Message::Theme(song));
+    }
+    fn settings(&mut self, settings: &td_assets::settings::Settings) {
+        let _ = self.messages.send(Message::Settings(Box::new(*settings)));
     }
 }
 
@@ -366,6 +370,19 @@ fn input(
         };
         let _ = running.keys.send(key);
     }
+    if mouse.pressed(MouseButton::Left)
+        && !mouse.just_pressed(MouseButton::Left)
+        && let Some(at) = window.cursor_position()
+    {
+        let corner = (window.size() - Vec2::new(640.0, 400.0) * sidebar.scale) / 2.0;
+        let p = (at - corner) / sidebar.scale;
+        let _ = running
+            .keys
+            .send(Key::Hold(p.x.floor() as i32, p.y.floor() as i32));
+    }
+    if mouse.just_released(MouseButton::Left) {
+        let _ = running.keys.send(Key::Release);
+    }
     for button in mouse.get_just_pressed() {
         let key = match (button, window.cursor_position()) {
             (MouseButton::Left, Some(at)) => {
@@ -393,6 +410,7 @@ fn show(
     mut images: ResMut<Assets<Image>>,
     mut samples: ResMut<Samples>,
     mut music: ResMut<Music>,
+    mut prefs: ResMut<crate::prefs::Prefs>,
     sprites: Query<Entity, With<ScreenSprite>>,
 ) {
     let Some(running) = running else {
@@ -408,6 +426,10 @@ fn show(
             Message::Frame(pixels, palette) => latest = Some((pixels, palette)),
             Message::Sound(name, volume) => samples.0.push((name, volume)),
             Message::Theme(song) => music.queue(song),
+            Message::Settings(settings) => {
+                prefs.settings = *settings;
+                prefs.touched = true;
+            }
             Message::Done(outcome) => done = Some(outcome),
         }
     }

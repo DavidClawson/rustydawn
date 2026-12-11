@@ -45,6 +45,9 @@ pub fn tick_seconds(speed: u8) -> f64 {
 pub struct Game {
     pub world: World,
     pub art: TheaterArt,
+    /// The theater's palette as loaded: `art`'s is it with the visual
+    /// controls' settings (see [`crate::prefs`]).
+    pub base_palette: td_formats::Palette,
     /// Orders given since the last tick, carried out at the next.
     pub pending: Vec<Command>,
     /// Orders played back from a log (`--commands`), by tick.
@@ -240,6 +243,7 @@ fn tick(
 fn toggle_pause(
     keys: Res<ButtonInput<KeyCode>>,
     mut game: ResMut<Game>,
+    mut prefs: ResMut<crate::prefs::Prefs>,
     mut time: ResMut<Time<Fixed>>,
     mut applied: Local<Option<u8>>,
 ) {
@@ -248,11 +252,13 @@ fn toggle_pause(
         info!("{}", if game.paused { "paused" } else { "running" });
     }
     // Faster and slower ([ and ]); + and - zoom.
+    // As the settings' game speed, which takes effect in a moment.
+    let speed = &mut prefs.settings.game_speed;
     if keys.just_pressed(KeyCode::BracketRight) {
-        game.speed = game.speed.saturating_sub(1);
+        *speed = speed.saturating_sub(1);
     }
     if keys.just_pressed(KeyCode::BracketLeft) {
-        game.speed = (game.speed + 1).min(7);
+        *speed = (*speed + 1).min(7);
     }
     if *applied != Some(game.speed) {
         *applied = Some(game.speed);

@@ -224,9 +224,6 @@ const SCROLL_HZ: f32 = 60.0;
 const RATES: [u16; 9] = [
     0x01C0, 0x0180, 0x0140, 0x0100, 0x00C0, 0x0080, 0x0040, 0x0020, 0x0010,
 ];
-/// The fastest rate is `SCROLL_RATE + 1`: the "ScrollRate" option, 4 by
-/// default.
-const SCROLL_RATE: i32 = 4;
 /// Leptons in a map pixel's width (a cell is 256 leptons and 24 pixels).
 const LEPTONS_PER_PIXEL: f32 = 256.0 / 24.0;
 
@@ -258,6 +255,7 @@ pub(crate) fn edge_scroll(
     buttons: Res<ButtonInput<MouseButton>>,
     drag: Res<crate::live::Drag>,
     ending: Res<crate::ending::Ending>,
+    prefs: Res<crate::prefs::Prefs>,
     window: Single<&Window, With<PrimaryWindow>>,
     map_view: Res<MapView>,
     mut scroll: ResMut<EdgeScroll>,
@@ -301,9 +299,11 @@ pub(crate) fn edge_scroll(
                 scroll.direction = scroll_direction(p, size);
             }
             let control = td_sim::dir::dir_facing(scroll.direction);
+            // The fastest is the scroll rate option's, plus 1.
+            let fastest = i32::from(prefs.settings.scroll_rate) + 1;
             let mut rate = 8 - scroll.inertia;
-            if rate < SCROLL_RATE + 1 {
-                rate = SCROLL_RATE + 1;
+            if rate < fastest {
+                rate = fastest;
                 scroll.inertia = 8 - rate;
             }
             // The right button held slows it.

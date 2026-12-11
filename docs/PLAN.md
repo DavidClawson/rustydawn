@@ -1922,3 +1922,40 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - Known gap, reported while this was built: engineers can't capture
     buildings (`click.rs` turns their attack into nothing; Mission
     Capture isn't ported).
+- **Game Controls (2026-12-11):**
+  - `td_assets::settings`: the `[Options]` of `CONQUER.INI` (game speed,
+    scroll rate, brightness, colour, contrast, tint, the two volumes,
+    shuffle, repeat, and the options with no dialog kept as read), read
+    with Load_Settings' defaults and written keeping the rest of the
+    file. Brightness and contrast are written as the sliders' values: the
+    original wrote its internal 64 to 192 and read it back as a slider
+    value, so they crept on each start. `adjust_palette` is
+    Adjust_Palette with Vanilla-Conquer's HSV conversions; the middle
+    settings change no colour by more than a step.
+  - `td_assets::controls`: GAMEDLG.CPP's Game Controls, VISUDLG.CPP's
+    visual controls and SOUNDDLG.CPP's sound controls (the music list
+    with its tab stops, stop and play, shuffle and repeat, the volume
+    sliders with the bleep), over standalone SLIDER.CPP/GAUGE.CPP sliders
+    that step beside the thumb and drag by it (`Key::Hold`,
+    `Key::Release`). As in 1995, the speed and scroll rate take effect
+    only when a button is pressed (Escape keeps them), the sliders can't
+    reach setting 7, and the sound controls go back to the Options menu.
+    Changed: a click beside a visual slider's thumb moves the palette
+    too (the original moved only the thumb). Left out: the "no sound
+    card" box, and the sliders' plus and minus buttons (their shapes
+    aren't in the data, so the original had none either).
+  - td-game (`prefs`): the settings load at the start and are written
+    when the Options menu closes, if the controls changed them. The
+    speed sets the tick rate (`[` and `]` change the setting too;
+    `--speed` overrides it for the run); the scroll rate the edge
+    scroll's fastest step; the volumes, shuffle and repeat the mixer and
+    the music. The visual controls adjust the theater's palette (kept as
+    loaded in `Game::base_palette`): the map is drawn again in it, and
+    the sidebar, the cursor and the dialogs over the game follow. Movies
+    and the shows have their own palettes, as in the original.
+  - Checked: settings round-trip through the file with its other
+    sections kept; `td-headless options` drives Game Controls and both
+    dialogs (drags, steps, toggles, Play); in the window, a raised
+    brightness in the file and a mid-game change both brighten the map,
+    sidebar and cursor. The front's first-run note (`PlayIntro=No`) now
+    keeps the file's other sections.

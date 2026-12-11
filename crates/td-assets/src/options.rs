@@ -7,9 +7,11 @@
 //! game: drawn onto a screen of see-through colour 0 (the map shows
 //! through it), or over the title in the menus.
 //!
+//! Game Controls is in [`crate::controls`].
+//!
 //! Left out: the version number the original printed in the Options box's
 //! corner, and dragging a list's slider (a click above or below it still
-//! pages). Game Controls says it isn't there yet.
+//! pages).
 //!
 //! port: GOPTIONS.CPP GameOptionsClass::Process; LOADDLG.CPP
 //! LoadOptionsClass; LIST.CPP ListClass; EDIT.CPP EditClass; SLIDER.CPP
@@ -21,6 +23,7 @@ use anyhow::Result;
 use td_data::text::*;
 use td_formats::{Palette, Shp};
 
+use crate::controls::{Controls, game_controls};
 use crate::game_data::GameData;
 use crate::save::{
     SaveFile, SaveInfo, SavedGame, free_id, list_saves, read_save, save_path, write_save,
@@ -32,7 +35,7 @@ use crate::ui::{
 };
 
 /// The screen scale of the original's high-resolution mode.
-const FACTOR: i32 = 2;
+pub(crate) const FACTOR: i32 = 2;
 
 /// The list box's scroll arrows, as drawn in the menus (`BTN-UP2.SHP`,
 /// `BTN-DN2.SHP`) and in the game (`BTN-UP.SHP`, `BTN-DN.SHP`), the
@@ -42,6 +45,10 @@ const FACTOR: i32 = 2;
 pub struct OptionsArt {
     up: [Shp; 2],
     down: [Shp; 2],
+    /// The sound controls' stop and play buttons (`BTN-STH.SHP`,
+    /// `BTN-PLH.SHP`).
+    pub(crate) stop: Shp,
+    pub(crate) play: Shp,
 }
 
 impl OptionsArt {
@@ -50,6 +57,8 @@ impl OptionsArt {
         Ok(Self {
             up: [shape("HBTN-UP2.SHP")?, shape("HBTN-UP.SHP")?],
             down: [shape("HBTN-DN2.SHP")?, shape("HBTN-DN.SHP")?],
+            stop: shape("BTN-STH.SHP")?,
+            play: shape("BTN-PLH.SHP")?,
         })
     }
 }
@@ -68,7 +77,7 @@ pub struct Look<'a> {
 
 impl Look<'_> {
     /// A screen of what's behind, to draw a dialog on.
-    fn canvas(&self) -> Canvas {
+    pub(crate) fn canvas(&self) -> Canvas {
         let mut canvas = Canvas::new(SCREEN.0, SCREEN.1, (0, 0));
         canvas.pixels.copy_from_slice(self.behind);
         canvas
@@ -76,7 +85,7 @@ impl Look<'_> {
 }
 
 /// A canvas laid over a screen, its colour 0 see-through.
-fn over(screen: &[u8], canvas: &Canvas) -> Vec<u8> {
+pub(crate) fn over(screen: &[u8], canvas: &Canvas) -> Vec<u8> {
     let mut out = screen.to_vec();
     let (ox, oy) = canvas.origin;
     for y in 0..canvas.height {
@@ -91,7 +100,7 @@ fn over(screen: &[u8], canvas: &Canvas) -> Vec<u8> {
     out
 }
 
-fn inside((x, y, w, h): (i32, i32, i32, i32), px: i32, py: i32) -> bool {
+pub(crate) fn inside((x, y, w, h): (i32, i32, i32, i32), px: i32, py: i32) -> bool {
     (x..x + w).contains(&px) && (y..y + h).contains(&py)
 }
 
@@ -227,19 +236,14 @@ const RESTATE: usize = 6;
 pub fn game_options(
     ui: &UiArt,
     art: &OptionsArt,
-    palette: &Palette,
+    controls: &mut Controls,
     saves: &Path,
     mission: &Mission,
     host: &mut dyn Host,
 ) -> Choice {
     let clear = vec![0; (SCREEN.0 * SCREEN.1) as usize];
-    let look = Look {
-        ui,
-        art,
-        palette,
-        in_main_loop: true,
-        behind: &clear,
-    };
+    // The palette follows the visual controls.
+    let mut palette = controls.palette.clone();
     let (w, h) = ((216 + 8) * FACTOR, 100 * FACTOR);
     let (x, y) = ((SCREEN.0 - w) / 2, (SCREEN.1 - h) / 2);
     let text = green_text(&ui.grad6, None);
@@ -264,7 +268,7 @@ pub fn game_options(
             ),
         })
         .collect();
-    let draw = |current: usize, pressed: Option<usize>| {
+    let draw = |look: &Look, current: usize, pressed: Option<usize>| {
         let mut canvas = look.canvas();
         caption_box(
             &mut canvas,
@@ -289,9 +293,16 @@ pub fn game_options(
     };
     let mut current = RESUME;
     loop {
-        let screen = draw(current, None);
+        let look = Look {
+            ui,
+            art,
+            palette: &palette,
+            in_main_loop: true,
+            behind: &clear,
+        };
+        let screen = draw(&look, current, None);
         let mut picked = None;
-        for key in host.tick(&screen, palette) {
+        for key in host.tick(&screen, &palette) {
             picked =
                 match key {
                     Key::Click(cx, cy) => rects
@@ -318,8 +329,8 @@ pub fn game_options(
             continue;
         };
         current = picked;
-        host.tick(&draw(current, Some(picked)), palette);
-        let menu = draw(current, None);
+        host.tick(&draw(&look, current, Some(picked)), &palette);
+        let menu = draw(&look, current, None);
         let on_menu = Look {
             behind: &menu,
             ..look
@@ -342,13 +353,8 @@ pub fn game_options(
                 files_dialog(&look, Style::Delete, saves, None, host);
             }
             GAME => {
-                ask(
-                    &on_menu,
-                    None,
-                    b"Game Controls aren't here yet.",
-                    &[ui.strings.get(TXT_OK)],
-                    host,
-                );
+                game_controls(&look, controls, host);
+                palette = controls.palette.clone();
             }
             QUIT => {
                 let buttons = [
@@ -454,16 +460,18 @@ fn fill_list(ui: &UiArt, style: Style, dir: &Path) -> Vec<Entry> {
 /// A list box, with its scroll bar when its lines don't all fit.
 ///
 /// port: LIST.CPP ListClass; SLIDER.CPP SliderClass
-struct ListBox {
+pub(crate) struct ListBox {
     rect: (i32, i32, i32, i32),
-    selected: usize,
+    pub(crate) selected: usize,
     top: usize,
     line_height: i32,
     line_count: usize,
+    /// Where a line's tabs go, from its left.
+    pub(crate) tabs: Option<[i32; 3]>,
 }
 
 impl ListBox {
-    fn new(rect: (i32, i32, i32, i32), text: &Text) -> Self {
+    pub(crate) fn new(rect: (i32, i32, i32, i32), text: &Text) -> Self {
         // FontHeight + FontYSpacing - 1.
         let line_height = text.line_height() - 1;
         Self {
@@ -472,6 +480,7 @@ impl ListBox {
             top: 0,
             line_height,
             line_count: ((rect.3 - 1) / line_height).max(1) as usize,
+            tabs: None,
         }
     }
 
@@ -510,14 +519,6 @@ impl ListBox {
     ///
     /// port: SLIDER.CPP SliderClass::Recalc_Thumb
     fn thumb(&self, length: i32, count: usize) -> (i32, i32) {
-        let to_fixed = |base: i32, cardinal: i32| {
-            if base == 0 {
-                0xFFFF
-            } else {
-                (cardinal << 8) / base
-            }
-        };
-        let to_cardinal = |base: i32, fixed: i32| ((base * fixed + 0x80) >> 8).min(0xFFFF);
         let max = count as i32;
         let thumb = (self.line_count as i32).min(max).max(1);
         let size = to_cardinal(length, to_fixed(max, thumb)).max(4);
@@ -534,7 +535,7 @@ impl ListBox {
     }
 
     /// port: LIST.CPP ListClass::Set_Selected_Index
-    fn select(&mut self, index: isize, count: usize) {
+    pub(crate) fn select(&mut self, index: isize, count: usize) {
         if index < 0 || index as usize >= count {
             return;
         }
@@ -550,7 +551,13 @@ impl ListBox {
     /// port: LIST.CPP ListClass::Draw_Me, Draw_Entry; SLIDER.CPP
     /// SliderClass::Draw_Me, Draw_Thumb; SHAPEBTN.CPP
     /// ShapeButtonClass::Draw_Me
-    fn draw(&self, canvas: &mut Canvas, look: &Look, items: &[Vec<u8>], pressed: Option<usize>) {
+    pub(crate) fn draw(
+        &self,
+        canvas: &mut Canvas,
+        look: &Look,
+        items: &[Vec<u8>],
+        pressed: Option<usize>,
+    ) {
         let (x, y, _, h) = self.rect;
         let width = self.width(look, items.len());
         draw_box(canvas, look.ui, (x, y, width, h), BoxStyle::GreenBox, true);
@@ -567,7 +574,10 @@ impl ListBox {
                 GREEN_MEDIUM
             };
             let text = green_text(&look.ui.grad6, Some(shade));
-            canvas.print(&text, &clip(&text, item, width - 2), ex, ey);
+            match self.tabs {
+                Some(tabs) => print_tabbed(canvas, &text, item, ex, ey, width - 2, &tabs),
+                None => canvas.print(&text, &clip(&text, item, width - 2), ex, ey),
+            }
         }
         if let Some([up, down, slider]) = self.scroll_bar(look, items.len()) {
             let (up_shape, down_shape) = self.arrows(look);
@@ -591,7 +601,7 @@ impl ListBox {
     ///
     /// port: LIST.CPP ListClass::Action, Peer_To_Peer, Step, Bump;
     /// SLIDER.CPP SliderClass::Action
-    fn click(&mut self, look: &Look, count: usize, cx: i32, cy: i32) -> Option<bool> {
+    pub(crate) fn click(&mut self, look: &Look, count: usize, cx: i32, cy: i32) -> Option<bool> {
         let (x, y, _, h) = self.rect;
         if let Some([up, down, slider]) = self.scroll_bar(look, count) {
             if inside(up, cx, cy) {
@@ -623,6 +633,24 @@ impl ListBox {
     }
 }
 
+/// A fraction of `base` as a fixed-point number out of 256.
+///
+/// port: Cardinal_To_Fixed
+pub(crate) fn to_fixed(base: i32, cardinal: i32) -> i32 {
+    if base == 0 {
+        0xFFFF
+    } else {
+        (cardinal << 8) / base
+    }
+}
+
+/// A fixed-point fraction (out of 256) of `base`, rounded.
+///
+/// port: Fixed_To_Cardinal
+pub(crate) fn to_cardinal(base: i32, fixed: i32) -> i32 {
+    ((base * fixed + 0x80) >> 8).min(0xFFFF)
+}
+
 /// Text cut to fit `width`, whole characters only.
 ///
 /// port: CONQUER.CPP Conquer_Clip_Text_Print
@@ -635,6 +663,38 @@ fn clip(text: &Text, s: &[u8], width: i32) -> Vec<u8> {
         })
         .copied()
         .collect()
+}
+
+/// Text with tabs, each going on to the next of `tabs` past where the
+/// text has got to, cut to fit `width`.
+///
+/// port: DIALOG.CPP Conquer_Clip_Text_Print
+fn print_tabbed(
+    canvas: &mut Canvas,
+    text: &Text,
+    s: &[u8],
+    x: i32,
+    y: i32,
+    width: i32,
+    tabs: &[i32],
+) {
+    let mut offset = 0;
+    let mut tabs = tabs.iter().copied().peekable();
+    for (i, part) in s.split(|&c| c == b'\t').enumerate() {
+        if i > 0 {
+            while tabs.next_if(|&t| offset > t).is_some() {}
+            offset = tabs.peek().copied().unwrap_or(offset);
+        }
+        if offset >= width {
+            break;
+        }
+        let fitted = clip(text, part, width - offset);
+        canvas.print(text, &fitted, x + offset, y);
+        offset += text.width(&fitted);
+        if fitted.len() < part.len() {
+            break;
+        }
+    }
 }
 
 /// A character the description box takes: a letter, a digit, or a space

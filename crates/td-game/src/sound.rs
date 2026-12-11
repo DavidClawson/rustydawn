@@ -153,12 +153,13 @@ fn mute(
     keys: Res<ButtonInput<KeyCode>>,
     ending: Res<crate::ending::Ending>,
     mut sound: ResMut<SoundData>,
+    prefs: Res<crate::prefs::Prefs>,
     mut volume: Local<u8>,
 ) {
     if keys.just_pressed(KeyCode::KeyM) && *ending != crate::ending::Ending::Score {
         if sound.audio.volume == 0 {
             sound.audio.volume = if *volume == 0 {
-                Audio::default().volume
+                prefs.settings.volume.max(1)
             } else {
                 *volume
             };

@@ -142,11 +142,12 @@ fn advance(
     mut cameras: Query<&mut Transform, With<MapCamera>>,
     banners: Query<Entity, With<Banner>>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
-    (mut campaign, mut queue, mut music, screens): (
+    (mut campaign, mut queue, mut music, screens, prefs): (
         ResMut<Campaign>,
         ResMut<MovieQueue>,
         ResMut<Music>,
         Query<Entity, With<ScreenSprite>>,
+        Res<crate::prefs::Prefs>,
     ),
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -250,6 +251,9 @@ fn advance(
         transform.translation.y = y;
     }
     sidebar.reload(&mission.world, mission.sidebar_art, mission.radar_art);
+    // The theater's palette, with the visual controls' settings.
+    let base_palette = mission.art.palette.clone();
+    mission.art.palette = prefs.settings.adjust_palette(&base_palette);
     ending_art.palette = mission.art.palette.clone();
     commands.insert_resource(cursor_frames(&shapes.0, &mission.art.palette, &mut images));
     if let Ok(mut window) = windows.single_mut() {
@@ -260,6 +264,7 @@ fn advance(
     game.carry = carry;
     game.world = mission.world;
     game.art = mission.art;
+    game.base_palette = base_palette;
     game.briefing = mission.briefing;
     game.movies = mission.movies;
     game.pending.clear();

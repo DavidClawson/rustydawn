@@ -161,7 +161,9 @@ enum Command {
         at: Vec<u32>,
         /// Clicks, `TICK:X,Y` on the 640×400 screen, `TICK:rclick`, keys
         /// (`TICK:up`, `down`, `left`, `right`, `return`, `escape`,
-        /// `backspace`), or typing, `TICK:type=TEXT`.
+        /// `backspace`, `space`), typing, `TICK:type=TEXT`, or a drag: the
+        /// left button held at `TICK:hold=X,Y` after a click, then
+        /// `TICK:release`.
         #[arg(long = "click")]
         clicks: Vec<String>,
     },

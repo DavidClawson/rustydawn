@@ -980,6 +980,8 @@ impl<'a> Show<'a> {
                 }
                 Key::Click(..)
                 | Key::RightClick
+                | Key::Hold(..)
+                | Key::Release
                 | Key::Up
                 | Key::Down
                 | Key::Left

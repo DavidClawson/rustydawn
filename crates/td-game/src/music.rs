@@ -48,6 +48,19 @@ impl Music {
         }
     }
 
+    /// The music's state.
+    pub fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
+    /// The music options: its volume, and whether a piece repeats or the
+    /// next is picked at random.
+    pub fn set_options(&mut self, volume: u8, repeat: bool, shuffle: bool) {
+        self.theme.volume = volume;
+        self.theme.repeat = repeat;
+        self.theme.shuffle = shuffle;
+    }
+
     /// Queues a piece (or silence) to follow the current one, which fades
     /// out.
     ///

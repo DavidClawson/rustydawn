@@ -395,6 +395,10 @@ pub enum Ornament {
     Controls = 2,
     /// Loading, saving and deleting games (OPTION_DELETE).
     Delete = 4,
+    /// The visual controls (OPTION_VISUAL).
+    Visual = 10,
+    /// The sound controls (OPTION_SOUND).
+    Sound = 16,
 }
 
 /// A dialog's frame, filled with the texture, with its caption's ornaments

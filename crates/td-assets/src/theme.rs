@@ -91,6 +91,15 @@ pub const THEMES: [ThemeControl; 37] = [
     theme("VALKYRIE", 0, 306, false, false, true),
 ];
 
+/// Each piece's full name, as the sound controls list it: an index into
+/// the strings (C++ `ThemeControl::Fullname`). `MAP1` shares `WIN1`'s.
+#[rustfmt::skip]
+pub const THEME_NAMES: [usize; THEMES.len()] = [
+    627, 716, 712, 715, 717, 713, 714, 719, 720, 628, 629, 630,
+    631, 632, 191, 201, 205, 204, 193, 633, 197, 198, 199, 207,
+    206, 195, 196, 194, 634, 200, 192, 203, 202, 208, 209, 209, 645,
+];
+
 /// "Act on Instinct", which a mission starts with when it names no music
 /// of its own (C++ `THEME_AOI`).
 pub const AOI: usize = 14;

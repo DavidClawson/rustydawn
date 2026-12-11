@@ -339,7 +339,13 @@ fn the_options_menu_saves_and_loads() {
         (210, Key::Return),
     ]);
     let mut host = Script { now: 0, keys };
-    let choice = game_options(&ui, &art, &theater.palette, &dir, &mission, &mut host);
+    let mut controls = td_assets::controls::Controls::new(
+        td_assets::settings::Settings::default(),
+        theater.palette.clone(),
+        vec![],
+        td_assets::theme::Song::None,
+    );
+    let choice = game_options(&ui, &art, &mut controls, &dir, &mission, &mut host);
     let Choice::Load(loaded) = choice else {
         panic!("not loaded");
     };

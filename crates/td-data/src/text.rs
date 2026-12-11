@@ -178,3 +178,39 @@ pub const TXT_LOADING: usize = 707;
 pub const TXT_VIDEO: usize = 642;
 /// "Mission is restarting.\rPlease wait..."
 pub const TXT_RESTARTING: usize = 706;
+/// "Sound Controls"
+pub const TXT_SOUND_CONTROLS: usize = 60;
+/// "Visual Controls"
+pub const TXT_VISUAL_CONTROLS: usize = 62;
+/// "BRIGHTNESS:"
+pub const TXT_BRIGHTNESS: usize = 72;
+/// "TINT:"
+pub const TXT_TINT: usize = 75;
+/// "CONTRAST:"
+pub const TXT_CONTRAST: usize = 76;
+/// "GAME SPEED:"
+pub const TXT_SPEED: usize = 77;
+/// "SCROLL RATE:"
+pub const TXT_SCROLLRATE: usize = 78;
+/// "COLOR:"
+pub const TXT_COLOR: usize = 79;
+/// "Options Menu"
+pub const TXT_OPTIONS_MENU: usize = 182;
+/// "SHUFFLE"
+pub const TXT_SHUFFLE: usize = 185;
+/// "REPEAT"
+pub const TXT_REPEAT: usize = 186;
+/// "Music volume:"
+pub const TXT_MUSIC_VOLUME: usize = 187;
+/// "Sound volume:"
+pub const TXT_SOUND_VOLUME: usize = 188;
+/// "On"
+pub const TXT_ON: usize = 189;
+/// "Off"
+pub const TXT_OFF: usize = 190;
+/// "Reset Values"
+pub const TXT_RESET_MENU: usize = 214;
+/// "Faster"
+pub const TXT_FASTER: usize = 229;
+/// "Slower"
+pub const TXT_SLOWER: usize = 230;

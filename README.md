@@ -27,15 +27,15 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: Saving and loading](docs/DEVLOG.md#2026-12-11-saving-and-loading)**
+**[2026-12-11: Game Controls](docs/DEVLOG.md#2026-12-11-game-controls)**
 
-[![The Options menu over a paused mission: Load, Save and Delete Mission, Game Controls, Abort Mission, Resume Mission and Restate](docs/devlog/2026-12-11-options.png)](docs/DEVLOG.md#2026-12-11-saving-and-loading)
+[![The Sound Controls over a paused mission: music and sound volume sliders, the list of tracks with their lengths and names, stop and play, shuffle and repeat](docs/devlog/2026-12-11-sound-controls.png)](docs/DEVLOG.md#2026-12-11-game-controls)
 
-The Options tab (or Space, or Escape) brings up the original's Options menu:
-save a mission under a name, load or delete saves, see the objective again,
-abort or restart. A loaded game plays on exactly as if it had never stopped.
-Earlier the same day: the graphics card took over drawing the map, both
-campaigns' endings arrived, and the game got its front.
+Game Controls in the Options menu sets the game speed and scroll rate, and
+leads to the original's visual controls (brightness, colour, contrast, tint)
+and sound controls (volumes, a music list, shuffle and repeat). The settings
+are kept in `CONQUER.INI`. Earlier the same day: saving and loading, the
+graphics card drawing the map, both campaigns' endings, and the game's front.
 [More in the dev log.](docs/DEVLOG.md)
 
 ## Building
@@ -57,7 +57,8 @@ cargo run -p td-game -- SCG01EA
 Units glide between the game's steps; `--stepped` makes them step as they did
 in 1995, and `--classic-drawing` draws the map exactly as the original did.
 Games are saved from the Options menu into `rustydawn/saves` in your user data
-folder; `--load 3` goes straight back into save number 3.
+folder; `--load 3` goes straight back into save number 3. The settings from
+Game Controls are kept beside them, in `rustydawn/CONQUER.INI`.
 
 If something looks wrong in a game, play it with `--record orders.cmd`. The file
 holds every order you gave, tick by tick, so the game can be played again

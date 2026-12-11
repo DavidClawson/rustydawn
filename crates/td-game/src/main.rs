@@ -26,6 +26,7 @@ mod map_camera;
 mod movie;
 mod music;
 mod options;
+mod prefs;
 mod render;
 mod score;
 mod sidebar;
@@ -33,7 +34,7 @@ mod sound;
 
 #[derive(Parser)]
 #[command(
-    about = "rustydawn: starts at the title and main menu, or plays the scenario named; then the campaign's next missions (Escape skips a movie; OK starts a mission after its briefing; the Options tab, Space or Escape open the Options menu (save, load, restart, abort); left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; the radar: left click looks there or sends the selection, right click or Map zooms; Repair or Sell, then a left click on a building (or wall) repairs or sells it, right click to stop; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
+    about = "rustydawn: starts at the title and main menu, or plays the scenario named; then the campaign's next missions (Escape skips a movie; OK starts a mission after its briefing; the Options tab, Space or Escape open the Options menu (save, load, restart, abort, game controls); left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; the radar: left click looks there or sends the selection, right click or Map zooms; Repair or Sell, then a left click on a building (or wall) repairs or sells it, right click to stop; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
 )]
 struct Cli {
     /// Scenario to play, e.g. SCG01EA (GDI mission 1) or SCB05EA, or a path to
@@ -55,9 +56,10 @@ struct Cli {
     #[arg(long)]
     commands: Option<PathBuf>,
     /// Game speed, as the original's setting: 0 (fastest) to 7 (slowest);
-    /// 4, the default, is 15 ticks a second.
-    #[arg(long, default_value_t = live::DEFAULT_SPEED, value_parser = clap::value_parser!(u8).range(0..=7))]
-    speed: u8,
+    /// 4 is 15 ticks a second. Without it, the speed set in Game Controls
+    /// (4 at first).
+    #[arg(long, value_parser = clap::value_parser!(u8).range(0..=7))]
+    speed: Option<u8>,
     /// Seconds to wait before the screenshot.
     #[arg(long, default_value_t = 1.5)]
     screenshot_after: f32,
@@ -99,7 +101,7 @@ struct Loaded {
     front: Option<front::FrontArt>,
 }
 
-fn load(cli: &Cli) -> Result<Loaded> {
+fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
     let dir = td_assets::locate_data(cli.data.as_deref())?;
     let mut data = anyhow::Context::with_context(GameData::open(&dir), || {
         format!("opening game data in {}", dir.display())
@@ -118,7 +120,10 @@ fn load(cli: &Cli) -> Result<Loaded> {
     };
     let ui = td_assets::ui::UiArt::load(&mut data)?;
     let mission = campaign::load_mission(&mut data, &ui.strings, &scenario, cli.seed, 0)?;
-    let (map, art) = (mission.world, mission.art);
+    let (map, mut art) = (mission.world, mission.art);
+    // The theater's palette, with the visual controls' settings.
+    let base_palette = art.palette.clone();
+    art.palette = prefs.settings.adjust_palette(&base_palette);
     let log = match &cli.commands {
         Some(path) => {
             let text = anyhow::Context::with_context(std::fs::read_to_string(path), || {
@@ -146,19 +151,19 @@ fn load(cli: &Cli) -> Result<Loaded> {
         carry: 0,
         world: map,
         art,
+        base_palette,
         pending: Vec::new(),
         log,
         ticks: 0,
         paused: false,
-        speed: cli.speed,
+        speed: prefs.settings.game_speed,
         dirty: false,
         briefing: mission.briefing,
         movies: mission.movies,
     };
-    let sound = sound::SoundData {
-        data,
-        audio: td_assets::audio::Audio::default(),
-    };
+    let mut audio = td_assets::audio::Audio::default();
+    audio.volume = prefs.settings.volume;
+    let sound = sound::SoundData { data, audio };
     Ok(Loaded {
         map_size,
         game,
@@ -172,6 +177,11 @@ fn load(cli: &Cli) -> Result<Loaded> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    let mut prefs = prefs::Prefs::load();
+    if let Some(speed) = cli.speed {
+        prefs.settings.game_speed = speed;
+        prefs.mark_applied();
+    }
     // Load before opening a window, so a bad path or scenario is a plain error.
     let Loaded {
         map_size,
@@ -181,9 +191,11 @@ fn main() -> Result<()> {
         mut sound,
         sidebar,
         front: front_art,
-    } = load(&cli)?;
+    } = load(&cli, &prefs)?;
     let mut queue = movie::MovieQueue::default();
     let mut music = music::Music::new(&sound.data);
+    let s = prefs.settings;
+    music.set_options(s.score_volume, s.repeat, s.shuffle);
     let loaded = match &cli.load {
         Some(which) => {
             let path = match which.parse::<u32>() {
@@ -254,6 +266,8 @@ fn main() -> Result<()> {
         load: loaded,
     })
     .insert_resource(options_art)
+    .insert_resource(prefs)
+    .add_plugins(prefs::PrefsPlugin)
     .add_plugins(options::OptionsPlugin)
     .insert_resource(start)
     .insert_resource(queue)

@@ -34,6 +34,10 @@ pub enum Key {
     Click(i32, i32),
     /// A right click, anywhere.
     RightClick,
+    /// The left button still held, the mouse here (once a frame).
+    Hold(i32, i32),
+    /// The left button let go.
+    Release,
     /// Anything else: it skips ahead, but types nothing.
     Other,
 }
@@ -47,6 +51,8 @@ pub trait Host {
     fn play(&mut self, sound: &'static str, volume: u8);
     /// Queues a piece of music (see [`crate::theme`]).
     fn theme(&mut self, _song: crate::theme::Song) {}
+    /// The settings changed: to take effect now.
+    fn settings(&mut self, _settings: &crate::settings::Settings) {}
 }
 
 // Colours of the game palette (C++ ColorType).

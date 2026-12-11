@@ -64,6 +64,9 @@ impl Host for Recorder<'_> {
     fn play(&mut self, sound: &'static str, _volume: u8) {
         self.sounds.push((self.now, sound));
     }
+    fn theme(&mut self, song: td_assets::theme::Song) {
+        println!("# music: {song:?} at tick {}", self.now);
+    }
 }
 
 /// Parses `TICK:TEXT`, typing TEXT a letter a tick from TICK, then Return;
@@ -260,6 +263,12 @@ fn parse_clicks(clicks: &[String]) -> Result<Vec<(u32, Key)>> {
                 "escape" => Key::Escape,
                 "backspace" => Key::Backspace,
                 "rclick" => Key::RightClick,
+                "release" => Key::Release,
+                "space" => Key::Char(b' '),
+                _ if at.starts_with("hold=") => {
+                    let (x, y) = at["hold=".len()..].split_once(',')?;
+                    Key::Hold(x.parse().ok()?, y.parse().ok()?)
+                }
                 _ if at.starts_with("type=") => {
                     let tick: u32 = tick.parse().ok()?;
                     for (i, c) in at["type=".len()..].bytes().enumerate() {
@@ -342,8 +351,10 @@ pub fn options(
     shots: &[u32],
     clicks: &[String],
 ) -> Result<()> {
+    use td_assets::controls::Controls;
     use td_assets::options::{Choice, Mission, OptionsArt, Playing, game_options};
     use td_assets::save::{FORMAT, SaveInfo, SavedGame};
+    use td_assets::settings::Settings;
     let ui = td_assets::ui::UiArt::load(data)?;
     let art = OptionsArt::load(data)?;
     let (_, world, theater) = crate::run::run_lines(
@@ -386,7 +397,24 @@ pub fn options(
         limit_key: Key::Other,
         sounds: Vec::new(),
     };
-    let choice = game_options(&ui, &art, &theater.palette, saves, &mission, &mut host);
+    let tracks = (0..td_assets::theme::THEMES.len())
+        .filter(|&i| {
+            let theme = td_assets::theme::THEMES[i];
+            theme.normal
+                && data
+                    .try_read(&td_assets::theme::file_name(theme))
+                    .ok()
+                    .flatten()
+                    .is_some()
+        })
+        .collect();
+    let mut controls = Controls::new(
+        Settings::default(),
+        theater.palette.clone(),
+        tracks,
+        td_assets::theme::Song::Theme(td_assets::theme::AOI),
+    );
+    let choice = game_options(&ui, &art, &mut controls, saves, &mission, &mut host);
     let what = match choice {
         Choice::Resume => "resume".to_string(),
         Choice::Restate => "restate".to_string(),
@@ -404,5 +432,9 @@ pub fn options(
         }
     };
     println!("# {what} at tick {}", host.now);
+    if controls.settings != Settings::default() {
+        println!("# settings changed: {:?}", controls.settings);
+    }
+    host.report();
     Ok(())
 }

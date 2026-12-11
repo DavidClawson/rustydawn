@@ -115,6 +115,13 @@ pub(crate) struct MapRender {
     ticks: u32,
 }
 
+impl MapRender {
+    /// Draws it all again (in another palette).
+    pub(crate) fn redraw(&mut self) {
+        self.of = None;
+    }
+}
+
 /// One of the sprites things are drawn with.
 #[derive(Component)]
 pub(crate) struct PoolSprite;

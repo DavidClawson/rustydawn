@@ -11,6 +11,23 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: Game Controls
+
+![The Sound Controls over a paused mission: music and sound volume sliders, the list of tracks with their lengths and names, stop and play, shuffle and repeat](devlog/2026-12-11-sound-controls.png)
+
+The Options menu's Game Controls button works now. It has the original's
+sliders for game speed and scroll rate, and leads to two more dialogs.
+Visual Controls sets brightness, colour, contrast and tint, and the
+whole battlefield changes as you drag. Sound Controls sets the music and
+sound volumes, lists the music to pick from, and turns shuffle and
+repeat on or off.
+
+The settings are kept between games in `CONQUER.INI`, as the original
+kept them, and under the same names. The original had a small bug there:
+it saved brightness and contrast one way and read them back another, so
+anything but the middle setting drifted a little every time you started
+the game. Here they come back as you left them.
+
 ## 2026-12-11: Saving and loading
 
 ![The Options menu over a paused mission: Load, Save and Delete Mission, Game Controls, Abort Mission, Resume Mission and Restate](devlog/2026-12-11-options.png)
@@ -31,7 +48,7 @@ The dialogs are ported from the 1995 code: the same boxes, buttons,
 scrolling list and description box, even "(old)" beside saves this
 version can't load. One 1995 bug is fixed, as the Remaster fixed it: in
 the "abort the mission?" box, Cancel used to restart the mission just as
-Restart did. Game Controls (speed, scrolling, sound) comes next.
+Restart did.
 
 ## 2026-12-11: Bevy draws the map
 

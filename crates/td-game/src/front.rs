@@ -122,12 +122,33 @@ fn first_run() -> bool {
         let written = path
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&path, "[Intro]\r\nPlayIntro=No\r\n"));
+            .and_then(|()| std::fs::write(&path, noting_intro(&text)));
         if let Err(e) = written {
             warn!("couldn't note the first run in {}: {e}", path.display());
         }
     }
     first
+}
+
+/// The settings file's text with `PlayIntro=No` in its `[Intro]`, the
+/// rest kept (the settings are in `[Options]`).
+fn noting_intro(existing: &[u8]) -> String {
+    let mut out = String::from("[Intro]\r\nPlayIntro=No\r\n");
+    let mut in_intro = false;
+    for line in String::from_utf8_lossy(existing).lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            in_intro = trimmed.eq_ignore_ascii_case("[Intro]");
+            if !in_intro {
+                out.push_str("\r\n");
+            }
+        }
+        if !in_intro && !trimmed.is_empty() {
+            out.push_str(line);
+            out.push_str("\r\n");
+        }
+    }
+    out
 }
 
 pub struct FrontPlugin;
