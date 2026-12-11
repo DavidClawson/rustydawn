@@ -13,13 +13,25 @@ layered on top. See [`docs/PLAN.md`](docs/PLAN.md).
 > [dev log](docs/DEVLOG.md) show EA's original art, as rustydawn draws it, only to
 > illustrate the project.
 
-**Status:** GDI's first mission plays from start to finish, with the 1995
-sidebar, cursors and sounds; see the [dev log](docs/DEVLOG.md). An oracle runs
+**Status:** GDI's first missions play from start to finish, with the 1995
+sidebar, cursors and sounds. A win leads to the score screen, then the map of
+the world where you pick the next mission, then its briefing. An oracle runs
 the real game headless from your install (`tools/oracle`), so rustydawn can be
 diffed against it tick by tick: every object, the random number generators and
 every sound. The test maps match it throughout (one has a known limit), and the
 campaign missions through their first thousand ticks, up to a few known
 divergences.
+
+## Latest from the dev log
+
+**[2026-12-10: Nod's score screen](docs/DEVLOG.md#2026-12-10-nods-score-screen)**
+
+[![Nod's score screen: the scorpion logo, infantrymen over the casualty bars, and a factory going up in flames](docs/devlog/2026-12-10-nod-score.png)](docs/DEVLOG.md#2026-12-10-nods-score-screen)
+
+Nod's wins get their own score screen: the scorpion dissolves in, infantrymen
+fall as the casualty bars pass them, and a commando blows up a factory. Earlier
+the same day came the map of the world, where you pick the next mission.
+[More in the dev log.](docs/DEVLOG.md)
 
 ## Building
 
