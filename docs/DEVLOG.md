@@ -11,6 +11,32 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-10: The score screen
+
+![GDI's score screen after the first mission, a name being typed into the hall of fame](devlog/2026-12-10-score.png)
+
+Between "Mission Accomplished" and the next briefing comes the score
+screen. The background builds itself up to the GDI eagle. Your time,
+leadership and efficiency count up with a beep per step, the total
+follows, and then come bars for each side's casualties and buildings lost.
+A spinning counter tallies your money, and the hall of fame asks for your
+name. Each letter you type swoops in from the right. The hall of fame is
+saved for next time.
+
+The figures follow the 1995 formulas. Leadership weighs what you still
+have in play against your losses. Efficiency is the money left against
+what you had and harvested. The total runs from 46 to 100, times the
+mission's level plus one.
+
+The look is the 1995 game's too. It drew the picture at 320×200, doubled
+its width by blending neighbouring colours, and left every other line
+black. The text was printed at full resolution over the top, each letter
+first in white. The port does the same steps, so the screen looks as the
+original did.
+
+Nod's score screen has its own graphs (infantrymen falling and a factory
+blowing up), so for now a Nod win goes straight to the next mission.
+
 ## 2026-12-10: On to the next mission
 
 ![The second GDI mission's briefing box over its map, after winning the first](devlog/2026-12-10-briefing.png)
@@ -28,8 +54,7 @@ That's the 1995 game's rule. The Remastered Collection starts each
 mission afresh.
 
 Where the original shows a map of the world and lets you choose the
-next country, the port takes the first choice for now. The score
-screen and the map are next.
+next country, the port takes the first choice for now.
 
 ## 2026-12-10: Repair and Sell
 
@@ -120,4 +145,4 @@ match. All but one of the test maps match it throughout. The campaign
 missions mostly match through their first thousand ticks, and a few known
 divergences are still being chased.
 
-Next: the score screen, and the map where you pick the next mission.
+Next: the map where you pick the next mission.

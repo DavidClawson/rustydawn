@@ -212,6 +212,28 @@ impl Audio {
         }
     }
 
+    /// Plays a sound file at full priority, centred, at `volume` (out of
+    /// 255) scaled by the volume option, as the score screen and other
+    /// full-screen shows do. Returns false if it couldn't be had or played.
+    ///
+    /// port: Play_Sample(sample, 255, Options.Normalize_Sound(volume))
+    pub fn play_sample(
+        &mut self,
+        data: &mut GameData,
+        mixer: &mut Mixer,
+        name: &str,
+        volume: u8,
+    ) -> bool {
+        if self.volume == 0 {
+            return false;
+        }
+        let Some(pcm) = self.load(data, name) else {
+            return false;
+        };
+        let volume = fixed_to_cardinal(u32::from(volume), u32::from(self.volume)).min(255);
+        mixer.play(pcm, 255, volume as u8, 0, false)
+    }
+
     /// Once the announcer has finished, the waiting announcement starts.
     /// Call it every frame.
     ///

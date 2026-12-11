@@ -291,9 +291,11 @@ fn update_cursor(
             *visibility = Visibility::Hidden;
             return;
         }
-        Ending::Briefing { .. } | Ending::Over { .. } | Ending::Replay { .. } => {
-            Shape::Click(Cursor::Normal)
-        }
+        Ending::Briefing { .. }
+        | Ending::Over { .. }
+        | Ending::Replay { .. }
+        | Ending::Score
+        | Ending::Advance => Shape::Click(Cursor::Normal),
     };
     if cursor != shown.cursor {
         *shown = Shown {

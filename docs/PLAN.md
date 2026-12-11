@@ -1452,8 +1452,57 @@ are parked in `docs/IDEAS.md` until one is taken up.
     palette for the cursors and boxes, the sidebar and radar, the window's
     title. A replay after a loss starts with the money carried over again,
     and without the briefing, as `Do_Lose` does.
-  - Not yet: the score screen; the map where the player picks the next
+  - Not yet: the map where the player picks the next
     country (the first is taken); the movies and the endings (the game
     quits after the last mission); GDI's mission 7 skipped, or the
     sabotaged building gone from it, after the airstrip is blown up in 6
     (needs the commando's charge), and the nuke's pieces carried over.
+- **The score screen (2026-12-10):**
+  - `td_formats::wsa`: Westwood animations (`.WSA`): the header, frame
+    offsets (not counting the palette), each frame an LCW-packed XOR
+    delta, and the loop delta back to frame 0. The player steps as
+    `Animate_Frame` does, forward, backward or round through the loop,
+    whichever is shorter. `td-headless wsa NAME --png` saves frames.
+  - `td_sim::score`: the figures, as `ScoreClass::Presentation` works them
+    out. Minutes are `ElapsedTime / TIMER_MINUTE + 1`, with 4 timer ticks a
+    game tick. Leadership is the player's objects in the logic list
+    against those plus GDI's losses, whichever side the player is on (as
+    the original). Efficiency is money left + 1 against harvested +
+    initial + 1. The total is `(leadership*40 + 4600 + efficiency*14)/100`
+    times `BuildLevel + 1`. All of it is in the original's fixed point.
+    `World::initial_credits` (C++ `InitialCredits`) is the INI's credits
+    plus any carried over.
+  - `td_assets::score_screen`: GDI's show, ported step for step as
+    straight-line code against a `Host` that presents each frame and
+    waits a tick (1/60 s, the original's timer). Its parts:
+    - The pages: the 320×200 picture, stretched onto the even lines of
+      the 640×400 screen with `SCORPAL1.PAL`'s blending table (Vanilla
+      Conquer's port of the 1995 `Interpolate_2X_Scale`, mode 0; the
+      Remaster compiles it out), and the text page copied over it through
+      the blit list (`TextBlitClass`, 128 entries).
+    - The objects: the typed-out strings (`ScorePrintClass`), the clock,
+      the hall-of-fame banners and the credits counter (`ScoreTimeClass`,
+      `ScoreCredsClass`, with their sounds), and the zooming letters
+      (`ScoreScaleClass`).
+    - The sequence: the count-up, the two bar graphs (`Do_GDI_Graph`), the
+      money (`Show_Credits`), and the hall of fame and name entry
+      (`Input_Name`, `Animate_Cursor`).
+    - The original's quirks are kept: a key skips the count-up only while
+      it still has more than 5 steps to go, and the player always reaches
+      the hall of fame, because the last place is cleared when its score
+      isn't lower. So the "click to continue" branch is never reached.
+  - `td-headless score SCENARIO --commands LOG --at TICKS --key TICK:NAME`
+    plays to the win and saves frames of the show. SCG01EA's win runs to
+    1827 ticks with a name typed. Its sounds are counted: 231 beeps, 52
+    clock ticks.
+  - td-game: after the win's banner the show runs on its own thread,
+    sending frames and sounds, and taking key presses and clicks. It is
+    drawn at the interface's scale over black. The hall of fame is kept in
+    `HALLFAME.DAT` in the user's data folder (`$XDG_DATA_HOME`, `%APPDATA%`
+    or `~/.local/share`, under `rustydawn`). As in `Do_Win`, there's no
+    score screen after GDI 15 or Nod 13.
+  - Not yet: Nod's screen (`Do_Nod_Casualties_Graph` with its
+    infantrymen, `Do_Nod_Buildings_Graph`, the logo's
+    `Bit_It_In_Scale`), so a Nod win goes straight on; the win music
+    (THEME_WIN1, as music isn't played yet); Ctrl+Q; and the mouse drawn
+    into the frame (the game's own cursor shows instead).

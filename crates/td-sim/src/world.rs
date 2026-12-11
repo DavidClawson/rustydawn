@@ -91,6 +91,9 @@ pub struct World {
     pub capacity: [i32; House::ALL.len()],
     /// Credits each house has made from Tiberium (C++ `HarvestedCredits`).
     pub harvested_credits: [i32; House::ALL.len()],
+    /// Each house's money at the start, with any carried over from the last
+    /// mission (C++ `InitialCredits`).
+    pub initial_credits: [i32; House::ALL.len()],
     /// The kinds of building each house had at its last turn, one bit per
     /// type (C++ `BScan`), and the kinds found this turn (`NewBScan`).
     pub bscan: [u64; House::ALL.len()],
@@ -226,6 +229,7 @@ impl World {
             tiberium: [0; House::ALL.len()],
             capacity: [0; House::ALL.len()],
             harvested_credits: [0; House::ALL.len()],
+            initial_credits: [0; House::ALL.len()],
             bscan: [0; House::ALL.len()],
             new_bscan: [0; House::ALL.len()],
             houses: std::array::from_fn(|_| crate::house::HouseState::default()),
@@ -315,6 +319,7 @@ impl World {
         crate::team::read_ini(ini, &mut world);
         world.allies = crate::house::read_allies(ini);
         world.credits = crate::house::read_credits(ini);
+        world.initial_credits = world.credits;
         for house in House::ALL {
             world.houses[house as usize].max_unit = crate::house::read_max_unit(ini, house);
             world.houses[house as usize].max_building = crate::house::read_max_building(ini, house);

@@ -56,6 +56,11 @@ impl UiSounds {
     }
 }
 
+/// Sound files to play as they are, centred, at a volume out of 255 (scaled
+/// by the volume option): the score screen's.
+#[derive(Resource, Default)]
+pub struct Samples(pub Vec<(&'static str, u8)>);
+
 /// The mixer, shared with the audio thread.
 #[derive(Resource, Clone)]
 struct SharedMixer(Arc<Mutex<Mixer>>);
@@ -67,6 +72,7 @@ impl Plugin for SoundPlugin {
         app.add_audio_source::<MixerStream>()
             .insert_resource(SharedMixer(Arc::new(Mutex::new(Mixer::default()))))
             .init_resource::<UiSounds>()
+            .init_resource::<Samples>()
             .add_systems(Startup, start_stream)
             .add_systems(Update, (mute, hear).chain());
     }
@@ -140,9 +146,15 @@ fn start_stream(
     commands.spawn(AudioPlayer::<MixerStream>(handle));
 }
 
-/// `M` mutes (the sound volume option at 0) and unmutes.
-fn mute(keys: Res<ButtonInput<KeyCode>>, mut sound: ResMut<SoundData>, mut volume: Local<u8>) {
-    if keys.just_pressed(KeyCode::KeyM) {
+/// `M` mutes (the sound volume option at 0) and unmutes; not while a name
+/// is being typed on the score screen.
+fn mute(
+    keys: Res<ButtonInput<KeyCode>>,
+    ending: Res<crate::ending::Ending>,
+    mut sound: ResMut<SoundData>,
+    mut volume: Local<u8>,
+) {
+    if keys.just_pressed(KeyCode::KeyM) && *ending != crate::ending::Ending::Score {
         if sound.audio.volume == 0 {
             sound.audio.volume = if *volume == 0 {
                 Audio::default().volume
@@ -165,6 +177,7 @@ fn hear(
     mut game: ResMut<Game>,
     mut sound: ResMut<SoundData>,
     mut ui: ResMut<UiSounds>,
+    mut samples: ResMut<Samples>,
     mixer: Res<SharedMixer>,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&GlobalTransform, &Projection), With<MapCamera>>,
@@ -182,6 +195,9 @@ fn hear(
     let SoundData { data, audio } = &mut *sound;
     for s in heard {
         audio.hear(data, &mut mixer, s, view);
+    }
+    for (name, volume) in samples.0.drain(..) {
+        audio.play_sample(data, &mut mixer, name, volume);
     }
     audio.speak_ai(data, &mut mixer);
 }

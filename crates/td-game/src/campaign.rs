@@ -1,9 +1,9 @@
-//! The campaign: loading a mission, and after a win going on to the next,
-//! with the player's money carried over as the mission allows (see
-//! [`td_sim::campaign`]). The new mission starts with its briefing.
+//! The campaign: loading a mission, and after a win (and the score screen,
+//! see [`crate::score`]) going on to the next, with the player's money
+//! carried over as the mission allows (see [`td_sim::campaign`]). The new
+//! mission starts with its briefing.
 //!
-//! Not yet: the score screen, and the map of the world where the player
-//! picks the next mission among up to three countries; until it comes,
+//! Not yet: the map of the world where the player picks the next mission among up to three countries; until it comes,
 //! the map's first country is taken. After the campaign's last mission
 //! (GDI's 15, Nod's 13), where the original plays its ending, the game
 //! quits.
@@ -101,7 +101,7 @@ pub struct CampaignPlugin;
 
 impl Plugin for CampaignPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, advance.after(crate::ending::EndingSet));
+        app.add_systems(Update, advance.after(crate::score::ScoreSet));
     }
 }
 
@@ -129,7 +129,7 @@ fn advance(
     campaign: Res<Campaign>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    if *ending != (Ending::Over { won: true }) {
+    if *ending != Ending::Advance {
         return;
     }
     // The original picks at random where the map leaves it to chance (none

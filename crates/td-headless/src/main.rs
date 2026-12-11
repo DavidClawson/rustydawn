@@ -4,6 +4,7 @@
 //! scenarios headless in the oracle's output format (tools/oracle).
 
 mod run;
+mod score;
 mod shapes;
 mod terrain;
 
@@ -46,6 +47,46 @@ enum Command {
         /// Where to write a WAV file.
         #[arg(long)]
         wav: Option<PathBuf>,
+    },
+    /// Decode an animation (.WSA, e.g. `SCRSCN1.WSA`) from the game data: print
+    /// its size and frame count, and optionally save frames as a PNG strip.
+    Wsa {
+        /// The animation's file name.
+        name: String,
+        /// The palette (.PAL) to draw with when the animation has none of its own.
+        #[arg(long, default_value = "TEMPERAT.PAL")]
+        pal: String,
+        /// Save every Nth frame, side by side, as a PNG.
+        #[arg(long)]
+        png: Option<PathBuf>,
+        /// For `--png`: the step between frames saved.
+        #[arg(long, default_value_t = 1)]
+        every: usize,
+    },
+    /// Play a scenario to its win (with a command log), then run the score
+    /// screen without a window, saving frames of it as PNG files.
+    Score {
+        /// A campaign scenario (SCG01EA) or a path to a scenario .INI file.
+        scenario: String,
+        /// The command log that wins it.
+        #[arg(long)]
+        commands: PathBuf,
+        /// The most game ticks to play.
+        #[arg(long, default_value_t = 100_000)]
+        ticks: u32,
+        /// Where to save frames: OUT-TICK.png for each `--at`.
+        #[arg(long, default_value = "score.png")]
+        png: PathBuf,
+        /// The score screen's ticks (1/60 s) to save.
+        #[arg(long, value_delimiter = ',')]
+        at: Vec<u32>,
+        /// Keys: `TICK` clicks; `TICK:NAME` types NAME from TICK, a letter
+        /// every half second, then presses Return.
+        #[arg(long = "key")]
+        keys: Vec<String>,
+        /// Press Return every tick from this tick on, to end the name entry.
+        #[arg(long, default_value_t = 3000)]
+        limit: u32,
     },
     /// Play a scenario headless, printing its state each tick in the oracle
     /// driver's format (tools/oracle), e.g. `run SCG01EA 100 --objects`.
@@ -310,6 +351,40 @@ fn main() -> Result<()> {
                     .with_context(|| format!("writing {}", path.display()))?;
             }
             Ok(())
+        }
+        Command::Score {
+            scenario,
+            commands,
+            ticks,
+            png,
+            at,
+            keys,
+            limit,
+        } => {
+            let mut data = open_data(cli.data)?;
+            let text = std::fs::read_to_string(&commands)
+                .with_context(|| format!("reading {}", commands.display()))?;
+            let log = td_sim::command::CommandLog::parse(&text)
+                .map_err(|e| anyhow::anyhow!("{}: {e}", commands.display()))?;
+            score::score(
+                &mut data,
+                &scenario.to_ascii_uppercase(),
+                ticks,
+                &log,
+                &png,
+                &at,
+                &keys,
+                limit,
+            )
+        }
+        Command::Wsa {
+            name,
+            pal,
+            png,
+            every,
+        } => {
+            let mut data = open_data(cli.data)?;
+            shapes::wsa(&mut data, &name, &pal, png.as_deref(), every)
         }
         Command::Shp(cmd) => {
             let mut data = open_data(cli.data)?;

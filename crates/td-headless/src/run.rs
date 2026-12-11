@@ -325,7 +325,7 @@ fn tick_lines(world: &World, art: &TheaterArt, tick: u32, objects: bool) -> Vec<
 }
 
 /// Every line a run prints, after the header.
-fn run_lines(
+pub(crate) fn run_lines(
     data: &mut GameData,
     scenario: &str,
     ticks: u32,

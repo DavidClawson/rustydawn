@@ -19,6 +19,7 @@ mod cursor;
 mod ending;
 mod live;
 mod map_camera;
+mod score;
 mod sidebar;
 mod sound;
 
@@ -164,6 +165,7 @@ fn main() -> Result<()> {
     .add_plugins(live::LivePlugin)
     .add_plugins(cursors)
     .add_plugins(ending::EndingPlugin)
+    .add_plugins(score::ScorePlugin)
     .add_plugins(campaign::CampaignPlugin)
     .add_plugins(sound::SoundPlugin)
     .add_plugins(sidebar::SidebarPlugin)

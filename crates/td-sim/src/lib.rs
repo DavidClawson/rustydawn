@@ -41,6 +41,7 @@ pub mod path;
 pub mod random;
 pub mod reinf;
 pub mod scenario;
+pub mod score;
 pub mod sell;
 pub mod shroud;
 pub mod sidebar;

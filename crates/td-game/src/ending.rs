@@ -4,13 +4,13 @@
 //! no briefing movies yet, it stands in for them). At the end, "Mission
 //! Accomplished" or "Mission Failed" across the middle of the battlefield,
 //! in the original's VCR font, for three seconds (the original also waits
-//! for the announcer to finish). After a win the next mission loads (see
-//! [`crate::campaign`]); after a loss, the original's message box asks
-//! "Would you like to replay this mission?": Yes starts it again, No
-//! quits. Left and right move between the buttons and Enter picks one, as
-//! in the original.
+//! for the announcer to finish). After a win comes the score screen (see
+//! [`crate::score`]), then the next mission (see [`crate::campaign`]).
+//! After a loss, the original's message box asks "Would you like to replay
+//! this mission?": Yes starts it again, No quits. Left and right move
+//! between the buttons and Enter picks one, as in the original.
 //!
-//! Not yet: the movies; after a win, the score screen.
+//! Not yet: the movies.
 //!
 //! port: SCENARIO.CPP Do_Win, Do_Lose, Restate_Mission; DIALOG.CPP
 //! Fancy_Text_Print (TPF_VCR); MSGBOX.CPP CCMessageBox::Process (the input)
@@ -48,6 +48,10 @@ pub enum Ending {
     Banner { won: bool, left: f32 },
     /// The banner has had its time.
     Over { won: bool },
+    /// The score screen is showing, after a win (see [`crate::score`]).
+    Score,
+    /// The win is done with: the next mission loads.
+    Advance,
     /// Asking whether to play again: which button is lit, and which (if
     /// any) the mouse is holding down.
     Replay {
@@ -185,7 +189,11 @@ fn start_banner(
                 }
             };
         }
-        Ending::Briefing { .. } | Ending::Over { .. } | Ending::Replay { .. } => {}
+        Ending::Briefing { .. }
+        | Ending::Over { .. }
+        | Ending::Replay { .. }
+        | Ending::Score
+        | Ending::Advance => {}
     }
 }
 

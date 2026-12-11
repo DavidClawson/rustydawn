@@ -163,3 +163,55 @@ pub fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
     enc.write_header()?.write_image_data(rgba)?;
     Ok(())
 }
+
+/// `wsa`: decodes every frame of an animation, and saves every `every`th
+/// frame side by side.
+pub fn wsa(
+    data: &mut GameData,
+    name: &str,
+    palette: &str,
+    out: Option<&Path>,
+    every: usize,
+) -> Result<()> {
+    let wsa = td_formats::Wsa::from_bytes(data.read(name)?)?;
+    println!(
+        "{name}: {} frames, {}x{} at ({}, {}), {}, {}",
+        wsa.frames,
+        wsa.width,
+        wsa.height,
+        wsa.x,
+        wsa.y,
+        if wsa.palette().is_some() {
+            "own palette"
+        } else {
+            "no palette"
+        },
+        if wsa.loops() { "loops" } else { "linear" },
+    );
+    let pal = match wsa.palette() {
+        Some(p) => p.clone(),
+        None => Palette::from_bytes(&data.read(palette)?)?,
+    };
+    let mut player = td_formats::WsaPlayer::new(&wsa, None);
+    let mut kept = Vec::new();
+    for frame in 0..wsa.frames {
+        let picture = player
+            .show(&wsa, frame)
+            .with_context(|| format!("frame {frame}"))?;
+        if frame % every.max(1) == 0 || frame + 1 == wsa.frames {
+            kept.push(picture.to_vec());
+        }
+    }
+    if let Some(out) = out {
+        let (w, h) = (wsa.width, wsa.height);
+        let total = w * kept.len();
+        let mut strip = vec![0u8; total * h];
+        for (i, picture) in kept.iter().enumerate() {
+            for y in 0..h {
+                strip[y * total + i * w..][..w].copy_from_slice(&picture[y * w..][..w]);
+            }
+        }
+        write_png(out, total as u32, h as u32, &pal.to_rgba(&strip, false))?;
+    }
+    Ok(())
+}

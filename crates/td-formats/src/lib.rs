@@ -16,6 +16,7 @@ pub mod profile;
 pub mod shape_block;
 pub mod shp;
 pub mod strings;
+pub mod wsa;
 
 pub use aud::{Aud, AudError};
 pub use codec::{CodecError, apply_xor_delta, lcw_uncompress};
@@ -32,3 +33,4 @@ pub use profile::{Profile, atoi, strtok};
 pub use shape_block::{BlockShape, ShapeBlockError, parse_shape_block};
 pub use shp::{Shp, ShpError, ShpHeader};
 pub use strings::StringTable;
+pub use wsa::{Wsa, WsaError, WsaPlayer};

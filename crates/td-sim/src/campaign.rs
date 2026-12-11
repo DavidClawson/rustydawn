@@ -250,6 +250,7 @@ impl World {
             cap => share.min(cap),
         };
         self.credits[info.player as usize] += carry;
+        self.initial_credits[info.player as usize] += carry;
     }
 }
 
