@@ -475,6 +475,8 @@ pub struct BuildingType {
     pub is_regulated: bool,
     /// A factory type building (C++ `is_factory`).
     pub is_factory: bool,
+    /// Engineers can capture it (C++ `is_captureable`).
+    pub is_captureable: bool,
     /// Can be manufactured by the player (C++ `is_buildable`).
     pub is_buildable: bool,
     /// The constructor's `STRNTH` argument (C++ `strength`).

@@ -33,6 +33,8 @@ pub(crate) enum Action {
     SelfClick,
     /// An MCV clicked on itself without room to unfold.
     NoDeploy,
+    /// An engineer takes the building (or empty transport helicopter).
+    Capture,
 }
 
 impl Action {
@@ -43,6 +45,7 @@ impl Action {
     pub(crate) fn priority(self) -> usize {
         match self {
             Action::Attack => 0,
+            Action::Capture => 4,
             Action::Move => 5,
             _ => usize::MAX,
         }
@@ -74,6 +77,8 @@ pub enum Cursor {
     Sell,
     /// The dollar sign, crossed out: nothing here to sell.
     NoSell,
+    /// The chevrons marching in: go inside (an engineer to capture).
+    Enter,
 }
 
 /// The sidebar's Repair and Sell buttons each put the mouse in a mode, in
@@ -254,6 +259,7 @@ impl World {
             Action::Harvest | Action::Attack => Cursor::CanAttack,
             Action::NoMove => Cursor::NoMove,
             Action::SelfClick => Cursor::Deploy,
+            Action::Capture => Cursor::Enter,
             Action::None | Action::NoDeploy => Cursor::Normal,
         }
     }
@@ -393,9 +399,9 @@ impl World {
     ///
     /// Not ported yet: entering (a harvester into a refinery, soldiers into
     /// an APC, a vehicle onto the repair bay, a helicopter onto its pad),
-    /// Rambo's sabotage, an engineer's capture, toggling a primary factory,
-    /// and the keyboard modifiers (force move, force fire, guard area,
-    /// toggling the selection).
+    /// Rambo's sabotage, toggling a primary factory, and the keyboard
+    /// modifiers (force move, force fire, guard area, toggling the
+    /// selection).
     ///
     /// port: TECHNO.CPP TechnoClass::What_Action (OBJECT), UNIT.CPP
     /// UnitClass::What_Action (OBJECT), INFANTRY.CPP InfantryClass::What_Action
@@ -430,12 +436,16 @@ impl World {
                 if action == Action::SelfClick {
                     return Action::None;
                 }
-                // An engineer can't attack (capturing isn't ported).
-                if class.is_capture
-                    && action == Action::Attack
-                    && class.primary == td_data::WEAPON_NONE
-                {
-                    return Action::None;
+                // An engineer takes another house's building (but the
+                // Obelisk's eye from the 13th mission on) or an empty
+                // transport helicopter, rather than attacking.
+                if class.is_capture && action == Action::Attack {
+                    if self.would_capture(me, object) {
+                        return Action::Capture;
+                    }
+                    if class.primary == td_data::WEAPON_NONE {
+                        return Action::None;
+                    }
                 }
                 action
             }
@@ -457,6 +467,25 @@ impl World {
                 _ => action,
             },
             _ => Action::None,
+        }
+    }
+
+    /// Whether the engineer `me` would take `object`: another house's
+    /// building that can be captured ([`World::can_capture`]), or another
+    /// house's transport helicopter with nobody aboard.
+    ///
+    /// port: INFANTRY.CPP InfantryClass::What_Action (OBJECT, ACTION_CAPTURE)
+    fn would_capture(&self, me: ObjectRef, object: ObjectRef) -> bool {
+        if self.owner_of(object) == self.owner_of(me) {
+            return false;
+        }
+        match object {
+            ObjectRef::Aircraft(a) => {
+                let aircraft = &self.aircraft[a];
+                aircraft.class().name == "TRAN" && aircraft.cargo.is_empty()
+            }
+            ObjectRef::Building(b) => self.can_capture(b),
+            _ => false,
         }
     }
 
@@ -526,6 +555,9 @@ impl World {
                 self.player_assign_mission(me, Mission::Move, None, target);
             }
             Action::NoDeploy => self.speak("DEPLOY"),
+            Action::Capture if self.can_player_move(me) => {
+                self.player_assign_mission(me, Mission::Capture, None, target);
+            }
             _ => {}
         }
     }

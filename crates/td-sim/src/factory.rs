@@ -916,7 +916,7 @@ impl World {
                 self.transmit(object, Radio::OverOut, None);
                 self.begin_mode(id, td_data::BSTATE_IDLE, self.scenario_init > 0);
                 if self.buildings[id].class().name != "FACT" {
-                    self.grand_opening(id);
+                    self.grand_opening(id, false);
                 }
                 self.assign_mission(object, Mission::Guard);
                 let face = self.buildings[id].class().start_face;

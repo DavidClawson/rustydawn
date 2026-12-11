@@ -228,8 +228,8 @@ impl World {
     fn evacuate(&mut self, id: usize) {
         let b = &self.buildings[id];
         let house = b.house;
-        // (Nothing is captured: there are no engineers in the port yet.)
-        let divisor = 200;
+        // Half as many from a captured building.
+        let divisor = if b.is_captured { 400 } else { 200 };
         let cost = crate::factory::Product::Building(b.class()).raw_cost();
         let mut count = ((cost + (divisor - 1)) / divisor).clamp(1, 5);
         let mut engineer = false;

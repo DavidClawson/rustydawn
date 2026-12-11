@@ -11,6 +11,24 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: Engineers capture buildings
+
+![A test map: a Nod power plant just captured, now in GDI's gold, and a GDI engineer reaching the red Hand of Nod to take it too](devlog/2026-12-11-capture.png)
+
+Engineers capture buildings now. Before, they couldn't: over an enemy
+building the cursor stayed an arrow, and a click did nothing. Now the
+cursor turns to the original's marching chevrons, and the engineer walks
+in and takes the building. Its power, its stored Tiberium and its factory
+go to you. The announcer says "Nod building captured", and a captured
+barracks or factory keeps making its old side's units, so you can train
+Nod's soldiers from a Hand of Nod. The computer's engineers go after your
+buildings the same way.
+
+Three new test maps run the same captures in rustydawn and in the
+original game, and every tick comes out the same. One of them checks the
+helicopter parked on a captured helipad: it isn't captured with the pad,
+and flies off.
+
 ## 2026-12-11: Game Controls
 
 ![The Sound Controls over a paused mission: music and sound volume sliders, the list of tracks with their lengths and names, stop and play, shuffle and repeat](devlog/2026-12-11-sound-controls.png)

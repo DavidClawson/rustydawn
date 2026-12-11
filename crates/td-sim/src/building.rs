@@ -101,6 +101,12 @@ pub struct Building {
     /// Sold, its crew already out: nobody runs out of it if it is destroyed
     /// now (C++ `IsSurvivorless`).
     pub is_survivorless: bool,
+    /// Captured, or another side's kind of building from the start: fewer
+    /// of its crew run out, and no engineer (C++ `IsCaptured`).
+    pub is_captured: bool,
+    /// The side whose things it makes, which a capture doesn't change: a
+    /// captured Hand of Nod trains Nod's soldiers (C++ `ActLike`).
+    pub act_like: House,
 }
 
 impl Building {
@@ -145,6 +151,8 @@ impl Building {
             is_repairing: false,
             is_wrench_visible: false,
             is_survivorless: false,
+            is_captured: false,
+            act_like: house,
         }
     }
 }
@@ -316,6 +324,7 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         }
         let mut building = Building::new(class, house, coord, facing, world.frame);
         building.is_in_limbo = true;
+        world.set_act_like(&mut building);
         building.strength =
             fixed_to_cardinal(u32::from(class.max_strength), strength as u32) as i16;
         if let Ok(id) = world.buildings.alloc(building) {
@@ -343,10 +352,30 @@ impl World {
     pub(crate) fn create_building(&mut self, class: &BuildingType, house: House) -> Option<usize> {
         let mut building = Building::new(class, house, 0xFFFF_FFFF, 0, self.frame);
         building.is_in_limbo = true;
+        self.set_act_like(&mut building);
         let id = self.buildings.alloc(building).ok()?;
         let _ = self.roll_lemon(house);
         self.bscan[house as usize] |= 1 << class.id;
         Some(id)
+    }
+
+    /// A new building acts like its house; but the airstrip and Hand of
+    /// Nod are Nod's, and the weapons factory and barracks GDI's, whoever
+    /// owns them (and count as captured).
+    ///
+    /// port: BUILDING.CPP BuildingClass::BuildingClass (`ActLike`,
+    /// `IsCaptured`)
+    fn set_act_like(&self, building: &mut Building) {
+        building.act_like = self.act_like(building.house);
+        let name = building.class().name;
+        if matches!(name, "AFLD" | "HAND") && building.house != House::Bad {
+            building.act_like = House::Bad;
+            building.is_captured = true;
+        }
+        if matches!(name, "WEAP" | "PYLE") && building.house != House::Good {
+            building.act_like = House::Good;
+            building.is_captured = true;
+        }
     }
 
     /// Whether the building fits at `cell` now: its footprint and bib all on

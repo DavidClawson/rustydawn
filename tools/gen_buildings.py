@@ -272,6 +272,7 @@ for index, (var, enum_name) in enumerate(zip(pointer_vars, enum)):
         f"is_turret_equipped: {boolean(var, a['is_turret_equipped'])}, "
         f"is_scanner: {boolean(var, a['is_scanner'])}, "
         f"is_regulated: {boolean(var, a['is_regulated'])}, is_factory: {boolean(var, a['is_factory'])}, "
+        f"is_captureable: {boolean(var, a['is_captureable'])}, "
         f"is_buildable: {boolean(var, a['is_buildable'])}, "
         f"strength: {strength}, max_strength: {strength * 2}, armor: {armor(var, a['armor'])}, "
         f"sight_range: {integer(var, a['sightrange'], 0, 255)}, "

@@ -704,10 +704,11 @@ impl World {
         if method & THREAT_CIVILIANS != 0 && self.owner_of(object) != Some(House::Neutral) {
             return None;
         }
-        debug_assert!(
-            method & THREAT_CAPTURE == 0,
-            "capturing (Can_Capture) isn't ported"
-        );
+        if method & THREAT_CAPTURE != 0
+            && !matches!(object, ObjectRef::Building(b) if self.can_capture(b))
+        {
+            return None;
+        }
         if method & THREAT_BOATS == 0
             && let ObjectRef::Unit(u) = object
             && matches!(
@@ -942,7 +943,7 @@ impl World {
         }
         match class.primary {
             WEAPON_NONE => {
-                if class.name != "E7" {
+                if class.name != "E6" {
                     return None;
                 }
             }

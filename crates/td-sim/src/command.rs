@@ -512,9 +512,9 @@ impl World {
     /// is none; aiming at itself means aiming at its own cell. A soldier
     /// forgets its path.
     ///
-    /// A building (but the SAM site) takes only a target in range.
-    ///
-    /// Not ported yet: the engineer heading for a building to capture.
+    /// A building (but the SAM site) takes only a target in range. An
+    /// engineer with nowhere to go heads for a building it's given, if it
+    /// can be captured ([`World::can_capture`]).
     ///
     /// port: TECHNO.CPP TechnoClass::Assign_Target, INFANTRY.CPP
     /// InfantryClass::Assign_Target, BUILDING.CPP BuildingClass::Assign_Target
@@ -522,6 +522,23 @@ impl World {
         if let ObjectRef::Infantry(i) = object {
             self.infantry[i].foot.path[0] = crate::path::END;
         }
+        self.techno_assign_target(object, target);
+        // InfantryClass::Assign_Target: an engineer heads for the building.
+        if let ObjectRef::Infantry(i) = object
+            && !self.target_legal(self.infantry[i].nav_com)
+            && self.infantry[i].class().is_capture
+            && self.infantry[i].class().primary == td_data::WEAPON_NONE
+            && let Some(Target::Object(ObjectRef::Building(b))) = target
+            && self.buildings.get(b).is_some()
+            && self.can_capture(b)
+        {
+            self.assign_destination(object, target);
+        }
+    }
+
+    /// port: TECHNO.CPP TechnoClass::Assign_Target, BUILDING.CPP
+    /// BuildingClass::Assign_Target
+    fn techno_assign_target(&mut self, object: ObjectRef, target: Option<Target>) {
         // BuildingClass::Assign_Target: a building (but the SAM site) won't
         // take a target it can't reach.
         let target = match object {

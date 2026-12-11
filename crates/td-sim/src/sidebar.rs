@@ -128,7 +128,7 @@ impl World {
         if b.house != player || b.is_in_limbo || self.discovered_by(object) & player.bit() == 0 {
             return;
         }
-        let act_like = self.act_like(b.house);
+        let act_like = b.act_like;
         let Some(kind) = b.class().to_build else {
             return;
         };
@@ -219,7 +219,7 @@ impl World {
         let kind = product.kind();
         let suits = |id: usize| {
             let b = &self.buildings[id];
-            let act_like = self.act_like(b.house);
+            let act_like = b.act_like;
             !b.is_in_limbo
                 && b.house == house
                 && b.class().to_build == Some(kind)

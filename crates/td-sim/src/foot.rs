@@ -295,9 +295,12 @@ impl World {
 
     /// Whether a soldier may walk into `cell`, and if not, what's in the way.
     ///
-    /// Not ported yet: entering, capturing and sabotage (which let a soldier
-    /// into the building or transport it is after), and a flame thrower
-    /// burning through trees.
+    /// One capturing (or sabotaging) may walk into the building (or
+    /// aircraft) it's after, and isn't stopped by an aircraft parked on its
+    /// pad.
+    ///
+    /// Not ported yet: entering a transport, and a flame thrower burning
+    /// through trees.
     ///
     /// port: INFANTRY.CPP InfantryClass::Can_Enter_Cell
     pub fn infantry_can_enter_cell(&self, id: usize, cell: i32) -> MoveType {
@@ -321,9 +324,27 @@ impl World {
         }
         let armed = soldier.class().primary != WEAPON_NONE;
         let mut retval = MoveType::Ok;
+        let mission = soldier.missions.current;
+        let capturing = matches!(mission, Some(Mission::Capture | Mission::Sabotage));
         for object in self.occupiers(cell as CellNumber) {
             if object == ObjectRef::Infantry(id) {
                 continue;
+            }
+            // A landed aircraft in radio contact (on its pad) doesn't stop a
+            // capture.
+            if capturing
+                && let ObjectRef::Aircraft(a) = object
+                && self.aircraft[a].radio.is_some()
+            {
+                continue;
+            }
+            // Always into the building being captured.
+            if capturing
+                && matches!(object, ObjectRef::Building(_) | ObjectRef::Aircraft(_))
+                && (soldier.nav_com == Some(Target::Object(object))
+                    || soldier.tar_com == Some(Target::Object(object)))
+            {
+                return MoveType::Ok;
             }
             if self.is_ally(soldier.house, self.owner_of(object)) {
                 match object {
@@ -523,6 +544,40 @@ impl World {
         crate::logic::TICKS_PER_SECOND + 3
     }
 
+    /// A soldier's attack mission: an engineer sent at a building goes to
+    /// capture it instead.
+    ///
+    /// port: INFANTRY.CPP InfantryClass::Mission_Attack
+    pub(crate) fn infantry_mission_attack(&mut self, id: usize) -> i32 {
+        let object = ObjectRef::Infantry(id);
+        let tar_com = self.infantry[id].tar_com;
+        if self.infantry[id].class().name == "E6"
+            && matches!(tar_com, Some(Target::Object(ObjectRef::Building(_))))
+        {
+            self.assign_destination(object, tar_com);
+            self.assign_mission(object, Mission::Capture);
+            return 1;
+        }
+        self.foot_mission_attack(object)
+    }
+
+    /// The capture (and sabotage) mission: the walking in is the movement's,
+    /// and the capture happens on arrival (see
+    /// [`World::infantry_per_cell_process`]). With nowhere left to go and
+    /// nobody to wait for, idle, and get out of any building it's in.
+    ///
+    /// port: FOOT.CPP FootClass::Mission_Capture
+    pub(crate) fn foot_mission_capture(&mut self, object: ObjectRef) -> i32 {
+        if !self.target_legal(self.nav_com_of(object)) && self.radio_of(object).is_none() {
+            self.enter_idle_mode(object);
+            let cell = coord_cell(self.center_coord_of(object));
+            if self.cell_building(cell).is_some() {
+                self.scatter(object, 0, true, false);
+            }
+        }
+        crate::logic::TICKS_PER_SECOND - 2
+    }
+
     /// The attack mission: close in on the target, or with none left, find
     /// something else to do.
     ///
@@ -537,9 +592,7 @@ impl World {
     }
 
     /// The hunt mission: find the most tempting enemy anywhere and go after
-    /// it; with none, idle.
-    ///
-    /// Not ported yet: the engineer, who captures what he finds.
+    /// it; with none, idle. An engineer goes to capture what he finds.
     ///
     /// port: FOOT.CPP FootClass::Mission_Hunt
     pub(crate) fn foot_mission_hunt(&mut self, object: ObjectRef) -> i32 {
@@ -548,11 +601,12 @@ impl World {
                 self.infantry_random_animate(id);
             }
         } else {
-            debug_assert!(
-                !matches!(object, ObjectRef::Infantry(i) if self.infantry[i].class().name == "E7"),
-                "the engineer's capture isn't ported"
-            );
-            self.approach_target(object);
+            if matches!(object, ObjectRef::Infantry(i) if self.infantry[i].class().name == "E6") {
+                self.assign_destination(object, self.tar_com_of(object));
+                self.assign_mission(object, Mission::Capture);
+            } else {
+                self.approach_target(object);
+            }
         }
         crate::logic::TICKS_PER_SECOND + 5
     }
@@ -950,7 +1004,9 @@ impl World {
                 soldier.foot.path[CONQUER_PATH_MAX - 1] = END;
                 soldier.coord = soldier.foot.head_to;
                 self.infantry_stop_driver(id);
-                self.infantry_per_cell_process(id, true);
+                if !self.infantry_per_cell_process(id, true) {
+                    return;
+                }
                 let soldier = &self.infantry[id];
                 if let Some(nav) = soldier.nav_com
                     && soldier.cell() == coord_cell(self.target_coord(nav))
@@ -996,12 +1052,49 @@ impl World {
     ///
     /// Standing on Tiberium hurts (except the chemical warrior).
     ///
-    /// Not ported yet: capturing, entering, sabotage and crates.
+    /// An engineer reaching the building it's capturing captures it, and is
+    /// gone; one whose building is gone idles (and gets out of any building
+    /// it's in).
+    ///
+    /// Not ported yet: entering, sabotage and crates.
+    ///
+    /// Whether the soldier is still here.
     ///
     /// port: INFANTRY.CPP InfantryClass::Per_Cell_Process, FOOT.CPP
     /// FootClass::Per_Cell_Process, TECHNO.CPP TechnoClass::Per_Cell_Process
-    fn infantry_per_cell_process(&mut self, id: usize, center: bool) {
+    fn infantry_per_cell_process(&mut self, id: usize, center: bool) -> bool {
         let object = ObjectRef::Infantry(id);
+        if center && self.infantry[id].missions.current == Some(Mission::Capture) {
+            let cell = coord_cell(self.infantry[id].coord);
+            let mut nav_com = self.infantry[id].nav_com;
+            let mut tech = self.cell_techno(cell);
+            // (The Remaster's) a building that can't be taken any more is
+            // given up.
+            if let Some(ObjectRef::Building(b)) = tech
+                && nav_com == Some(Target::Object(ObjectRef::Building(b)))
+                && !self.can_capture(b)
+            {
+                tech = None;
+                self.infantry_assign_destination(id, None);
+                nav_com = None;
+            }
+            match tech {
+                Some(tech) if nav_com == Some(Target::Object(tech)) => {
+                    let house = self.infantry[id].house;
+                    self.captured(tech, house);
+                    self.delete_infantry(id);
+                    return false;
+                }
+                _ => {
+                    if !self.target_legal(nav_com) {
+                        self.enter_idle_mode(object);
+                        if self.cell_building(cell).is_some() {
+                            self.infantry_scatter(id, 0, true, false);
+                        }
+                    }
+                }
+            }
+        }
         if center && self.infantry[id].is_tethered {
             self.transmit(object, crate::harvest::Radio::Unloaded, None);
             let gesture = if self.infantry[id].house == crate::house::House::Good {
@@ -1026,8 +1119,6 @@ impl World {
         }
         self.look(object, true);
         self.foot_per_cell_process(object);
-        // (Still here: nothing ported yet takes a soldier off the map as it
-        // reaches a cell.)
         if center && self.exists(object) {
             let soldier = &self.infantry[id];
             let cell = usize::from(coord_cell(soldier.coord));
@@ -1037,6 +1128,7 @@ impl World {
                 self.take_damage(object, &mut damage, 0, crate::combat::WARHEAD_FIRE, None);
             }
         }
+        self.exists(object)
     }
 
     /// The part of reaching a cell that soldiers and vehicles share: once in

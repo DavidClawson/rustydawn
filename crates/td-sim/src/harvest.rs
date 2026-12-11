@@ -1179,7 +1179,7 @@ impl World {
     /// The house stores Tiberium, up to its capacity.
     ///
     /// port: HOUSE.CPP HouseClass::Harvested
-    fn harvested(&mut self, house: crate::house::House, tiberium: i32) {
+    pub(crate) fn harvested(&mut self, house: crate::house::House, tiberium: i32) {
         let h = house as usize;
         self.tiberium[h] += tiberium;
         if self.tiberium[h] > self.capacity[h] {

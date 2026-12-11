@@ -1959,3 +1959,58 @@ are parked in `docs/IDEAS.md` until one is taken up.
     brightness in the file and a mid-game change both brighten the map,
     sidebar and cursor. The front's first-run note (`PlayIntro=No`) now
     keeps the file's other sections.
+- **Engineer capture (2026-12-11):**
+  - td-data: `BuildingType::is_captureable`, from BDATA.CPP (regenerated
+    with `tools/gen_buildings.py`; only the new field changed).
+  - td-sim `capture`: BuildingClass::Captured (the announcement by the
+    old owner's side; power, drain and Tiberium storage moved, what no
+    longer fits going to the new owner as Harvested; whatever is inside
+    captured with it; a contact in radio contact captured only if it
+    answers RADIO_NEED_TO_MOVE with ROGER within 0x40 of the docking
+    point, else told to run away; factory counts; the bib disowned and
+    re-made for the new owner; Grand_Opening(true), which gives no free
+    harvester or helicopter; Look) and TechnoClass::Captured ("Player
+    Enters", Record_The_Kill(NULL), Detach_All, the new house).
+  - Buildings keep `is_captured` and their own `act_like`, set as the
+    constructor sets them (an airstrip or Hand of Nod not Nod's acts like
+    Nod and counts as captured; the same for GDI's weapons factory and
+    barracks). Who_Can_Build_Me and Update_Buildables use the building's
+    `act_like`, so a captured Hand of Nod trains Nod's soldiers. A
+    captured building drops debris survivors with odds 8 rather than 2,
+    lets out half the crew when sold, and a captured construction yard
+    gives no engineer. Save format 2.
+  - What can be taken is the Remaster's `Can_Capture`: a capturable type
+    not being sold, or any computer building with a "Cap=Win/Des=Lose"
+    trigger. The 1995 code had no such check, and its engineers only went
+    for a building on their own before mission 13 (never the advanced
+    communications centre). The oracle (the DLL) follows the Remaster, and
+    SCG36EA's Nod engineers part from it at tick 10 with the 1995 rule.
+  - The engineer: InfantryClass::What_Action's ACTION_CAPTURE (another
+    house's building it can capture; an empty transport helicopter),
+    priority 4 and the
+    MOUSE_ENTER cursor (frames 119-121, small 148); FootClass's
+    Active_Click_With; InfantryClass::Assign_Target (an engineer with no
+    destination heads for a capturable building it's given);
+    InfantryClass::Mission_Attack and FootClass::Mission_Hunt (an engineer
+    goes to capture); FootClass::Mission_Capture (Capture and Sabotage);
+    Can_Enter_Cell's capture cases; THREAT_CAPTURE in Evaluate_Object;
+    Per_Cell_Process's capture on reaching the building, after which the
+    engineer is deleted (`infantry_per_cell_process` now says whether the
+    soldier is still there), where the Remaster first gives up a
+    building that can no longer be taken.
+  - Fixed: two checks compared the engineer's name with "E7" (its C++
+    enum), but its INI name is "E6", so a computer engineer never looked
+    for a target.
+  - Checked: unit tests (a click captures a power plant: owner, power,
+    bib, the announcement, the engineer gone; a captured Hand of Nod
+    builds Nod's soldiers for GDI; a hunting Nod engineer captures; Nod's
+    own barracks counts as captured), and three new oracle maps
+    (`CAPTURE`, `CAPHUNT`, `CAPPAD`) matching the game tick for tick,
+    sounds included. The full sweep at 1,000 ticks: 128 of 135 maps
+    match (127 before), with no new differences; SCG36EA
+    (engineers in an "Attack Base" team) now matches for all 1,000 ticks,
+    where it parted at tick 10. SCG41EA now parts at tick 8 on something
+    else: the player's rocket launcher fires before a Nod light tank does
+    (not looked into yet; SCG12EA's difference is also a rocket
+    launcher's).
+  - Not ported yet: Rambo's sabotage, which shares the mission.

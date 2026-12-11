@@ -28,7 +28,10 @@ use td_sim::house::House;
 use td_sim::world::World;
 
 /// The save files' format. Saves of any other format are listed as old.
-pub const FORMAT: u32 = 1;
+///
+/// 2: buildings keep whether they were captured, and whose side's things
+/// they make.
+pub const FORMAT: u32 = 2;
 
 /// A save file's first line.
 const MAGIC: &str = "rustydawn saved game";

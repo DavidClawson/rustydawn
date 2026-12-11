@@ -504,7 +504,7 @@ impl World {
                 && house == owner
                 && b.missions.current != Some(crate::mission::Mission::Construction)
             {
-                self.grand_opening(id);
+                self.grand_opening(id, false);
             }
         }
         true
@@ -677,11 +677,11 @@ impl World {
     /// refinery built during the game comes with a free harvester, by its
     /// south-west corner or (if that's taken) the nearest clear cell, and the
     /// money back if there's nowhere. A helipad comes with an aircraft parked
-    /// on it, an Orca for GDI and an attack helicopter for anyone else. The
-    /// house works out again what it can build.
+    /// on it, an Orca for GDI and an attack helicopter for anyone else; but
+    /// not one `captured`. The house works out again what it can build.
     ///
     /// port: BUILDING.CPP BuildingClass::Grand_Opening
-    pub(crate) fn grand_opening(&mut self, building: usize) {
+    pub(crate) fn grand_opening(&mut self, building: usize, captured: bool) {
         let b = &self.buildings[building];
         self.drain[b.house as usize] += i32::from(b.class().drain);
         let (house, capacity) = (b.house, i32::from(b.class().capacity));
@@ -690,7 +690,7 @@ impl World {
         let b = &self.buildings[building];
         // (The player's gets one too: one built cost more than its raw cost,
         // and one there from the start cost nothing.)
-        if b.class().name == "PROC" && self.scenario_init == 0 {
+        if b.class().name == "PROC" && self.scenario_init == 0 && !captured {
             let center = i32::from(coord_cell(b.center_coord()));
             let cell = (center + crate::map::Facing::SW.cell_offset()) as CellNumber;
             let harv = td_data::UnitType::from_name("HARV").expect("the harvester exists");
@@ -708,7 +708,7 @@ impl World {
             }
         }
         let b = &self.buildings[building];
-        if b.class().name != "HPAD" {
+        if b.class().name != "HPAD" || captured {
             return;
         }
         let house = b.house;

@@ -27,15 +27,15 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: Game Controls](docs/DEVLOG.md#2026-12-11-game-controls)**
+**[2026-12-11: Engineers capture buildings](docs/DEVLOG.md#2026-12-11-engineers-capture-buildings)**
 
-[![The Sound Controls over a paused mission: music and sound volume sliders, the list of tracks with their lengths and names, stop and play, shuffle and repeat](docs/devlog/2026-12-11-sound-controls.png)](docs/DEVLOG.md#2026-12-11-game-controls)
+[![A test map: a Nod power plant just captured, now in GDI's gold, and a GDI engineer reaching the red Hand of Nod to take it too](docs/devlog/2026-12-11-capture.png)](docs/DEVLOG.md#2026-12-11-engineers-capture-buildings)
 
-Game Controls in the Options menu sets the game speed and scroll rate, and
-leads to the original's visual controls (brightness, colour, contrast, tint)
-and sound controls (volumes, a music list, shuffle and repeat). The settings
-are kept in `CONQUER.INI`. Earlier the same day: saving and loading, the
-graphics card drawing the map, both campaigns' endings, and the game's front.
+An engineer sent into an enemy building walks in and takes it, with its
+power, Tiberium and factory; a captured Hand of Nod trains Nod's soldiers
+for you. The computer's engineers do the same to you. Earlier the same day:
+Game Controls, saving and loading, the graphics card drawing the map, both
+campaigns' endings, and the game's front.
 [More in the dev log.](docs/DEVLOG.md)
 
 ## Building

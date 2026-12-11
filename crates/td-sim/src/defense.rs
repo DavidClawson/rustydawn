@@ -751,6 +751,17 @@ impl World {
         self.pick_up(object);
         // BuildingClass::Mark (MARK_UP): its concrete goes too, except under
         // a wall.
+        self.disown_bib(id);
+        self.layer.remove(object);
+        if let Some(at) = self.logic.iter().position(|&o| o == object) {
+            self.logic.remove(at);
+        }
+    }
+
+    /// Takes up the building's concrete, except under a wall.
+    ///
+    /// port: SMUDGE.CPP SmudgeClass::Disown
+    pub(crate) fn disown_bib(&mut self, id: usize) {
         let class = self.buildings[id].class();
         let origin = i32::from(self.buildings[id].cell());
         if let Some((bib, at)) = crate::building::bib_and_offset(class, origin) {
@@ -765,10 +776,6 @@ impl World {
                     }
                 }
             }
-        }
-        self.layer.remove(object);
-        if let Some(at) = self.logic.iter().position(|&o| o == object) {
-            self.logic.remove(at);
         }
     }
 
@@ -792,9 +799,9 @@ impl World {
             "the mission building's Dr. Chan isn't ported"
         );
         let cell = i32::from(b.cell());
-        // A building sold to the player is no WhomToRepay (no engineers or
-        // commandos yet), and nothing is captured.
-        let odds = 2;
+        // (A building blown up by a commando's charge, WhomToRepay, isn't
+        // ported.) A captured one's crew rarely survive.
+        let odds = if self.buildings[id].is_captured { 8 } else { 2 };
         for &offset in class.occupy {
             let newcell = (cell + i32::from(offset)) as CellNumber;
             let at = cell_coord(newcell);
@@ -845,7 +852,8 @@ impl World {
     /// then a civilian from an unarmed building (always from a Tiberium
     /// silo), and any civilian from a neutral one.
     ///
-    /// An engineer sometimes runs out of the player's construction yard.
+    /// An engineer sometimes runs out of the player's construction yard,
+    /// unless it was captured.
     pub(crate) fn building_crew_type(&mut self, id: usize) -> i8 {
         const E1: i8 = 0;
         // The engineer, E6 in scenarios (C++ `INFANTRY_E7`).
@@ -856,9 +864,12 @@ impl World {
         let b = &self.buildings[id];
         let class = b.class();
         let house = b.house;
+        let captured = b.is_captured;
         match class.name {
             "SILO" => return if self.rand.irandom(0, 1) == 0 { C1 } else { C7 },
-            "FACT" if self.is_human(house) && self.rand.irandom(0, 3) == 0 => return E7,
+            "FACT" if !captured && self.is_human(house) && self.rand.irandom(0, 3) == 0 => {
+                return E7;
+            }
             _ => {}
         }
         if self.act_like(house) == crate::house::House::Neutral {

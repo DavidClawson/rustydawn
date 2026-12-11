@@ -728,8 +728,13 @@ impl World {
             Some(Mission::Retreat) if let ObjectRef::Aircraft(i) = object => {
                 self.aircraft_mission_retreat(i)
             }
-            Some(Mission::Attack) if matches!(object, ObjectRef::Infantry(_)) => {
-                self.foot_mission_attack(object)
+            Some(Mission::Attack) if let ObjectRef::Infantry(i) = object => {
+                self.infantry_mission_attack(i)
+            }
+            Some(Mission::Capture | Mission::Sabotage)
+                if matches!(object, ObjectRef::Infantry(_) | ObjectRef::Unit(_)) =>
+            {
+                self.foot_mission_capture(object)
             }
             Some(Mission::Attack) if let ObjectRef::Unit(i) = object => self.unit_mission_attack(i),
             Some(Mission::Attack) if let ObjectRef::Building(i) = object => {

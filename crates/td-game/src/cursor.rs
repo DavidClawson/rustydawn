@@ -46,6 +46,7 @@ fn control(cursor: Cursor) -> Control {
         Cursor::NoRepair => (126, 1, 0, (15, 12)),
         Cursor::Sell => (62, 24, 2, (15, 12)),
         Cursor::NoSell => (125, 1, 0, (15, 12)),
+        Cursor::Enter => (119, 3, 4, (15, 12)),
     };
     Control {
         start,
@@ -95,6 +96,7 @@ fn small_control(cursor: Cursor) -> Control {
         Cursor::NoMove => small(27, 1, 0, (15, 12)),
         Cursor::CanMove => small(26, 1, 0, (15, 12)),
         Cursor::CanAttack => small(140, 8, 4, (15, 12)),
+        Cursor::Enter => small(148, 3, 4, (15, 12)),
         Cursor::Deploy
         | Cursor::CanSelect
         | Cursor::Repair
