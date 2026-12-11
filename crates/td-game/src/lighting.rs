@@ -443,7 +443,9 @@ pub fn gather(world: &World, map_size: Vec2, seconds: f32, fraction: f32) -> Vec
             let left = (1.0 - sunk) / 0.1;
             strength *= left * (0.6 + 0.4 * flicker(n as f32 * 5.7, seconds * 3.0));
         }
-        let radius = (4.0 + 5.0 * (1.0 - sunk)) * cell_size;
+        // As far round as the sim's `Flare::light`, which the light fades
+        // out beyond.
+        let radius = (3.0 + 4.0 * (1.0 - sunk)) * cell_size;
         lights.push(Light::new(ground, radius, colour, strength));
         lights.push(Light::new(sky, 0.7 * cell_size, colour, 2.5 * popping));
     }

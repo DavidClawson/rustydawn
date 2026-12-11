@@ -50,6 +50,13 @@ pub struct Flare {
 }
 
 impl Flare {
+    /// How far round, in cells, the burning flare lights the ground: 7 at
+    /// the top of its fall, down to 3 as it lands. None while it rises.
+    pub fn light(&self) -> Option<u8> {
+        let hung = self.age.checked_sub(FLARE_RISE)?.min(FLARE_HANG);
+        Some((3 + 4 * (FLARE_HANG - hung) / FLARE_HANG) as u8)
+    }
+
     /// The ground under it once it has popped, as far as the wind has
     /// carried it.
     pub fn ground(&self) -> Coordinate {

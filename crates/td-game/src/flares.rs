@@ -130,10 +130,11 @@ fn aim(
     mut game: ResMut<Game>,
 ) {
     let playing = ending.is_playing() && game.world.game_over.is_none();
-    let able = playing && lighting.mode != Lighting::Off && launchers(&game.world).next().is_some();
+    let night = lighting.mode != Lighting::Off || game.world.rules.is_night();
+    let able = playing && night && launchers(&game.world).next().is_some();
     if !able {
         aim.active = false;
-        if playing && keys.just_pressed(KeyCode::KeyF) && lighting.mode == Lighting::Off {
+        if playing && keys.just_pressed(KeyCode::KeyF) && !night {
             info!("flares are for the night: press L first");
         }
         return;
@@ -294,7 +295,6 @@ fn draw_flares(
     time: Res<Time>,
     map_size: Res<MapSize>,
     glow: Option<Res<Glow>>,
-    lighting: Res<LightingSettings>,
     old: Query<Entity, With<FlareSprite>>,
 ) {
     for entity in &old {
@@ -303,9 +303,6 @@ fn draw_flares(
     let Some(glow) = glow else {
         return;
     };
-    if lighting.mode == Lighting::Off {
-        return;
-    }
     let world = &game.world;
     let fraction = tick_fraction(&game, &ending, &fixed);
     let seconds = time.elapsed_secs_wrapped();

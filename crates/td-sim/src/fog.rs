@@ -3,8 +3,8 @@
 //! The original has only the shroud. Once ground is mapped it stays mapped,
 //! and everything on it is in plain view from then on. With [`Rules::fog`]
 //! on, there's also what the player's side can see right now: the cells
-//! within sight of their units, soldiers, buildings and aircraft (and
-//! under their flares). Mapped ground outside it is fogged: the ground
+//! within sight of their units, soldiers, buildings and aircraft. Mapped
+//! ground outside it is fogged: the ground
 //! still shows, and enemy buildings as they were last seen, but not enemy
 //! units, soldiers, aircraft or shots. What the player's side can't see,
 //! the player can't click on and their side can't shoot at (an order to
@@ -17,17 +17,49 @@
 //! the gunboat, the Obelisk) needs something else to see for it. Mapping
 //! still uses the original's ranges.
 //!
+//! A shot gives the shooter away: one of the computer's side that fires is
+//! seen for [`FLASH_TICKS`] by the player's whole side, if any of it is
+//! within [`FLASH_RANGE`] (a muzzle flash, or a turret's, carries further
+//! than a soldier can be made out). The player's side may fire back at it,
+//! and at an enemy building it has seen before, which can't have moved;
+//! but shots at anything not in plain sight land off target as the
+//! original's inaccurate ones do.
+//!
 //! The computer's side is as the original's, which sees everything.
 //!
-//! With fog off (the default), none of this runs, and the game is exactly
-//! the original's.
+//! [`Rules::night`] makes it night, with the fog: the player's units,
+//! soldiers and aircraft see half as far (at least the cells next to
+//! them); with [`Rules::night_vision`], three quarters as far. Their
+//! buildings keep their lights on and see as far as by day while the power
+//! holds; in a brownout they see no further than the rest. Ground a burning
+//! flare lights is seen as by day: by whoever's daylight sight reaches it.
+//! As the dark can't be seen into, it can't be shot into either, so at
+//! night the player's side fires only as far as it sees, unless there's
+//! a flare up.
+//!
+//! With none of these on (the default), none of this runs, and the game is
+//! exactly the original's.
 
 use crate::coord::coord_cell;
-use crate::flare::{FLARE_HANG, FLARE_RISE};
 use crate::layer::ObjectRef;
 use crate::map::{CellNumber, MAP_CELL_TOTAL};
 use crate::shroud::{RADIUS_COUNT, RADIUS_OFFSET, cell_distance};
+use crate::target::Target;
 use crate::world::World;
+
+/// How long a shot gives the shooter away, in ticks (2 seconds).
+pub const FLASH_TICKS: u32 = 30;
+
+/// How far off, in cells, the player's side sees a shot from.
+pub const FLASH_RANGE: i32 = 10;
+
+/// One of the computer's side that has fired lately.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Flash {
+    pub object: ObjectRef,
+    /// Seen until this tick.
+    pub until: u32,
+}
 
 /// The furthest, in cells, that a weapon's reach lets its carrier see in
 /// the fog (beyond its own sight).
@@ -39,6 +71,40 @@ pub struct Rules {
     /// Fog of war: see the module's notes.
     #[serde(default)]
     pub fog: bool,
+    /// Night: see the module's notes. It brings the fog with it.
+    #[serde(default)]
+    pub night: bool,
+    /// Night with night-vision goggles: as [`Rules::night`], but seeing
+    /// three quarters as far as by day.
+    #[serde(default)]
+    pub night_vision: bool,
+}
+
+impl Rules {
+    /// What the player's side sees is worked out: fog of war, or night.
+    pub fn fog_of_war(&self) -> bool {
+        self.fog || self.is_night()
+    }
+
+    /// It's night, with or without goggles.
+    pub fn is_night(&self) -> bool {
+        self.night || self.night_vision
+    }
+
+    /// The rules' words in a command log's `rules` line.
+    pub fn words(&self) -> Vec<&'static str> {
+        let mut words = Vec::new();
+        if self.fog {
+            words.push("fog");
+        }
+        if self.night {
+            words.push("night");
+        }
+        if self.night_vision {
+            words.push("night-vision");
+        }
+        words
+    }
 }
 
 /// The cells the player's side can see right now, one bit each.
@@ -65,14 +131,20 @@ impl Sight {
 impl World {
     /// The player's side can see the cell now. Always, without fog.
     pub fn sees(&self, cell: CellNumber) -> bool {
-        !self.rules.fog || self.sight.has(cell)
+        !self.rules.fog_of_war() || self.sight.has(cell)
     }
 
     /// The player's side can see the object now (with fog off, everything
-    /// the original shows): their own always; others' when their cell is
-    /// in sight; trees always. A building is seen when any of its cells is.
+    /// the original shows): in plain sight, or by the flash of its shot.
     pub fn sees_object(&self, object: ObjectRef) -> bool {
-        if !self.rules.fog || self.owner_of(object) == Some(self.scenario.player) {
+        self.in_plain_sight(object) || self.glimpsed.contains(&object)
+    }
+
+    /// The player's side can see the object plainly now: their own always;
+    /// others' when their cell is in sight; trees always. A building is
+    /// seen when any of its cells is.
+    pub fn in_plain_sight(&self, object: ObjectRef) -> bool {
+        if !self.rules.fog_of_war() || self.owner_of(object) == Some(self.scenario.player) {
             return true;
         }
         match object {
@@ -106,7 +178,7 @@ impl World {
     /// they have seen before, which stays where they saw it.
     pub fn player_knows(&self, object: ObjectRef) -> bool {
         match object {
-            ObjectRef::Building(i) if self.rules.fog => {
+            ObjectRef::Building(i) if self.rules.fog_of_war() => {
                 self.buildings[i].fog_seen || self.sees_object(object)
             }
             _ => self.sees_object(object),
@@ -114,32 +186,73 @@ impl World {
     }
 
     /// The fog spares the shot: the shooter isn't the player's, or what it
-    /// aims at is in sight.
+    /// aims at is seen, or is a building seen before.
     pub(crate) fn fog_allows(&self, shooter: ObjectRef, target: ObjectRef) -> bool {
-        !self.rules.fog
+        !self.rules.fog_of_war()
             || self.owner_of(shooter) != Some(self.scenario.player)
-            || self.sees_object(target)
+            || self.player_knows(target)
     }
 
-    /// How far an object sees in the fog, in cells: its sight, or as far as
-    /// its main weapon reaches (up to [`FOG_REACH`]) if that's further, and
-    /// at least its own and the next cells.
-    fn fog_sight(&self, object: ObjectRef) -> u8 {
+    /// The fog spoils the shot's aim: it's the player's side's, at
+    /// something not in plain sight (seen by its flash, or remembered).
+    pub(crate) fn fog_spoils_aim(&self, shooter: ObjectRef, target: Target) -> bool {
+        self.rules.fog_of_war()
+            && self.owner_of(shooter) == Some(self.scenario.player)
+            && matches!(target, Target::Object(o) if !self.in_plain_sight(o))
+    }
+
+    /// Notes a shot by the computer's side, which gives the shooter away.
+    pub(crate) fn note_flash(&mut self, shooter: ObjectRef) {
+        if !self.rules.fog_of_war() || self.owner_of(shooter) == Some(self.scenario.player) {
+            return;
+        }
+        let until = self.frame + FLASH_TICKS;
+        match self.flashes.iter_mut().find(|f| f.object == shooter) {
+            Some(flash) => flash.until = until,
+            None => self.flashes.push(Flash {
+                object: shooter,
+                until,
+            }),
+        }
+    }
+
+    /// How far an object sees in the fog, in cells, now and by day (or in
+    /// a flare's light). By day: its sight, or as far as its main weapon
+    /// reaches (up to [`FOG_REACH`]) if that's further, and at least its own
+    /// and the next cells. At night, half that (three quarters with
+    /// goggles), except for buildings while their house has the power.
+    fn fog_sight(&self, object: ObjectRef) -> (u8, u8) {
         let sight = match object {
             ObjectRef::Unit(i) => self.units[i].class().sight_range,
             ObjectRef::Infantry(i) => self.infantry[i].class().sight_range,
             ObjectRef::Building(i) => self.buildings[i].class().sight_range,
             ObjectRef::Aircraft(_) => 0,
-            _ => return 0,
+            _ => return (0, 0),
         };
         let reach = self.weapon(object, 0).map_or(0, |w| {
             ((w.range + 255) / 256).clamp(0, i32::from(FOG_REACH)) as u8
         });
-        sight.max(reach).clamp(1, 10)
+        let day = sight.max(reach).clamp(1, 10);
+        let lit = match object {
+            ObjectRef::Building(i) => {
+                let h = self.buildings[i].house as usize;
+                self.power[h] >= self.drain[h]
+            }
+            _ => false,
+        };
+        let now = if lit || !self.rules.is_night() {
+            day
+        } else if self.rules.night_vision {
+            (day * 3).div_ceil(4)
+        } else {
+            day.div_ceil(2)
+        };
+        (now.max(1), day)
     }
 
-    /// Marks every cell within `range` of `cell` as in sight.
-    fn sight_around(&mut self, cell: CellNumber, range: u8) {
+    /// Marks every cell within `range` of `cell` as in sight (only those in
+    /// `only`, if given).
+    fn sight_around(&mut self, cell: CellNumber, range: u8, only: Option<&Sight>) {
         let range = usize::from(range.min(10));
         let x = i32::from(cell & 0x3F);
         for &offset in &RADIUS_OFFSET[..RADIUS_COUNT[range]] {
@@ -153,15 +266,17 @@ impl World {
             {
                 continue;
             }
-            self.sight.set(n);
+            if only.is_none_or(|o| o.has(n)) {
+                self.sight.set(n);
+            }
         }
     }
 
     /// Works out what the player's side sees now, at the end of each tick,
-    /// and notes the enemy buildings they've seen. The ground under a
-    /// burning flare is mapped too, if it wasn't.
+    /// and notes the enemy buildings they've seen. Ground seen in a flare's
+    /// light is mapped too, if it wasn't.
     pub(crate) fn refresh_sight(&mut self) {
-        if !self.rules.fog {
+        if !self.rules.fog_of_war() {
             return;
         }
         self.sight.clear();
@@ -182,28 +297,36 @@ impl World {
                 ) && self.owner_of(o) == Some(player)
             })
             .collect();
-        for object in lookers {
-            let range = self.fog_sight(object);
+        // The ground the flares light (anyone's), seen by day.
+        let mut lit = Sight::default();
+        lit.clear();
+        let flares: Vec<(CellNumber, u8)> = self
+            .flares
+            .iter()
+            .filter_map(|f| Some((coord_cell(f.ground()), f.light()?)))
+            .collect();
+        for &(cell, radius) in &flares {
+            let x = i32::from(cell & 0x3F);
+            for &offset in &RADIUS_OFFSET[..RADIUS_COUNT[usize::from(radius.min(10))]] {
+                let n = i32::from(cell) + i32::from(offset);
+                if (0..MAP_CELL_TOTAL as i32).contains(&n)
+                    && (n % 64 - x).abs() <= i32::from(radius)
+                    && cell_distance(n as CellNumber, cell) <= i32::from(radius)
+                {
+                    lit.set(n as CellNumber);
+                }
+            }
+        }
+        for &object in &lookers {
+            let (now, day) = self.fog_sight(object);
             let cell = match object {
                 ObjectRef::Building(i) => coord_cell(self.buildings[i].center_coord()),
                 _ => coord_cell(self.center_coord_of(object)),
             };
-            self.sight_around(cell, range);
-        }
-        // A burning flare lights the ground under it, widest at the top of
-        // its fall: 9 cells round, down to 4 as it lands.
-        let flares: Vec<(CellNumber, u8)> = self
-            .flares
-            .iter()
-            .filter(|f| f.owner == player && f.age >= FLARE_RISE)
-            .map(|f| {
-                let hung = f.age - FLARE_RISE;
-                let radius = 4 + 5 * (FLARE_HANG - hung.min(FLARE_HANG)) / FLARE_HANG;
-                (coord_cell(f.ground()), radius as u8)
-            })
-            .collect();
-        for &(cell, radius) in &flares {
-            self.sight_around(cell, radius);
+            self.sight_around(cell, now, None);
+            if !flares.is_empty() && day > now {
+                self.sight_around(cell, day, Some(&lit));
+            }
         }
         if !flares.is_empty() {
             for cell in 0..MAP_CELL_TOTAL as CellNumber {
@@ -215,13 +338,31 @@ impl World {
                 }
             }
         }
+        // Shots give their shooters away to the player's side nearby.
+        let frame = self.frame;
+        self.flashes.retain(|f| f.until > frame);
+        let flashes = std::mem::take(&mut self.flashes);
+        self.glimpsed.clear();
+        for flash in &flashes {
+            if !self.exists(flash.object) {
+                continue;
+            }
+            let at = self.center_coord_of(flash.object);
+            let near = lookers
+                .iter()
+                .any(|&o| crate::coord::distance(self.center_coord_of(o), at) <= FLASH_RANGE * 256);
+            if near && !self.in_plain_sight(flash.object) {
+                self.glimpsed.push(flash.object);
+            }
+        }
+        self.flashes = flashes;
         // Enemy buildings in sight are remembered.
         let seen: Vec<usize> = self
             .buildings
             .iter()
             .filter(|(_, b)| !b.fog_seen && b.house != player)
             .map(|(i, _)| i)
-            .filter(|&i| self.building_in_sight(i))
+            .filter(|&i| self.sees_object(ObjectRef::Building(i)))
             .collect();
         for i in seen {
             self.buildings[i].fog_seen = true;
@@ -236,6 +377,7 @@ mod tests {
 
     use super::*;
     use crate::command::Command;
+    use crate::flare::{FLARE_HANG, FLARE_RISE};
 
     /// A GDI rifleman (soldier 0) and a Nod one (1) six cells east, and a
     /// Nod power plant (building 0) twelve cells east; GDI is the player.
@@ -316,29 +458,111 @@ mod tests {
     }
 
     #[test]
-    fn a_flare_shows_what_is_under_it() {
+    fn at_night_a_flare_shows_what_daylight_would() {
+        // A Humvee sees 4 cells by day; a Nod soldier 3 cells off, and
+        // another 6 cells off, both under the flare.
         let ini = Profile::new(
             b"[Basic]\r\nPlayer=GoodGuy\r\n[UNITS]\r\n\
               0=GoodGuy,JEEP,256,1300,0,Guard,None\r\n\
-              [INFANTRY]\r\n0=BadGuy,E1,256,1306,0,Guard,0,None\r\n",
+              [INFANTRY]\r\n0=BadGuy,E1,256,1303,0,Guard,0,None\r\n\
+              1=BadGuy,E1,256,1306,0,Guard,0,None\r\n",
         );
         let mut world = World::for_scenario("SCG05EA", &ini, Theater::Temperate);
-        world.rules.fog = true;
+        world.rules.night = true;
         crate::unit::read_ini(&ini, &mut world);
         crate::infantry::read_ini(&ini, &mut world);
         world.fill_in_data();
+        assert_eq!(world.fog_sight(ObjectRef::Unit(0)), (2, 4));
         world.tick(&[Command::Select(ObjectRef::Unit(0))]);
-        assert!(!world.sees_object(ObjectRef::Infantry(0)));
-        world.tick(&[Command::Flare(1306)]);
+        assert!(!world.sees_object(ObjectRef::Infantry(0)), "in the dark");
+        world.tick(&[Command::Flare(1305)]);
         for _ in 0..FLARE_RISE + 2 {
             world.tick(&[]);
         }
         assert!(world.sees_object(ObjectRef::Infantry(0)), "lit up");
-        assert!(world.cells[1306].is_mapped(world.scenario.player));
+        assert!(!world.sees_object(ObjectRef::Infantry(1)), "lit, too far");
+        assert!(world.cells[1303].is_mapped(world.scenario.player));
         for _ in 0..FLARE_HANG {
             world.tick(&[]);
         }
         assert!(world.flares.is_empty());
-        assert!(!world.sees_object(ObjectRef::Infantry(0)), "dark again");
+        // (The Humvee has shot the first soldier meanwhile.)
+        assert!(!world.sees(1303), "dark again");
+    }
+
+    #[test]
+    fn night_vision_sees_further_than_the_naked_eye() {
+        let ini = Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[UNITS]\r\n\
+              0=GoodGuy,MTNK,256,1300,0,Guard,None\r\n",
+        );
+        let mut world = World::for_scenario("SCG05EA", &ini, Theater::Temperate);
+        crate::unit::read_ini(&ini, &mut world);
+        world.fill_in_data();
+        let tank = ObjectRef::Unit(0);
+        world.rules.fog = true;
+        assert_eq!(world.fog_sight(tank), (5, 5));
+        world.rules.night = true;
+        assert_eq!(world.fog_sight(tank), (3, 5));
+        world.rules.night = false;
+        world.rules.night_vision = true;
+        assert_eq!(world.fog_sight(tank), (4, 5));
+    }
+
+    /// A GDI tank at night, and a Nod gun turret 4 cells east: beyond the
+    /// tank's 3 cells of night sight, within the turret's reach.
+    fn turret_at_night() -> World {
+        let ini = Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[UNITS]\r\n\
+              0=GoodGuy,MTNK,256,1300,0,Guard,None\r\n\
+              [STRUCTURES]\r\n0=BadGuy,GUN,256,1304,0,None\r\n",
+        );
+        let mut world = World::for_scenario("SCG05EA", &ini, Theater::Temperate);
+        world.rules.night = true;
+        crate::unit::read_ini(&ini, &mut world);
+        crate::building::read_ini(&ini, &mut world);
+        world.fill_in_data();
+        world
+    }
+
+    #[test]
+    fn a_shot_gives_the_shooter_away() {
+        let mut world = turret_at_night();
+        let (tank, turret) = (ObjectRef::Unit(0), ObjectRef::Building(0));
+        world.tick(&[]);
+        assert!(!world.sees_object(turret), "hidden in the dark");
+        assert!(!world.fog_allows(tank, turret));
+        let mut shot = None;
+        for tick in 0..60 {
+            world.tick(&[]);
+            if !world.flashes.is_empty() {
+                shot = Some(tick);
+                break;
+            }
+        }
+        assert!(shot.is_some(), "the turret fires");
+        assert!(world.sees_object(turret) && !world.in_plain_sight(turret));
+        assert!(world.fog_allows(tank, turret), "the tank may fire back");
+        assert!(world.fog_spoils_aim(tank, Target::Object(turret)));
+        assert!(world.buildings[0].fog_seen);
+        // Once the flash is past, the turret is remembered: still a target,
+        // and still a blind shot.
+        world.flashes.clear();
+        world.tick(&[]);
+        assert!(!world.sees_object(turret));
+        assert!(world.player_knows(turret) && world.fog_allows(tank, turret));
+        assert!(world.fog_spoils_aim(tank, Target::Object(turret)));
+    }
+
+    #[test]
+    fn without_fog_shots_give_nothing_away() {
+        let mut world = turret_at_night();
+        world.rules = Rules::default();
+        for _ in 0..60 {
+            world.tick(&[]);
+        }
+        assert!(world.flashes.is_empty() && world.glimpsed.is_empty());
+        let (tank, turret) = (ObjectRef::Unit(0), ObjectRef::Building(0));
+        assert!(!world.fog_spoils_aim(tank, Target::Object(turret)));
     }
 }

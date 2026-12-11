@@ -240,6 +240,12 @@ enum Command {
         /// Play with fog of war (as a command log's `rules fog` line does).
         #[arg(long)]
         fog: bool,
+        /// Play at night, with the fog (as `rules night` does).
+        #[arg(long)]
+        night: bool,
+        /// Play at night with night-vision goggles (`rules night-vision`).
+        #[arg(long)]
+        night_vision: bool,
     },
 }
 
@@ -381,6 +387,8 @@ fn main() -> Result<()> {
             sound,
             sounds,
             fog,
+            night,
+            night_vision,
         } => {
             let mut data = open_data(cli.data)?;
             // A campaign name, or a path to a scenario's .INI file.
@@ -400,6 +408,8 @@ fn main() -> Result<()> {
             };
             let mut log = log;
             log.rules.fog |= fog;
+            log.rules.night |= night;
+            log.rules.night_vision |= night_vision;
             run::run(
                 &mut data,
                 &scenario,

@@ -35,7 +35,7 @@ pub struct FogPlugin(pub Rules);
 impl Plugin for FogPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(GameRules(self.0))
-            .add_systems(Update, draw_fog.after(LiveSet));
+            .add_systems(Update, (night_look, draw_fog.after(LiveSet)));
     }
 }
 
@@ -61,7 +61,7 @@ impl FogMemory {
     /// enemy's buildings out of sight as last seen, with those gone since
     /// drawn first, under everything else.
     pub(crate) fn apply(&mut self, world: &World, items: Vec<Item>) -> Vec<Item> {
-        if !world.rules.fog {
+        if !world.rules.fog_of_war() {
             self.buildings.clear();
             return items;
         }
@@ -91,7 +91,7 @@ impl FogMemory {
                 continue;
             }
             let corner = coord_cell(building.coord);
-            if world.building_in_sight(b) {
+            if world.sees_object(ObjectRef::Building(b)) {
                 self.buildings.insert(
                     b,
                     Remembered {
@@ -138,6 +138,33 @@ impl FogMemory {
     }
 }
 
+/// A game played at night starts with the night look (night vision's, with
+/// goggles), if the map was lit by day. `L` can still change the look,
+/// but not how far the units see.
+fn night_look(
+    game: Option<Res<Game>>,
+    mut lighting: ResMut<crate::lighting::LightingSettings>,
+    mut started: Local<Option<(String, u32)>>,
+) {
+    let Some(game) = game else {
+        return;
+    };
+    let now = (game.scenario.clone(), game.world.frame);
+    let new = match &*started {
+        Some((scenario, frame)) => *scenario != now.0 || now.1 < *frame,
+        None => true,
+    };
+    *started = Some(now);
+    let rules = game.world.rules;
+    if new && rules.is_night() && lighting.mode == crate::lighting::Lighting::Off {
+        lighting.mode = if rules.night_vision {
+            crate::lighting::Lighting::NightVision
+        } else {
+            crate::lighting::Lighting::Night
+        };
+    }
+}
+
 /// The dimming over fogged ground: one pixel a cell, stretched over the
 /// map and smoothed, so the fog's edge is soft.
 #[derive(Component)]
@@ -155,7 +182,7 @@ fn draw_fog(
         return;
     };
     let world = &game.world;
-    if !world.rules.fog {
+    if !world.rules.fog_of_war() {
         for (_, _, mut visibility) in &mut layer {
             *visibility = Visibility::Hidden;
         }

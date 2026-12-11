@@ -97,6 +97,16 @@ struct Cli {
     /// saw them and none of their units.
     #[arg(long)]
     fog: bool,
+    /// Night, which the original never had: with fog of war, your units
+    /// see half as far (your buildings keep their lights on while the
+    /// power holds), and flares show what's out there. It starts with the
+    /// night look.
+    #[arg(long)]
+    night: bool,
+    /// Night with night-vision goggles: as `--night`, but your units see
+    /// three quarters as far as by day. It starts with the night-vision look.
+    #[arg(long)]
+    night_vision: bool,
     /// With `--lighting`: light in whole map pixels and a few steps, like
     /// the art, instead of smooth gradients (Shift+`L` while playing).
     #[arg(long)]
@@ -175,6 +185,8 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
     };
     // A command log played with fog of war is played with it again.
     map.rules.fog = cli.fog || log.as_ref().is_some_and(|l| l.rules.fog);
+    map.rules.night = cli.night || log.as_ref().is_some_and(|l| l.rules.night);
+    map.rules.night_vision = cli.night_vision || log.as_ref().is_some_and(|l| l.rules.night_vision);
     let mouse = data.read("MOUSE.SHP")?;
     let cursors = cursor::CursorPlugin {
         shapes: td_formats::shape_block::parse_shape_block(&mouse)?,
@@ -310,7 +322,11 @@ fn main() -> Result<()> {
     .insert_resource(options_art)
     .insert_resource(prefs)
     .add_plugins(flares::FlaresPlugin)
-    .add_plugins(fog::FogPlugin(td_sim::fog::Rules { fog: cli.fog }))
+    .add_plugins(fog::FogPlugin(td_sim::fog::Rules {
+        fog: cli.fog,
+        night: cli.night,
+        night_vision: cli.night_vision,
+    }))
     .add_plugins(lighting::LightingPlugin(lighting::LightingSettings {
         mode: cli.lighting,
         banded: cli.banded_light,

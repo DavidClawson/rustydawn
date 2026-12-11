@@ -186,6 +186,13 @@ pub struct World {
     /// With fog of war, what the player's side sees now.
     #[serde(default)]
     pub sight: crate::fog::Sight,
+    /// With fog of war: the computer's side's shots in the last moments,
+    /// which give the shooters away (see `fog`).
+    #[serde(default)]
+    pub flashes: Vec<crate::fog::Flash>,
+    /// With fog of war: what the player's side sees now only by its flash.
+    #[serde(default)]
+    pub glimpsed: Vec<ObjectRef>,
     /// Whether selecting an object plays a voice reply (C++ `AllowVoice`).
     pub allow_voice: bool,
     /// The sounds heard since the player's ears last asked (see
@@ -280,6 +287,8 @@ impl World {
             flares: Vec::new(),
             rules: crate::fog::Rules::default(),
             sight: crate::fog::Sight::default(),
+            flashes: Vec::new(),
+            glimpsed: Vec::new(),
             allow_voice: true,
             sounds: Vec::new(),
             replied: false,

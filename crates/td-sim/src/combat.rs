@@ -1214,6 +1214,13 @@ impl World {
         {
             self.bullets[bullet].is_inaccurate = true;
         }
+        // Not in the original: with fog of war, shots at what's not in
+        // plain sight land off target, and the computer's side's shots
+        // give them away.
+        if self.fog_spoils_aim(object, target) {
+            self.bullets[bullet].is_inaccurate = true;
+        }
+        self.note_flash(object);
         if !self.bullet_unlimbo(bullet, fire_coord, dir) {
             self.delete_bullet(bullet);
         }

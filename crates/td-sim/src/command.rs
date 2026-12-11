@@ -633,7 +633,7 @@ pub struct CommandLog {
     /// `(ticks run, command)`, in the order given.
     pub entries: Vec<(u32, Command)>,
     /// Options beyond the original's the game was played with: a `rules`
-    /// line, such as `rules fog`, before the commands.
+    /// line, such as `rules fog` or `rules night`, before the commands.
     pub rules: crate::fog::Rules,
 }
 
@@ -655,6 +655,8 @@ impl CommandLog {
                 for word in words {
                     match word {
                         "fog" => rules.fog = true,
+                        "night" => rules.night = true,
+                        "night-vision" => rules.night_vision = true,
                         _ => return Err(fail("unknown rule")),
                     }
                 }

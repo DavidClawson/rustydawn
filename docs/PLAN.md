@@ -2091,3 +2091,32 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - Choices to revisit: muzzle flashes and explosion light still show in
     the fog (the units firing don't); following an attack target into
     the fog moves towards where it really is.
+- **Night rules, opt-in (2026-12-11):**
+  - `Rules::night` (`--night`, `rules night`) and `Rules::night_vision`
+    (`--night-vision`, `rules night-vision`) bring the fog with them and
+    start the matching look (`L` changes only the look).
+  - `fog_sight` gives (now, by day): at night the player's units,
+    soldiers and aircraft see half their daylight range (three quarters
+    with goggles), at least 1; buildings see as by day while their house
+    has the power. As the fog already stops shots at what isn't seen,
+    weapon reach at night is in effect cut to sight.
+  - Flares (anyone's) light the ground `Flare::light` cells round, 7 at
+    the pop down to 3; lit cells are seen by any of the player's side
+    whose daylight range reaches them, and mapped. (Before this, under
+    fog, a flare showed its whole 9-cell footprint; the fog clip was
+    recorded that way.) The night look's flare light uses the same radius.
+  - The sim's own mapping still uses the original's sight ranges, so at
+    night units map dimmed ground a little beyond what they see.
+  - Shots give shooters away (with any fog): `techno_fire_at` notes the
+    computer's side's shots (`World::flashes`, `FLASH_TICKS` = 30);
+    `refresh_sight` puts a shooter within `FLASH_RANGE` = 10 cells of any
+    of the player's side in `World::glimpsed` (seen, not in plain sight).
+    `fog_allows` lets the player's side fire at what it sees or at
+    buildings it remembers (`player_knows`); `fog_spoils_aim` makes shots
+    at anything not in plain sight the original's inaccurate ones.
+    Tests: a hidden turret that fires is glimpsed, may be fired back at
+    with spoilt aim, and stays a target once remembered; nothing of this
+    without fog.
+  - Next ideas: suppression (soldiers under fire go to ground and fire
+    less); the computer's side under the same rules; moving shadows from
+    flares.
