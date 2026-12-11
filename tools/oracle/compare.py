@@ -8,7 +8,10 @@
 A test map (a path ending .INI) with a command log beside it (the same name
 ending .CMD) is played with those commands in both engines. With --play, a
 campaign mission is played with its log from playthroughs/ (see
-playthrough.py).
+playthrough.py). With --commands FILE, one scenario is played with that log,
+such as one recorded in td-game:
+
+    tools/oracle/compare.py --ticks 3000 --commands orders.cmd SCG01EA
 
 A tick matches when its line (object count, both random generators and the
 object digest) and its object listing are identical. With --sounds, the
@@ -57,13 +60,15 @@ def sounds_of(text):
             for tick, lines in events.items()}
 
 
-def compare(name, ticks, every, play=False, sounds=False):
+def compare(name, ticks, every, play=False, sounds=False, commands=None):
     args = [name, str(ticks), "--objects", "--every", str(every)]
     if sounds:
         args.append("--sounds")
     # A test map's command log, if it has one, sits beside it as NAME.CMD.
     log = Path(name).with_suffix(".CMD")
-    if name.upper().endswith(".INI") and log.exists():
+    if commands:
+        args += ["--commands", str(Path(commands).resolve())]
+    elif name.upper().endswith(".INI") and log.exists():
         args += ["--commands", str(log)]
     elif play:
         log = HERE / "playthroughs" / f"{name.upper()}.CMD"
@@ -111,7 +116,12 @@ def main():
                         help="play campaign missions with their logs from playthroughs/")
     parser.add_argument("--sounds", action="store_true",
                         help="compare the sounds and announcements too")
+    parser.add_argument("--commands", metavar="FILE",
+                        help="play this command log (one scenario only), e.g. one recorded "
+                             "with td-game --record")
     args = parser.parse_args()
+    if args.commands and len(args.scenarios) != 1:
+        sys.exit("--commands needs exactly one scenario")
     if "RUSTYDAWN_TD_DATA" not in os.environ:
         sys.exit("set RUSTYDAWN_TD_DATA to .../CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN")
 
@@ -126,7 +136,7 @@ def main():
     for name in scenarios:
         if not name.upper().endswith(".INI"):
             name = name.upper()
-        problem = compare(name, args.ticks, args.every, args.play, args.sounds)
+        problem = compare(name, args.ticks, args.every, args.play, args.sounds, args.commands)
         if problem:
             differing += 1
             print(f"== {name}: {problem}")

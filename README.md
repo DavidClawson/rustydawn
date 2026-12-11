@@ -52,6 +52,12 @@ export RUSTYDAWN_TD_DATA=/path/to/CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN
 cargo run -p td-game -- SCG01EA
 ```
 
+If something looks wrong in a game, play it with `--record orders.cmd`. The file
+holds every order you gave, tick by tick, so the game can be played again
+without a window (`td-headless run SCG01EA TICKS --commands orders.cmd`) or
+against the real game (`tools/oracle/compare.py --commands orders.cmd`). It
+replays exactly for a first mission at the default `--seed`.
+
 To also run the checks that need your copy of the game:
 
 ```bash

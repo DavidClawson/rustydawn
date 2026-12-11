@@ -203,6 +203,8 @@ fn advance(
         window.title = format!("rustydawn: {}", mission.name);
     }
     game.initial = mission.world.clone();
+    game.scenario = mission.name.clone();
+    game.carry = carry;
     game.world = mission.world;
     game.art = mission.art;
     game.briefing = mission.briefing;

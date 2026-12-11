@@ -37,6 +37,7 @@ tools/oracle/compare.py                          # rustydawn vs the game: tick 0
 tools/oracle/compare.py --ticks 30 SCG01EA       # the first tick where they part
 tools/oracle/playthrough.py SCG01EA --wait 1500  # a bot's command log that plays the mission
 tools/oracle/compare.py --play --ticks 3000 SCG01EA   # that log, in both engines
+tools/oracle/compare.py --ticks 3000 --commands orders.cmd SCG01EA   # a log from td-game --record
 tools/oracle/run.sh SCG01EA 30 --dump UNIT 2 400 # a unit's memory in the game, each tick
 tools/oracle/run.sh SCG01EA 300 --sounds          # the game's sound and speech events
 tools/oracle/compare.py --sounds --ticks 3000 tools/oracle/scenarios/*.INI   # sounds too

@@ -59,6 +59,11 @@ struct Cli {
     /// Start the first mission without its movies or briefing.
     #[arg(long)]
     no_briefing: bool,
+    /// Record the orders given to this file, as a command log that
+    /// `td-headless run --commands` plays back; each later mission (or
+    /// replay) to another file beside it, named with -2, -3 and so on.
+    #[arg(long)]
+    record: Option<PathBuf>,
 }
 
 /// The map picture, built before the app starts.
@@ -123,6 +128,8 @@ fn load(
     };
     let game = live::Game {
         initial: map.clone(),
+        scenario: scenario.clone(),
+        carry: 0,
         world: map,
         art,
         pending: Vec::new(),
@@ -199,6 +206,9 @@ fn main() -> Result<()> {
     .insert_resource(music)
     .insert_resource(game)
     .add_systems(Startup, spawn_map);
+    if let Some(path) = cli.record.clone() {
+        app.insert_resource(live::Recorder::new(path));
+    }
     if let Some(path) = cli.screenshot {
         // The screenshot counts as saved once the file exists, so an old one would
         // end the run before the new one is written.

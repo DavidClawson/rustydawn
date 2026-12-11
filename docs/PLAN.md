@@ -1703,3 +1703,24 @@ are parked in `docs/IDEAS.md` until one is taken up.
       (nothing is queued until the mission starts again).
   - Not yet: the music options (volume, shuffle, repeat, a track list),
     the variation playlist.
+- **Recording a game (2026-12-10):**
+  - `td-game --record FILE` writes the orders carried out each tick as a
+    command log (the format `td-headless run --commands` and the oracle
+    driver play), one file per mission played: FILE, then `-2`, `-3` and
+    so on beside it for the next mission or a replay. Each starts with a
+    comment naming the scenario and how to replay it, and saying when it
+    won't replay exactly (money carried over from the last mission, a
+    `--seed` other than 1). Lines are appended as they happen, so a
+    crash or a quit keeps what was played.
+  - `tools/oracle/compare.py --commands FILE SCENARIO` plays such a log in
+    both engines.
+  - Checked: td-game played back a log with `--commands` and recorded it
+    with `--record`, and the recording matched the input line for line;
+    compare.py with the recording matched the real game through tick 700.
+  - Prompted by a report that Nod's riflemen and turrets in SCG01EA
+    weren't firing back. A log walking GDI's riflemen up to the damaged
+    turret and the MCV towards Nod's riflemen showed both firing, and
+    matched the real game through tick 700. Riflemen (2-cell range) on
+    Guard and Area Guard don't go after what's merely in sight, and the
+    damaged turret is usually sunk by the gunboat within the first 200
+    ticks.

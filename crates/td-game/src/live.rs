@@ -13,6 +13,8 @@
 //!
 //! The sidebar's buttons and putting a building down are [`crate::sidebar`]'s.
 
+use std::path::PathBuf;
+
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use td_assets::scenario_map::{TheaterArt, playable_rgba, render_view};
@@ -49,6 +51,10 @@ pub struct Game {
     pub log: Option<CommandLog>,
     /// Ticks run so far.
     pub ticks: u32,
+    /// The scenario: a campaign name or a path to an `.INI` file.
+    pub scenario: String,
+    /// The money carried over from the last mission.
+    pub carry: i32,
     pub paused: bool,
     /// The game speed, 0 (fastest) to 7 (slowest).
     pub speed: u8,
@@ -98,6 +104,95 @@ impl Game {
     }
 }
 
+/// Writes the orders given as the game is played (`--record`), as a
+/// command log that `td-headless run --commands` (and the oracle, through
+/// `tools/oracle/compare.py --commands`) plays back: one file for each
+/// mission played, a replay included. The first is the path given; later
+/// ones add `-2`, `-3` and so on to its name.
+#[derive(Resource)]
+pub struct Recorder {
+    path: PathBuf,
+    /// Missions started so far.
+    count: u32,
+    file: Option<std::fs::File>,
+}
+
+impl Recorder {
+    pub fn new(path: PathBuf) -> Self {
+        Recorder {
+            path,
+            count: 0,
+            file: None,
+        }
+    }
+
+    /// A new file, as a mission starts.
+    fn start(&mut self, game: &Game, seed: u32) {
+        self.count += 1;
+        let path = numbered(&self.path, self.count);
+        let mut header = format!(
+            "# {}, played in td-game and recorded with --record.\n\
+             # Replay it with `td-headless run {} TICKS --commands {}`.\n",
+            game.scenario,
+            game.scenario,
+            path.display()
+        );
+        if game.carry != 0 {
+            header += &format!(
+                "# It started with {} credits carried over from the last mission, which a \
+                 replay doesn't have.\n",
+                game.carry
+            );
+        }
+        if seed != 1 {
+            header += "# It was played with a --seed other than 1, which a replay doesn't use.\n";
+        }
+        self.file = match std::fs::write(&path, header)
+            .and_then(|()| std::fs::OpenOptions::new().append(true).open(&path))
+        {
+            Ok(file) => {
+                info!("recording the orders to {}", path.display());
+                Some(file)
+            }
+            Err(e) => {
+                warn!("can't record the orders to {}: {e}", path.display());
+                None
+            }
+        };
+    }
+
+    /// The orders carried out at a tick.
+    fn write(&mut self, tick: u32, commands: &[Command]) {
+        let Some(file) = &mut self.file else {
+            return;
+        };
+        let mut text = String::new();
+        for command in commands {
+            text += &format!("{tick} {command}\n");
+        }
+        if !text.is_empty()
+            && let Err(e) = std::io::Write::write_all(file, text.as_bytes())
+        {
+            warn!("can't record the orders: {e}");
+            self.file = None;
+        }
+    }
+}
+
+/// The `count`th mission's log: `path` itself, then `orders-2.cmd` and so
+/// on beside it.
+fn numbered(path: &std::path::Path, count: u32) -> PathBuf {
+    if count <= 1 {
+        return path.to_path_buf();
+    }
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let name = match path.extension() {
+        Some(ext) => format!("{stem}-{count}.{}", ext.to_string_lossy()),
+        None => format!("{stem}-{count}"),
+    };
+    path.with_file_name(name)
+}
+
 /// The map picture's image.
 #[derive(Resource)]
 pub struct MapImage(pub Handle<Image>);
@@ -117,13 +212,24 @@ impl Plugin for LivePlugin {
     }
 }
 
-fn tick(mut game: ResMut<Game>, ending: Res<crate::ending::Ending>) {
+fn tick(
+    mut game: ResMut<Game>,
+    ending: Res<crate::ending::Ending>,
+    recorder: Option<ResMut<Recorder>>,
+    campaign: Res<crate::campaign::Campaign>,
+) {
     if game.paused || game.world.game_over.is_some() || !ending.is_playing() {
         return;
     }
     let mut commands = std::mem::take(&mut game.pending);
     if let Some(log) = &game.log {
         commands.extend(log.at(game.ticks));
+    }
+    if let Some(mut recorder) = recorder {
+        if game.ticks == 0 {
+            recorder.start(&game, campaign.seed);
+        }
+        recorder.write(game.ticks, &commands);
     }
     game.world.tick(&commands);
     game.ticks += 1;
@@ -389,6 +495,17 @@ fn redraw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn later_missions_are_recorded_beside_the_first() {
+        let path = std::path::Path::new("logs/orders.cmd");
+        assert_eq!(numbered(path, 1), PathBuf::from("logs/orders.cmd"));
+        assert_eq!(numbered(path, 2), PathBuf::from("logs/orders-2.cmd"));
+        assert_eq!(
+            numbered(std::path::Path::new("run"), 3),
+            PathBuf::from("run-3")
+        );
+    }
 
     fn drag(x: f32, y: f32) -> Drag {
         Drag {
