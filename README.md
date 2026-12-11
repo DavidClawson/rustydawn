@@ -27,16 +27,17 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: Flares](docs/DEVLOG.md#2026-12-11-flares)**
+**[2026-12-11: Fog of war](docs/DEVLOG.md#2026-12-11-fog-of-war)**
 
-[![Two flares over GDI's first mission at night: a Humvee's flare climbs on a smoke trail, pops and lights the troops below, then a second goes up beside it](docs/devlog/2026-12-11-flares.gif)](docs/DEVLOG.md#2026-12-11-flares)
+[![GDI's first mission at night with fog of war: the army waits in the dark; a flare goes up, and the ground around it opens up to show Nod soldiers among the trees](docs/devlog/2026-12-11-fog.gif)](docs/DEVLOG.md#2026-12-11-fog-of-war)
 
-At night, Humvees and buggies can send up flares: press `F`, click where,
-and a flare climbs on a smoke trail, pops, and drifts down on the wind for
-twenty seconds, lighting the battlefield below. Earlier the same day: the
-optional night look and night vision, engineers capturing buildings, Game
-Controls, saving and loading, the graphics card drawing the map, both
-campaigns' endings, and the game's front.
+Fog of war, an option the original never had (`--fog`): explored ground your
+side can't see now is dimmed, with the enemy's buildings as last seen and
+none of their units, and your side only shoots at what it can see. A flare
+shows everything under it. Earlier the same day: flares, the night look and
+night vision, engineers capturing buildings, Game Controls, saving and
+loading, the graphics card drawing the map, both campaigns' endings, and the
+game's front.
 [More in the dev log.](docs/DEVLOG.md)
 
 ## Building
@@ -61,6 +62,7 @@ in 1995, and `--classic-drawing` draws the map exactly as the original did.
 battle, and `--lighting night-vision` through night vision; Shift+`L` makes
 the light blockier, like the art. At night, `F` with a Humvee or buggy selected
 sends up a flare where you click.
+`--fog` plays with fog of war, which the original didn't have.
 Games are saved from the Options menu into `rustydawn/saves` in your user data
 folder; `--load 3` goes straight back into save number 3. The settings from
 Game Controls are kept beside them, in `rustydawn/CONQUER.INI`.

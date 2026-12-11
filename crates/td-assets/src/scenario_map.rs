@@ -650,6 +650,12 @@ pub fn scene(map: &World, art: &TheaterArt) -> Vec<Item> {
         .chain(map.air_layer.iter().copied())
         .chain(map.top_layer.iter().copied())
     {
+        // Not in the original: with fog of war, only what the player can
+        // see, and the buildings they've seen (which td-game draws as they
+        // were last seen).
+        if !map.player_knows(object) {
+            continue;
+        }
         let mut push = |draw| items.push(Item { object, draw });
         object_draws(map, art, object, &mut push);
         if map.selection.contains(&object) {

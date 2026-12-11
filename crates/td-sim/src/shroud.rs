@@ -32,7 +32,7 @@ const W: i16 = MAP_CELL_W as i16;
 /// Transcribed as written, with `MCW` (MAP_CELL_W) as `W`.
 #[rustfmt::skip]
 #[allow(clippy::identity_op)]
-const RADIUS_OFFSET: [i16; 309] = [
+pub(crate) const RADIUS_OFFSET: [i16; 309] = [
     // 0
     0,
     // 1
@@ -104,7 +104,7 @@ const RADIUS_OFFSET: [i16; 309] = [
 /// How many of [`RADIUS_OFFSET`] lie within each sight range, 0 to 10.
 ///
 /// port: MAP.CPP MapClass::RadiusCount
-const RADIUS_COUNT: [usize; 11] = [1, 9, 21, 37, 61, 89, 121, 161, 205, 253, 309];
+pub(crate) const RADIUS_COUNT: [usize; 11] = [1, 9, 21, 37, 61, 89, 121, 161, 205, 253, 309];
 
 /// The cell offsets of the eight neighbours, clockwise from north.
 ///
@@ -238,7 +238,7 @@ impl World {
     /// The cells an object covers, as offsets from its own cell.
     ///
     /// port: each type's Occupy_List (BuildingTypeClass's without placement)
-    fn occupy_list(&self, object: ObjectRef) -> &'static [i16] {
+    pub(crate) fn occupy_list(&self, object: ObjectRef) -> &'static [i16] {
         match object {
             ObjectRef::Terrain(i) => self.terrains[i].class().occupy,
             ObjectRef::Building(i) => self.buildings[i].class().occupy,

@@ -29,6 +29,7 @@ pub mod factory;
 pub mod fixed;
 pub mod flare;
 pub mod fly;
+pub mod fog;
 pub mod foot;
 pub mod harvest;
 pub mod heap;

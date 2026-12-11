@@ -336,6 +336,7 @@ pub(crate) fn run_lines(
 ) -> Result<(Vec<String>, World, TheaterArt)> {
     // The real single-player game never seeds rand(): it starts at 1.
     let (mut world, art) = load_map(data, scenario, 1)?;
+    world.rules = log.rules;
     let every = every.max(1);
     let mut lines = Vec::new();
     for tick in 0..=ticks {

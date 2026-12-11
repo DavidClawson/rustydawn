@@ -21,6 +21,7 @@ mod cursor;
 mod ending;
 mod finale;
 mod flares;
+mod fog;
 mod frames;
 mod front;
 mod lighting;
@@ -91,6 +92,11 @@ struct Cli {
     /// vision. `L` changes it while playing.
     #[arg(long, value_enum, default_value_t = lighting::Lighting::Off)]
     lighting: lighting::Lighting,
+    /// Fog of war, which the original never had: ground you've explored
+    /// but can't see now is dimmed, with the enemy's buildings as you last
+    /// saw them and none of their units.
+    #[arg(long)]
+    fog: bool,
     /// With `--lighting`: light in whole map pixels and a few steps, like
     /// the art, instead of smooth gradients (Shift+`L` while playing).
     #[arg(long)]
@@ -154,7 +160,7 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
     };
     let ui = td_assets::ui::UiArt::load(&mut data)?;
     let mission = campaign::load_mission(&mut data, &ui.strings, &scenario, cli.seed, 0)?;
-    let (map, mut art) = (mission.world, mission.art);
+    let (mut map, mut art) = (mission.world, mission.art);
     // The theater's palette, with the visual controls' settings.
     let base_palette = art.palette.clone();
     art.palette = prefs.settings.adjust_palette(&base_palette);
@@ -167,6 +173,8 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
         }
         None => None,
     };
+    // A command log played with fog of war is played with it again.
+    map.rules.fog = cli.fog || log.as_ref().is_some_and(|l| l.rules.fog);
     let mouse = data.read("MOUSE.SHP")?;
     let cursors = cursor::CursorPlugin {
         shapes: td_formats::shape_block::parse_shape_block(&mouse)?,
@@ -302,6 +310,7 @@ fn main() -> Result<()> {
     .insert_resource(options_art)
     .insert_resource(prefs)
     .add_plugins(flares::FlaresPlugin)
+    .add_plugins(fog::FogPlugin(td_sim::fog::Rules { fog: cli.fog }))
     .add_plugins(lighting::LightingPlugin(lighting::LightingSettings {
         mode: cli.lighting,
         banded: cli.banded_light,

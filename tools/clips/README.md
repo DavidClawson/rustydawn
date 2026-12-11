@@ -13,6 +13,7 @@ and put together with ffmpeg.
 | --- | --- | --- |
 | [2026-12-11: Night](../../docs/devlog/2026-12-11-night.gif) | [`../oracle/playthroughs/SCG01EA.CMD`](../oracle/playthroughs/SCG01EA.CMD) | `td-game SCG01EA --no-briefing --commands ../oracle/playthroughs/SCG01EA.CMD --lighting night --frames DIR --frames-from 990 --frames-to 1064 --frames-look 47,56`, cropped to 800×400 at (260, 240) |
 | [2026-12-11: Flares](../../docs/devlog/2026-12-11-flares.gif) | [`SCG01EA-FLARES.CMD`](SCG01EA-FLARES.CMD) | `td-game SCG01EA --no-briefing --commands SCG01EA-FLARES.CMD --speed 0 --lighting night --frames DIR --frames-from 1745 --frames-to 1860 --frames-look 50,44`, cropped to 640×560 at (360, 70), 64 colours |
+| [2026-12-11: Fog of war](../../docs/devlog/2026-12-11-fog.gif) | [`SCG01EA-FOG.CMD`](SCG01EA-FOG.CMD) (its `rules fog` line turns the fog on) | `td-game SCG01EA --no-briefing --commands SCG01EA-FOG.CMD --speed 0 --lighting night --frames DIR --frames-from 1738 --frames-to 1801 --frames-look 49,46`, cropped to 560×480 at (370, 60), 64 colours |
 
 GIF holds 256 colours at most, so the smooth light is reduced to a palette
 picked for each clip.

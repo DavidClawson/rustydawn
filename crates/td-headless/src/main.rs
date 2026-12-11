@@ -237,6 +237,9 @@ enum Command {
         /// `# speech TICK NAME`.
         #[arg(long)]
         sounds: bool,
+        /// Play with fog of war (as a command log's `rules fog` line does).
+        #[arg(long)]
+        fog: bool,
     },
 }
 
@@ -377,6 +380,7 @@ fn main() -> Result<()> {
             mouse,
             sound,
             sounds,
+            fog,
         } => {
             let mut data = open_data(cli.data)?;
             // A campaign name, or a path to a scenario's .INI file.
@@ -394,6 +398,8 @@ fn main() -> Result<()> {
                 }
                 None => td_sim::command::CommandLog::default(),
             };
+            let mut log = log;
+            log.rules.fog |= fog;
             run::run(
                 &mut data,
                 &scenario,

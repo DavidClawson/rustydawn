@@ -2064,3 +2064,30 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - Next: optional night rules (units see less at night; unseen enemies
     hide even on mapped ground; a flare reveals what's under it), then
     moving shadows from flares.
+- **Fog of war, an opt-in rule (2026-12-11):**
+  - td-sim `fog`: `Rules { fog }` on `World::rules` (`--fog`; a `rules
+    fog` line in a command log; kept in saves, `serde(default)`).
+    `refresh_sight` runs at the end of each tick, only with fog on: a bit
+    per cell (`World::sight`) for what the player's units, soldiers,
+    buildings and aircraft see, each `max(sight_range, min(weapon reach,
+    FOG_REACH = 5))` cells (at least 1), plus each burning player flare
+    (9 cells at the pop down to 4); cells under a flare are mapped
+    (`map_cell`, so their triggers spring as usual). Enemy buildings in
+    sight get `Building::fog_seen`.
+  - Effects, all for the player's side only (the computer still sees
+    everything): `close_object` skips what the player doesn't know
+    (`player_knows`: seen, or a building seen before); `techno_can_fire`
+    returns `Range` for an unseen target (so attackers close in);
+    `evaluate_object` skips unseen threats. td-assets' `scene` and the
+    radar leave out what the player doesn't know.
+  - td-game `fog`: a 1-pixel-a-cell layer (60% black, linear sampling for
+    soft edges) just under the shroud, and `FogMemory`: enemy buildings
+    out of sight drawn from their items when last in sight (destroyed
+    ones too, until their ground is seen again).
+  - Tests: no sight is worked out without fog; a rifleman sees 2 cells;
+    hidden soldiers can't be clicked; a building once seen is
+    remembered; a flare lights up a hidden soldier and maps his cell.
+    With fog off, SCG01EA's playthrough gives the same digest every tick.
+  - Choices to revisit: muzzle flashes and explosion light still show in
+    the fog (the units firing don't); following an attack target into
+    the fog moves towards where it really is.

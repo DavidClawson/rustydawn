@@ -11,6 +11,35 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: Fog of war
+
+![GDI's first mission at night with fog of war: the army waits in the dark; a flare goes up, and the ground around it opens up to show Nod soldiers among the trees](devlog/2026-12-11-fog.gif)
+
+Tiberian Dawn has no fog of war, only the black shroud: once you've
+explored ground, everything on it stays in plain view, even with none of
+your units nearby. Fog of war is now an option (`--fog`), off unless you
+choose it. With it on, explored ground your side can't see right now is
+dimmed: the ground still shows, and the enemy's buildings as you last saw
+them, but not their units. A building destroyed out of sight stays until you
+look again; one put up out of sight isn't there until you see it.
+
+What you can't see you can't click on, and your units won't shoot at it.
+Order an attack on something hidden and the attacker closes in until it can
+see. Units see as far as their guns reach, up to five cells, so artillery,
+rocket launchers, the gunboat and the Obelisk, which fire further, need
+something else to spot for them.
+
+That's where flares come in. In the clip, the army waits at night with
+nothing showing beyond the trees around it. Then a Humvee's flare pops,
+the ground opens up for nine cells round, and there are Nod soldiers out
+there. While the flare burns, your side sees everything under it, and the
+ground it lights is mapped for good.
+
+The computer's side still sees everything, as in the original. With the
+fog off, the game plays exactly as before, tick for tick. A game recorded
+with fog says so in its command log (`rules fog`), and replays with it.
+Next: night rules, in which your units see less in the dark.
+
 ## 2026-12-11: Flares
 
 ![Two flares over GDI's first mission at night: a Humvee's flare climbs on a smoke trail, pops and lights the troops below, then a second goes up beside it](devlog/2026-12-11-flares.gif)

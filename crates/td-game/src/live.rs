@@ -150,6 +150,9 @@ impl Recorder {
         if seed != 1 {
             header += "# It was played with a --seed other than 1, which a replay doesn't use.\n";
         }
+        if game.world.rules.fog {
+            header += "rules fog\n";
+        }
         self.file = match std::fs::write(&path, header)
             .and_then(|()| std::fs::OpenOptions::new().append(true).open(&path))
         {

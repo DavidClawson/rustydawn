@@ -10,7 +10,7 @@
 //! None of the original's state is touched (not even its random numbers),
 //! so a game without flares runs exactly as the original's does.
 
-use crate::coord::{Coordinate, cell_coord, distance, move_delta};
+use crate::coord::{Coordinate, cell_coord, coord_x, coord_y, distance, move_delta, xy_coord};
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::CellNumber;
@@ -50,6 +50,14 @@ pub struct Flare {
 }
 
 impl Flare {
+    /// The ground under it once it has popped, as far as the wind has
+    /// carried it.
+    pub fn ground(&self) -> Coordinate {
+        let x = i32::from(coord_x(self.to)) + self.drift.0 / 16;
+        let y = i32::from(coord_y(self.to)) + self.drift.1 / 16;
+        xy_coord(x.clamp(0, 0xFFFF) as u16, y.clamp(0, 0xFFFF) as u16)
+    }
+
     /// Still climbing, before the pop.
     pub fn is_rising(&self) -> bool {
         self.age < FLARE_RISE

@@ -85,6 +85,10 @@ pub struct Building {
     pub trigger: Option<usize>,
     /// Off the map: made by a factory and not yet placed (C++ `IsInLimbo`).
     pub is_in_limbo: bool,
+    /// Not in the original: with fog of war, the player has seen this
+    /// (another side's) building, so it stays drawn where they saw it.
+    #[serde(default)]
+    pub fog_seen: bool,
     /// The weapons factory's door (C++ DoorClass).
     pub door: crate::aircraft::Door,
     /// What it is building, as a factory (C++ `Factory`).
@@ -145,6 +149,7 @@ impl Building {
             cargo: Vec::new(),
             trigger: None,
             is_in_limbo: false,
+            fog_seen: false,
             door: crate::aircraft::Door::default(),
             factory: None,
             placement_delay: Countdown::new(frame, 0),

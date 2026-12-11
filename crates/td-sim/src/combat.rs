@@ -687,6 +687,10 @@ impl World {
         if self.is_cloaked(object, house) {
             return None;
         }
+        // Not in the original: with fog of war, nor what it can't see.
+        if !self.fog_allows(me, object) {
+            return None;
+        }
         if !self.is_legal_target(object) {
             return None;
         }
@@ -1019,6 +1023,13 @@ impl World {
             && self.is_cloaked(o, house)
         {
             return FireError::Cant;
+        }
+        // Not in the original: with fog of war, the player's side doesn't
+        // shoot at what it can't see; it closes in until it can.
+        if let Some(Target::Object(o)) = target
+            && !self.fog_allows(object, o)
+        {
+            return FireError::Range;
         }
         let Some(weapon) = self.weapon(object, which) else {
             return FireError::Cant;

@@ -180,6 +180,12 @@ pub struct World {
     /// Flares in the air: an extra, see [`crate::flare`].
     #[serde(default)]
     pub flares: Vec<crate::flare::Flare>,
+    /// The options beyond the original's (see [`crate::fog`]).
+    #[serde(default)]
+    pub rules: crate::fog::Rules,
+    /// With fog of war, what the player's side sees now.
+    #[serde(default)]
+    pub sight: crate::fog::Sight,
     /// Whether selecting an object plays a voice reply (C++ `AllowVoice`).
     pub allow_voice: bool,
     /// The sounds heard since the player's ears last asked (see
@@ -272,6 +278,8 @@ impl World {
             logic: Vec::new(),
             selection: Vec::new(),
             flares: Vec::new(),
+            rules: crate::fog::Rules::default(),
+            sight: crate::fog::Sight::default(),
             allow_voice: true,
             sounds: Vec::new(),
             replied: false,
@@ -474,6 +482,7 @@ impl World {
             self.logic_ai();
         }
         self.flare_ai();
+        self.refresh_sight();
         self.first_update = false;
 
         // Queue_AI: the orders given before this tick.

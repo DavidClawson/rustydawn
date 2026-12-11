@@ -795,6 +795,11 @@ fn render_objects(canvas: &mut Canvas, world: &World, cell: CellNumber, x: i32, 
         let Some(house) = world.owner_of(object) else {
             continue;
         };
+        // Not in the original: with fog of war, nothing the player can't
+        // see.
+        if !world.player_knows(object) {
+            continue;
+        }
         let color = house_colors(house).1;
         match object {
             ObjectRef::Infantry(i) => {

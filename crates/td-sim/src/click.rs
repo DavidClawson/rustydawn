@@ -284,7 +284,9 @@ impl World {
             }
             let newcell = newcell as CellNumber;
             for o in self.occupiers(newcell) {
-                if self.is_cloaked(o, player) {
+                // Not in the original: with fog of war, nor what the player
+                // can't see.
+                if self.is_cloaked(o, player) || !self.player_knows(o) {
                     continue;
                 }
                 let d = if let ObjectRef::Building(_) = o {

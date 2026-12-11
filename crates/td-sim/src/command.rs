@@ -632,6 +632,9 @@ impl World {
 pub struct CommandLog {
     /// `(ticks run, command)`, in the order given.
     pub entries: Vec<(u32, Command)>,
+    /// Options beyond the original's the game was played with: a `rules`
+    /// line, such as `rules fog`, before the commands.
+    pub rules: crate::fog::Rules,
 }
 
 impl CommandLog {
@@ -639,6 +642,7 @@ impl CommandLog {
     /// skipped; ticks must not go backwards.
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut entries = Vec::new();
+        let mut rules = crate::fog::Rules::default();
         for (number, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -646,6 +650,16 @@ impl CommandLog {
             }
             let fail = |why: &str| format!("line {}: {why}: {line}", number + 1);
             let mut words = line.split_whitespace();
+            if line.starts_with("rules") {
+                words.next();
+                for word in words {
+                    match word {
+                        "fog" => rules.fog = true,
+                        _ => return Err(fail("unknown rule")),
+                    }
+                }
+                continue;
+            }
             let tick: u32 = words
                 .next()
                 .and_then(|w| w.parse().ok())
@@ -747,7 +761,7 @@ impl CommandLog {
             }
             entries.push((tick, command));
         }
-        Ok(Self { entries })
+        Ok(Self { entries, rules })
     }
 
     /// The commands given after `tick` ticks have run.
