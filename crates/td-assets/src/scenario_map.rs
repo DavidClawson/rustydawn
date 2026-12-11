@@ -792,8 +792,34 @@ fn object_draws(map: &World, art: &TheaterArt, object: ObjectRef, push: &mut imp
             if map.units[i].visual_character() == td_sim::cloak::Visual::Hidden
                 && map.units[i].house != map.scenario.player => {}
         ObjectRef::Unit(i) => {
-            for s in unit_sprites(&map.units[i]) {
+            let unit = &map.units[i];
+            for s in unit_sprites(unit) {
                 sprite(&s);
+            }
+            // A hovercraft's passengers ride on its deck, each on a spot of
+            // its cell, until they're put ashore.
+            // port: UNIT.CPP UnitClass::Draw_It ("piggy back" units)
+            if unit.class().name == "LST" {
+                let corner = td_sim::coord::coord_add(unit.coord, 0xFF80_FF80);
+                let spots = td_sim::infantry::STOPPING_COORD_ABS.iter();
+                for (&passenger, &spot) in unit.cargo.iter().zip(spots) {
+                    let at = td_sim::coord::coord_add(corner, spot);
+                    match passenger {
+                        ObjectRef::Unit(p) => {
+                            let mut aboard = map.units[p].clone();
+                            aboard.coord = at;
+                            for s in unit_sprites(&aboard) {
+                                sprite(&s);
+                            }
+                        }
+                        ObjectRef::Infantry(p) => {
+                            let mut aboard = map.infantry[p].clone();
+                            aboard.coord = at;
+                            sprite(&infantry_sprite(&aboard, map.frame));
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
         ObjectRef::Infantry(i) => sprite(&infantry_sprite(&map.infantry[i], map.frame)),
