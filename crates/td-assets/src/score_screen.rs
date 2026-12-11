@@ -2,32 +2,31 @@
 //! the ratings counting up, the casualty and building graphs, the money left
 //! and the hall of fame, where the player types a name.
 //!
-//! The original draws a 320×200 picture, stretches it to 640×400 with a
-//! colour-blending table (filling only the even lines), and prints its text
-//! at full resolution on a page of its own that it copies over the picture
-//! in listed rectangles. This port keeps those pages and steps, so the
-//! screen looks as the 1995 game's did. The show is written as straight-line
-//! code, as the original is, and runs against a [`Host`] that presents each
-//! frame and waits for the next tick (1/60 s).
+//! It is drawn with the machinery of [`crate::show`]: the original's pages
+//! and steps, so the screen looks as the 1995 game's did.
 //!
-//! Not ported yet: Nod's version (its graphs of infantrymen falling and a
-//! factory blowing up, and its logo), the win music (THEME_WIN1), and
-//! Ctrl+Q to skip to the end.
+//! Each side has its own: GDI's casualties and buildings are bars; Nod's
+//! logo dissolves in, its casualties fall as their bars pass them and a
+//! commando blows up a factory.
 //!
-//! port: SCORE.CPP ScoreClass::Presentation and the classes it animates;
-//! INTERPAL.CPP Interpolate_2X_Scale (Vanilla-Conquer's port of the 1995
-//! code, mode 0) and Increase_Palette_Luminance
-
-use std::collections::VecDeque;
+//! Not ported yet: the win music (THEME_WIN1), and Ctrl+Q to skip to the
+//! end.
+//!
+//! port: SCORE.CPP ScoreClass::Presentation
 
 use anyhow::{Result, bail};
 use td_data::text::*;
+use td_data::{DO_GUN_DEATH, DO_STAND_READY, DO_WALK, DoInfo, INFANTRY};
 use td_formats::{Font, Palette, Shp, StringTable, Wsa, WsaPlayer};
 use td_sim::house::House;
 use td_sim::score::Score;
 
 use crate::game_data::GameData;
-use crate::ui::Canvas;
+use crate::show::{
+    BLACK, BLUE_PAL, FADE_FAST, GREEN_PAL, LTBLUE, Obj, RED_PAL, Show, TBLACK, brighten, copy_rect,
+    random, sprintf,
+};
+pub use crate::show::{Host, Key};
 
 /// The number of names in the hall of fame (C++ `NUMFAMENAMES`).
 pub const NUM_FAME: usize = 7;
@@ -75,63 +74,79 @@ pub fn write_fame(fame: &[Fame; NUM_FAME]) -> Vec<u8> {
     }
     out
 }
-
-/// A key press or mouse click, as the original's keyboard buffer holds them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Key {
-    /// A character key, as ASCII.
-    Char(u8),
-    Backspace,
-    Return,
-    /// Anything else, mouse clicks included: it skips ahead, but types nothing.
-    Other,
-}
-
-/// What the show runs on.
-pub trait Host {
-    /// Shows `screen` (640×400 palette indices) in `palette`, waits for the
-    /// next tick, and returns the keys pressed meanwhile.
-    fn tick(&mut self, screen: &[u8], palette: &Palette) -> Vec<Key>;
-    /// Plays a sound (an `.AUD` file's name) at a volume out of 255.
-    fn play(&mut self, sound: &'static str, volume: u8);
-}
-
 /// The files the score screen draws with.
 pub struct ScoreArt {
     house: House,
+    /// `S-GDIIN2.WSA` or `SCRSCN1.WSA` (C++ `ScreenNames`).
     background: Wsa,
-    /// For each pair of colours, the colour between them (256×256).
+    /// For each pair of colours, the colour between them (256×256):
+    /// `SCORPAL1.PAL` or `SNODPAL1.PAL`.
     interpolation: Vec<u8>,
     /// `12GRNGRD.FNT`
     font: Font,
     time: Shp,
     hiscore1: Shp,
     hiscore2: Shp,
-    bar_yellow: Shp,
-    bar_red: Shp,
     creds: Shp,
+    graphs: Graphs,
     /// Strings TXT_MAP_CLICK2 (576) to TXT_SCORE_NOD (594).
     strings: Vec<Vec<u8>>,
+}
+
+/// What each side's graphs are drawn with.
+enum Graphs {
+    /// Yellow and red bars.
+    Gdi { yellow: Shp, red: Shp },
+    /// Nod's logo, the infantrymen who fall as the casualties count up, and
+    /// the factory a commando blows up.
+    Nod {
+        logos: Shp,
+        e1: Shp,
+        c1: Shp,
+        fact: Shp,
+        rmbo: Shp,
+        fball: Shp,
+    },
 }
 
 const FIRST_STRING: usize = TXT_MAP_CLICK2;
 
 impl ScoreArt {
-    /// Loads the art for `house`'s screen. Only GDI's is ported so far.
+    /// Loads the art for `house`'s screen: GDI's, or Nod's for any other.
     pub fn load(data: &mut GameData, strings: &StringTable, house: House) -> Result<Self> {
-        if house != House::Good {
-            bail!("only GDI's score screen is ported so far");
-        }
         let shape = |data: &mut GameData, name: &str| -> Result<Shp> {
             Ok(Shp::from_bytes(data.read(name)?)?)
         };
+        let house = if house == House::Good {
+            House::Good
+        } else {
+            House::Bad
+        };
+        let (background, interpolation) = match house {
+            House::Good => ("S-GDIIN2.WSA", "SCORPAL1.PAL"),
+            _ => ("SCRSCN1.WSA", "SNODPAL1.PAL"),
+        };
+        let graphs = match house {
+            House::Good => Graphs::Gdi {
+                yellow: shape(data, "BAR3YLW.SHP")?,
+                red: shape(data, "BAR3RED.SHP")?,
+            },
+            _ => Graphs::Nod {
+                logos: shape(data, "LOGOS.SHP")?,
+                e1: shape(data, "E1.SHP")?,
+                c1: shape(data, "C1.SHP")?,
+                fact: shape(data, "FACT.SHP")?,
+                rmbo: shape(data, "RMBO.SHP")?,
+                fball: shape(data, "FBALL1.SHP")?,
+            },
+        };
         Ok(Self {
             house,
-            background: Wsa::from_bytes(data.read("S-GDIIN2.WSA")?)?,
+            background: Wsa::from_bytes(data.read(background)?)?,
             interpolation: {
-                let table = data.read("SCORPAL1.PAL")?;
+                let table = data.read(interpolation)?;
                 if table.len() != 256 * 256 {
-                    bail!("SCORPAL1.PAL is {} bytes, not 65536", table.len());
+                    bail!("{interpolation} is {} bytes, not 65536", table.len());
                 }
                 table
             },
@@ -139,9 +154,8 @@ impl ScoreArt {
             time: shape(data, "TIME.SHP")?,
             hiscore1: shape(data, "HISCORE1.SHP")?,
             hiscore2: shape(data, "HISCORE2.SHP")?,
-            bar_yellow: shape(data, "BAR3YLW.SHP")?,
-            bar_red: shape(data, "BAR3RED.SHP")?,
             creds: shape(data, "CREDS.SHP")?,
+            graphs,
             strings: (FIRST_STRING..=TXT_SCORE_NOD)
                 .map(|i| strings.get(i).to_vec())
                 .collect(),
@@ -153,75 +167,111 @@ impl ScoreArt {
     }
 }
 
-// Colours of the game palette (C++ ColorType).
-const TBLACK: u8 = 0;
-const LTBLUE: u8 = 10;
-const BLACK: u8 = 12;
-const WHITE: u8 = 15;
-
-const RED_PAL: [u8; 16] = [
-    0x20, 0x22, 0x24, 0x26, 0x28, 0x28, 0x28, 0x28, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x21, 0x2F,
-];
-const GREEN_PAL: [u8; 16] = [
-    0x10, 0x12, 0x14, 0x16, 0x18, 0x18, 0x18, 0x18, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x10, 0x1F,
-];
-const BLUE_PAL: [u8; 16] = [
-    0x60, 0x62, 0x64, 0x66, 0x68, 0x68, 0x68, 0x68, 0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x61, 0x6F,
-];
-const WHITE_PAL: [u8; 16] = [WHITE; 16];
-const BLACK_PAL: [u8; 16] = [BLACK; 16];
-
-/// Ticks per palette fade (C++ FADE_PALETTE_FAST, TIMER_SECOND / 8).
-const FADE_FAST: u32 = 60 / 8;
-/// The most rectangles the text page is copied through (TEXTBLIT.H MAX_ENTRIES).
-const MAX_BLITS: usize = 128;
-/// The most animated objects at once (MAXSCOREOBJS).
-const MAX_OBJS: usize = 8;
 const HALLFAME_X: i32 = 19;
 const HALLFAME_Y: i32 = 120;
 /// The longest bar of the GDI graphs (SIZEGBAR).
 const SIZE_G_BAR: i32 = 119;
 
-#[derive(Clone, Copy)]
-enum Anim {
-    Time,
-    Hiscore1,
-    Hiscore2,
-    Creds,
+/// Where the score's figures are printed, and the Nod graphs' places
+/// (C++ `SCORETEXT_X`, `CASUALTY_Y`, `BUILDING_X`, `BUILDING_Y`,
+/// `BARGRAPH_X`, `MAX_BAR_X`).
+const SCORETEXT_X: i32 = 184;
+const CASUALTY_Y: i32 = 88;
+const BUILDING_X: i32 = 256;
+const BUILDING_Y: i32 = 128;
+const BARGRAPH_X: i32 = 266;
+/// The furthest a casualty bar reaches (319 less its shadow).
+const MAX_BAR_X: i32 = 318;
+// Infantry kinds (C++ InfantryType).
+const INFANTRY_E1: usize = 0;
+const INFANTRY_E5: usize = 4;
+const INFANTRY_C1: usize = 7;
+
+/// The infantrymen over Nod's casualty bars, five a row (C++
+/// `NUMINFANTRYMEN`).
+const MEN: usize = 15;
+
+// Colours of the game palette (C++ ColorType).
+const RED: u8 = 8;
+const LTCYAN: u8 = 9;
+
+/// One of the infantrymen over Nod's casualty bars.
+///
+/// port: SCORE.CPP struct InfantryAnim
+struct Man<'s> {
+    x: i32,
+    y: i32,
+    shape: &'s Shp,
+    remap: [u8; 256],
+    class: &'static [DoInfo],
+    /// The animation (a `DO_*`), or -1 once he has fallen.
+    anim: i32,
+    stage: i32,
+    /// Ticks to the next stage (a C `char`).
+    delay: i8,
 }
 
-/// An animated thing on the screen (C++ ScoreAnimClass and its children).
-enum Obj {
-    /// A looping shape (ScoreTimeClass); the credits counter also ticks and
-    /// rings (ScoreCredsClass).
-    Shape {
-        anim: Anim,
-        x: i32,
-        y: i32,
-        stage: u16,
-        max: u16,
-        reset: u32,
-        due: u32,
-    },
-    /// Text typed out a letter a tick, each new letter white (ScorePrintClass).
-    Print {
-        text: Vec<u8>,
-        x: i32,
-        y: i32,
-        palette: [u8; 16],
-        stage: usize,
-        due: u32,
-    },
-    /// A typed letter zooming down into place (ScoreScaleClass).
-    Scale {
-        letter: u8,
-        x: i32,
-        y: i32,
-        palette: [u8; 16],
-        stage: usize,
-        due: u32,
-    },
+impl Man<'_> {
+    /// port: New_Infantry_Anim
+    fn start(&mut self, anim: usize, rng: &mut u32) {
+        self.anim = anim as i32;
+        self.stage = 0;
+        self.delay = if anim >= DO_GUN_DEATH {
+            1
+        } else {
+            (random(rng) & 15) as i8
+        };
+    }
 }
+
+/// A colour table, the identity but for these (colour, new colour) pairs.
+fn remap(changes: &[(u8, u8)]) -> [u8; 256] {
+    let mut table: [u8; 256] = std::array::from_fn(|i| i as u8);
+    for &(from, to) in changes {
+        table[usize::from(from)] = to;
+    }
+    table
+}
+
+// The score screen's colour tables, as the changes they make.
+//
+// port: SCORE.CPP RemapCiv, ScoreRemapGrey, ScoreRemapYellow,
+// ScoreRemapBldg, ScoreRemapFBall
+#[rustfmt::skip]
+const CIVILIAN: [(u8, u8); 15] = [
+    (0x17, 0xD0), (0x1A, 0xD1), (0x1B, 0xD2), (0x1C, 0xD3), (0x1D, 0xD4), (0x1F, 0xD5),
+    (0x7A, 0xD6), (0x7B, 0xD7), (0x7C, 0xD8), (0x7D, 0xD9), (0x7F, 0xDA), (0xD7, 0xDB),
+    (0xD8, 0xDC), (0xD9, 0xDD), (0xDA, 0xDE),
+];
+#[rustfmt::skip]
+const GREY: [(u8, u8); 34] = [
+    (0x15, 0xB0), (0x17, 0xD0), (0x1A, 0xD1), (0x1B, 0xD2), (0x1C, 0xD3), (0x1D, 0xD4),
+    (0x1F, 0xD5), (0x7A, 0xD6), (0x7B, 0xD7), (0x7C, 0xD8), (0x7D, 0xD9), (0x7E, 0x95),
+    (0x7F, 0xDA), (0x8B, 0x6C), (0xB0, 0xC0), (0xB1, 0xC1), (0xB2, 0xC2), (0xB3, 0xC3),
+    (0xB4, 0xC4), (0xB5, 0xC5), (0xB6, 0xC6), (0xB7, 0xC7), (0xB8, 0xC8), (0xB9, 0xC9),
+    (0xBA, 0xCA), (0xBB, 0xCB), (0xBC, 0xCC), (0xBD, 0xCD), (0xBE, 0xCE), (0xBF, 0xCF),
+    (0xD7, 0xDB), (0xD8, 0xDC), (0xD9, 0xDD), (0xDA, 0xDE),
+];
+#[rustfmt::skip]
+const YELLOW: [(u8, u8); 18] = [
+    (0x15, 0xB0), (0x17, 0xD0), (0x1A, 0xD1), (0x1B, 0xD2), (0x1C, 0xD3), (0x1D, 0xD4),
+    (0x1F, 0xD5), (0x7A, 0xD6), (0x7B, 0xD7), (0x7C, 0xD8), (0x7D, 0xD9), (0x7E, 0x95),
+    (0x7F, 0xDA), (0x8B, 0x6C), (0xD7, 0xDB), (0xD8, 0xDC), (0xD9, 0xDD), (0xDA, 0xDE),
+];
+#[rustfmt::skip]
+const BUILDING: [(u8, u8); 19] = [
+    (0x72, 0xCE), (0x73, 0xC5), (0x74, 0x49), (0x75, 0x48), (0x76, 0x47), (0x82, 0xB8),
+    (0x84, 0x7C), (0x85, 0x7A), (0x86, 0x76), (0x90, 0x74), (0x96, 0xB5), (0x99, 0xCF),
+    (0x9A, 0x4B), (0x9B, 0x7F), (0xA3, 0x83), (0xA4, 0x79), (0xA8, 0x43), (0xA9, 0x99),
+    (0xD8, 0xBB),
+];
+#[rustfmt::skip]
+const FIREBALL: [(u8, u8); 20] = [
+    (0x10, 0xB0), (0x11, 0xE5), (0x12, 0x82), (0x13, 0xE4), (0x14, 0xE3), (0x15, 0xE2),
+    (0x16, 0xB1), (0x17, 0xD0), (0x18, 0xE1), (0x19, 0xE0), (0x1A, 0xD1), (0x1B, 0xD2),
+    (0x1C, 0xD3), (0x1D, 0xD4), (0x1E, 0xDF), (0x1F, 0xD5), (0x2A, 0xE6), (0x2B, 0xE7),
+    (0x2C, 0xA0), (0x2D, 0xE8),
+];
 
 /// Runs the score screen for `score`, putting the player into `fame`.
 ///
@@ -232,59 +282,13 @@ pub fn presentation(
     fame: &mut [Fame; NUM_FAME],
     host: &mut dyn Host,
 ) {
-    let mut show = Show::new(art, host);
-    show.run(score, fame);
-}
-
-struct Show<'a> {
-    art: &'a ScoreArt,
-    host: &'a mut dyn Host,
-    /// The 320×200 picture (PseudoSeenBuff).
-    pseudo: Canvas,
-    /// A 320×200 scratch page (SysMemPage).
-    sysmem: Canvas,
-    /// The 640×400 text page (TextPrintBuffer).
-    text: Canvas,
-    /// The 640×400 screen being built (HidPage).
-    hid: Canvas,
-    /// Where the text page is copied onto the screen: source x and y, then
-    /// destination x and y, width and height (TextBlitClass).
-    blits: Vec<[i32; 6]>,
-    objs: [Option<Obj>; MAX_OBJS],
-    /// The font's colours (Set_Font_Palette).
-    font_palette: [u8; 16],
-    palette: Palette,
-    keys: VecDeque<Key>,
-    /// Set by text still typing out (StillUpdating).
-    still_updating: bool,
-    now: u32,
-    /// The name cursor's last place, colour and next change (Animate_Cursor's
-    /// statics).
-    cursor: (i32, bool, u32),
+    let mut show = Show::new(&art.font, host);
+    show.table.clone_from(&art.interpolation);
+    show.run(art, score, fame);
 }
 
 impl<'a> Show<'a> {
-    fn new(art: &'a ScoreArt, host: &'a mut dyn Host) -> Self {
-        Self {
-            art,
-            host,
-            pseudo: Canvas::new(320, 200, (0, 0)),
-            sysmem: Canvas::new(320, 200, (0, 0)),
-            text: Canvas::new(640, 400, (0, 0)),
-            hid: Canvas::new(640, 400, (0, 0)),
-            blits: Vec::new(),
-            objs: Default::default(),
-            font_palette: [0; 16],
-            palette: Palette::from_bytes(&[0; 768]).unwrap(),
-            keys: VecDeque::new(),
-            still_updating: false,
-            now: 0,
-            cursor: (0, false, 0),
-        }
-    }
-
-    fn run(&mut self, score: &Score, fame: &mut [Fame; NUM_FAME]) {
-        let art = self.art;
+    fn run(&mut self, art: &'a ScoreArt, score: &Score, fame: &mut [Fame; NUM_FAME]) {
         let house = art.house as usize;
         let (gkilled, nkilled, ckilled) = (
             score.units_lost[0] as i32,
@@ -310,7 +314,7 @@ impl<'a> Show<'a> {
             self.pseudo.pixels.copy_from_slice(picture);
         }
         self.interpolate();
-        self.fade_to(&target);
+        self.fade_to(&target, FADE_FAST);
         self.host.play("COUNTRY4.AUD", 90);
         for frame in 1..wsa.frames {
             if let Ok(picture) = player.show(wsa, frame) {
@@ -319,8 +323,9 @@ impl<'a> Show<'a> {
             self.delay(2);
         }
 
-        let shape = |anim, x, y, max, reset| Obj::Shape {
-            anim,
+        let shape = |shape, x, y, max, reset| Obj::Shape {
+            shape,
+            creds: false,
             x,
             y,
             stage: 0,
@@ -328,10 +333,17 @@ impl<'a> Show<'a> {
             reset,
             due: 0,
         };
-        self.objs[0] = Some(shape(Anim::Time, 233, 2, 30, 4));
-        self.objs[1] = Some(shape(Anim::Hiscore1, 4, 97, 10, 4));
-        self.objs[2] = Some(shape(Anim::Hiscore2, 8, 172, 10, 4));
+        self.objs[0] = Some(shape(&art.time, 233, 2, 30, 4));
+        self.objs[1] = Some(shape(&art.hiscore1, 4, 97, 10, 4));
+        self.objs[2] = Some(shape(&art.hiscore2, 8, 172, 10, 4));
         self.sysmem.pixels.copy_from_slice(&self.pseudo.pixels);
+        let mut rng = 0x5C0E_u32 ^ (total as u32).wrapping_mul(0x9E37_79B9) | 1;
+        if let Graphs::Nod { logos, .. } = &art.graphs {
+            // Nod's logo dissolves in at the top left.
+            self.sysmem.shape(logos, 1, (0, 0), (0, 0, 320, 200), None);
+            let page = self.sysmem.clone();
+            self.bit_it_in(&page, (0, 0, 128, 104 - 16), 1, false, &mut rng);
+        }
 
         // The ratings count up.
         self.print(art.text(TXT_SCORE_TIME).to_vec(), 206, 3, GREEN_PAL);
@@ -358,7 +370,7 @@ impl<'a> Show<'a> {
                 self.count_up(b"%3d", counter, total, 264, 50);
                 counter += total / 100;
             }
-            self.print_minutes(score.minutes as i32);
+            self.print_minutes(art, score.minutes as i32);
             self.delay(1);
             self.host.play("BEEPY6.AUD", 60);
             if !self.keys.is_empty() && i < max - 5 {
@@ -368,6 +380,10 @@ impl<'a> Show<'a> {
             i += 1;
         }
         self.count_up(b"%3d", total, total, 264, 50);
+        self.delay(60);
+        if art.house != House::Good {
+            self.show_credits(art, score.money, GREEN_PAL);
+        }
         self.delay(60);
 
         // Casualties.
@@ -387,6 +403,10 @@ impl<'a> Show<'a> {
             RED_PAL,
         );
         self.delay(9);
+        if art.house != House::Good {
+            self.print(art.text(TXT_SCORE_NEUT).to_vec(), 200, 114, RED_PAL);
+            self.delay(4);
+        }
         self.print(
             art.text(TXT_SCORE_GDI).to_vec(),
             GDI_X[house],
@@ -401,12 +421,27 @@ impl<'a> Show<'a> {
         );
         self.delay(6);
         self.font_palette = RED_PAL;
-        self.gdi_graph(gkilled + ckilled, nkilled, 88);
+        match &art.graphs {
+            Graphs::Gdi { yellow, red } => {
+                self.gdi_graph(yellow, red, gkilled + ckilled, nkilled, 88);
+            }
+            Graphs::Nod { e1, c1, .. } => {
+                self.nod_casualties(e1, c1, [gkilled, nkilled, ckilled], &mut rng);
+            }
+        }
 
         // Buildings lost.
         self.host.play("SFX4.AUD", 90);
-        self.print(art.text(TXT_SCORE_BUIL).to_vec(), 144, 126, GREEN_PAL);
-        self.delay(9);
+        if art.house == House::Good {
+            self.print(art.text(TXT_SCORE_BUIL).to_vec(), 144, 126, GREEN_PAL);
+            self.delay(9);
+        } else {
+            self.print(art.text(TXT_SCORE_BUIL1).to_vec(), 146, 128, GREEN_PAL);
+            self.print(art.text(TXT_SCORE_BUIL2).to_vec(), 146, 136, GREEN_PAL);
+            self.delay(9);
+            self.print(art.text(TXT_SCORE_NEUT).to_vec(), 200, 152, GREEN_PAL);
+            self.delay(4);
+        }
         self.print(
             art.text(TXT_SCORE_GDI).to_vec(),
             GDI_X[house],
@@ -420,12 +455,25 @@ impl<'a> Show<'a> {
             GREEN_PAL,
         );
         self.delay(7);
-        self.gdi_graph(gbkilled + cbkilled, nbkilled, 136);
+        match &art.graphs {
+            Graphs::Gdi { yellow, red } => {
+                self.gdi_graph(yellow, red, gbkilled + cbkilled, nbkilled, 136);
+            }
+            Graphs::Nod {
+                fact, rmbo, fball, ..
+            } => {
+                self.delay(6);
+                self.font_palette = GREEN_PAL;
+                self.nod_buildings(fact, rmbo, fball, [gbkilled, nbkilled, cbkilled], &mut rng);
+            }
+        }
         while self.still_updating {
             self.delay(1);
         }
         self.keys.clear();
-        self.show_credits(score.money, GREEN_PAL);
+        if art.house == House::Good {
+            self.show_credits(art, score.money, GREEN_PAL);
+        }
 
         // The hall of fame.
         self.host.play("SFX4.AUD", 90);
@@ -474,292 +522,20 @@ impl<'a> Show<'a> {
 
         self.keys.clear();
         self.objs = Default::default();
-        self.fade_to(&Palette::from_bytes(&[0; 768]).unwrap());
+        self.fade_to(&Palette::from_bytes(&[0; 768]).unwrap(), FADE_FAST);
     }
-
-    /// Draws the picture onto the screen, stretched, then the listed parts of
-    /// the text page over it.
-    fn compose(&mut self) {
-        self.interpolate();
-        for &[sx, sy, dx, dy, w, h] in &self.blits {
-            for row in 0..h {
-                for col in 0..w {
-                    let (x, y) = (sx + col, sy + row);
-                    if !(0..640).contains(&x) || !(0..400).contains(&y) {
-                        continue;
-                    }
-                    let p = self.text.pixels[(y * 640 + x) as usize];
-                    let (x, y) = (dx + col, dy + row);
-                    if p != 0 && (0..640).contains(&x) && (0..400).contains(&y) {
-                        self.hid.pixels[(y * 640 + x) as usize] = p;
-                    }
-                }
-            }
-        }
-    }
-
-    /// Stretches the 320×200 picture onto the even lines of the screen, each
-    /// pixel followed by the colour between it and the next.
-    ///
-    /// port: Interpolate_2X_Scale, Asm_Interpolate (mode 0)
-    fn interpolate(&mut self) {
-        let table = &self.art.interpolation;
-        for row in 0..200 {
-            let src = &self.pseudo.pixels[row * 320..][..320];
-            let dst = &mut self.hid.pixels[row * 2 * 640..][..640];
-            for i in 0..319 {
-                dst[2 * i] = src[i];
-                dst[2 * i + 1] = table[usize::from(src[i]) * 256 + usize::from(src[i + 1])];
-            }
-            dst[638] = src[319];
-            dst[639] = 0;
-        }
-    }
-
-    /// Shows the screen and waits a tick.
-    fn tick(&mut self) {
-        let keys = self.host.tick(&self.hid.pixels, &self.palette);
-        self.keys.extend(keys);
-        self.now += 1;
-    }
-
-    /// Runs the animations for `ticks` ticks.
-    ///
-    /// port: Call_Back_Delay
-    fn delay(&mut self, ticks: u32) {
-        let end = self.now + ticks;
-        loop {
-            self.animate();
-            self.compose();
-            if self.now >= end {
-                break;
-            }
-            self.tick();
-        }
-    }
-
-    /// Fades the palette to `target` (FADE_PALETTE_FAST), the screen still.
-    fn fade_to(&mut self, target: &Palette) {
-        let start = self.palette.clone();
-        for step in 1..=FADE_FAST {
-            let mut raw = [0u8; 768];
-            for i in 0..256 {
-                let (a, b) = (start.raw(i as u8), target.raw(i as u8));
-                for c in 0..3 {
-                    let (a, b) = (i32::from(a[c]), i32::from(b[c]));
-                    raw[i * 3 + c] = (a + (b - a) * step as i32 / FADE_FAST as i32) as u8;
-                }
-            }
-            self.palette = Palette::from_bytes(&raw).unwrap();
-            self.tick();
-        }
-    }
-
-    fn blit_add(&mut self, x: i32, y: i32, w: i32, h: i32) {
-        if self.blits.len() < MAX_BLITS {
-            self.blits.push([x, y, x, y, w, h]);
-        }
-    }
-
-    /// Puts an object in the first free slot, if there is one, and returns
-    /// the slot (0 when full, as the original).
-    ///
-    /// port: Alloc_Object
-    fn alloc(&mut self, obj: Obj) -> usize {
-        match self.objs.iter().position(Option::is_none) {
-            Some(i) => {
-                self.objs[i] = Some(obj);
-                i
-            }
-            None => 0,
-        }
-    }
-
-    /// Starts text typing out at (x, y) on the 320×200 grid.
-    ///
-    /// port: ScorePrintClass::ScorePrintClass, ScoreAnimClass::ScoreAnimClass
-    fn print(&mut self, text: Vec<u8>, x: i32, y: i32, palette: [u8; 16]) -> usize {
-        let width = self.art.font.text_width(&text, 0);
-        self.blit_add(x * 2, y * 2, 2 * width, 16);
-        self.alloc(Obj::Print {
-            text,
-            x,
-            y,
-            palette,
-            stage: 0,
-            due: self.now,
-        })
-    }
-
-    /// Prints on the text page in the font's current colours, `fg` for its
-    /// colour 1 and `bg` for 0 (TBLACK leaves the page alone).
-    ///
-    /// port: Buffer_Print
-    fn text_print(&mut self, s: &[u8], x: i32, y: i32, fg: u8, bg: u8) {
-        let mut colors = self.font_palette;
-        colors[0] = bg;
-        colors[1] = fg;
-        self.art
-            .font
-            .print(&mut self.text.pixels, 640, s, (x, y), 0, &colors);
-    }
-
-    /// Runs each object's animation step.
-    ///
-    /// port: Animate_Score_Objs
-    fn animate(&mut self) {
-        self.still_updating = false;
-        for i in 0..MAX_OBJS {
-            if let Some(obj) = self.objs[i].take() {
-                self.objs[i] = self.update(obj);
-            }
-        }
-    }
-
-    /// One object's step; `None` when it's finished.
-    fn update(&mut self, mut obj: Obj) -> Option<Obj> {
-        let now = self.now;
-        match &mut obj {
-            Obj::Shape {
-                anim,
-                x,
-                y,
-                stage,
-                max,
-                reset,
-                due,
-            } => {
-                if now >= *due {
-                    *due = now + *reset;
-                    *stage += 1;
-                    if *stage >= *max {
-                        *stage = 0;
-                    }
-                    let art = self.art;
-                    let shape = match anim {
-                        Anim::Time => &art.time,
-                        Anim::Hiscore1 => &art.hiscore1,
-                        Anim::Hiscore2 => &art.hiscore2,
-                        Anim::Creds => {
-                            if *stage < 22 {
-                                self.host.play("CLOCK1.AUD", 70);
-                            } else if *stage == 24 {
-                                self.host.play("CASHTURN.AUD", 70);
-                            }
-                            &art.creds
-                        }
-                    };
-                    self.pseudo
-                        .shape(shape, *stage, (*x, *y), (0, 0, 320, 200), None);
-                }
-            }
-            Obj::Print {
-                text,
-                x,
-                y,
-                palette,
-                stage,
-                due,
-            } => {
-                let at = |i: usize| text.get(i).copied().unwrap_or(0);
-                if *stage > 0 && at(*stage - 1) == 0 {
-                    let w = *stage as i32 * 6 + 14;
-                    self.blit_add(*x * 2, *y * 2, w, 16);
-                    return None;
-                }
-                self.still_updating = true;
-                if now >= *due {
-                    *due = now + 1;
-                    let pos = *x + *stage as i32 * 6;
-                    let (x, y) = (pos, *y);
-                    if *stage > 0 {
-                        let c = [at(*stage - 1)];
-                        self.font_palette = BLACK_PAL;
-                        self.text_print(&c, 2 * (x - 6), 2 * (y - 1), TBLACK, TBLACK);
-                        self.text_print(&c, 2 * (x - 6), 2 * (y + 1), TBLACK, TBLACK);
-                        self.text_print(&c, 2 * (x - 6 + 1), 2 * y, TBLACK, TBLACK);
-                        self.font_palette = *palette;
-                        self.text_print(&c, 2 * (x - 6), 2 * y, TBLACK, TBLACK);
-                    }
-                    if at(*stage) != 0 {
-                        let c = [at(*stage)];
-                        self.font_palette = WHITE_PAL;
-                        self.text_print(&c, x * 2, 2 * (y - 1), TBLACK, TBLACK);
-                        self.text_print(&c, x * 2, 2 * (y + 1), TBLACK, TBLACK);
-                        self.text_print(&c, (x + 1) * 2, 2 * y, TBLACK, TBLACK);
-                    }
-                    *stage += 1;
-                }
-            }
-            Obj::Scale {
-                letter,
-                x,
-                y,
-                palette,
-                stage,
-                due,
-            } => {
-                const DEST_X: [i32; 6] = [0, 80, 107, 134, 180, 228];
-                const DEST_W: [i32; 6] = [6, 20, 30, 40, 60, 80];
-                if now >= *due {
-                    *due = now + 1;
-                    if *stage != 5 {
-                        // Put back what the last, bigger letter covered.
-                        let (dx, w) = (DEST_X[*stage + 1] * 2, DEST_W[*stage + 1] * 2);
-                        copy_rect(
-                            &self.text,
-                            &mut self.hid,
-                            (dx, *y * 2),
-                            (dx, *y * 2),
-                            (w, w),
-                            false,
-                        );
-                    }
-                    self.font_palette = *palette;
-                    if *stage > 0 {
-                        self.text.fill(0, 0, 7 * 2, 7 * 2, TBLACK);
-                        self.text_print(&[*letter], 0, 0, TBLACK, TBLACK);
-                        let w = DEST_W[*stage] * 2;
-                        scale(
-                            &self.text,
-                            (0, 0, 5 * 2, 5 * 2),
-                            &mut self.hid,
-                            (DEST_X[*stage] * 2, *y * 2, w, w),
-                        );
-                        *stage -= 1;
-                    } else {
-                        self.text_print(&[*letter], *x * 2, *y * 2, TBLACK, TBLACK);
-                        return None;
-                    }
-                }
-            }
-        }
-        Some(obj)
-    }
-
-    /// Prints a number (at most `max`) over a black box on the text page.
-    ///
-    /// port: ScoreClass::Count_Up_Print
-    fn count_up(&mut self, format: &[u8], value: i32, max: i32, x: i32, y: i32) {
-        let s = sprintf(format, &[value.min(max)]);
-        let width = s.len() as i32 * 7;
-        self.text
-            .fill(x * 2, y * 2, (x + width) * 2, (y + 7) * 2, BLACK);
-        self.text_print(&s, x * 2, y * 2, WHITE, TBLACK);
-    }
-
     /// port: ScoreClass::Print_Minutes
-    fn print_minutes(&mut self, mut minutes: i32) {
+    fn print_minutes(&mut self, art: &ScoreArt, mut minutes: i32) {
         let s = if minutes >= 60 {
             if minutes / 60 > 9 {
                 minutes = 9 * 60 + 59;
             }
             sprintf(
-                self.art.text(TXT_SCORE_TIMEFORMAT1),
+                art.text(TXT_SCORE_TIMEFORMAT1),
                 &[minutes / 60, minutes % 60],
             )
         } else {
-            sprintf(self.art.text(TXT_SCORE_TIMEFORMAT2), &[minutes])
+            sprintf(art.text(TXT_SCORE_TIMEFORMAT2), &[minutes])
         };
         self.text_print(&s, 275 * 2, 9 * 2, TBLACK, TBLACK);
     }
@@ -767,8 +543,7 @@ impl<'a> Show<'a> {
     /// Two bars, GDI's yellow and Nod's red, growing to their counts.
     ///
     /// port: ScoreClass::Do_GDI_Graph
-    fn gdi_graph(&mut self, gkilled: i32, nkilled: i32, ypos: i32) {
-        let art = self.art;
+    fn gdi_graph(&mut self, yellow: &Shp, red: &Shp, gkilled: i32, nkilled: i32, ypos: i32) {
         let mut max = gkilled.max(nkilled).max(1);
         let (mut gdi, mut nod) = (gkilled * SIZE_G_BAR / max, nkilled * SIZE_G_BAR / max);
         if max < 20 {
@@ -777,12 +552,8 @@ impl<'a> Show<'a> {
         }
         max = gdi.max(nod).max(1);
         self.sysmem.fill(0, 0, 124, 9, TBLACK);
-        self.sysmem
-            .shape(&art.bar_red, 120, (0, 0), (0, 0, 320, 200), None);
-        for (bar, shape, killed, length) in [
-            (0, &art.bar_yellow, gkilled, gdi),
-            (12, &art.bar_red, nkilled, nod),
-        ] {
+        self.sysmem.shape(red, 120, (0, 0), (0, 0, 320, 200), None);
+        for (bar, shape, killed, length) in [(0, yellow, gkilled, gdi), (12, red, nkilled, nod)] {
             let y = ypos + bar;
             self.blit_add(2 * 297, 2 * (y + 2), 5 * 12, 12);
             for i in 1..=length {
@@ -814,22 +585,286 @@ impl<'a> Show<'a> {
         }
     }
 
+    /// The casualties as three bars, GDI's, Nod's and the civilians', with
+    /// a row of infantrymen above each who fall as their bar passes them.
+    ///
+    /// port: ScoreClass::Do_Nod_Casualties_Graph, Draw_InfantryMen,
+    /// Draw_InfantryMan, New_Infantry_Anim, Draw_Bar_Graphs
+    fn nod_casualties<'s>(&mut self, e1: &'s Shp, c1: &'s Shp, killed: [i32; 3], rng: &mut u32) {
+        const SPAN: i32 = MAX_BAR_X - BARGRAPH_X;
+        let mut bars = killed;
+        let max = killed.into_iter().max().unwrap().max(1);
+        if killed.iter().any(|&k| k > SPAN) {
+            bars = killed.map(|k| k * SPAN / max);
+        }
+        let max = bars.into_iter().max().unwrap().max(1);
+
+        let e1_class = INFANTRY[INFANTRY_E1].do_controls;
+        let c1_class = INFANTRY[INFANTRY_C1].do_controls;
+        let mut men: Vec<Man<'s>> = Vec::with_capacity(MEN);
+        for row in 0..3 {
+            for i in 0..MEN / 3 {
+                men.push(Man {
+                    x: i as i32 * 10 + 7,
+                    y: [11, 21, 31][row],
+                    shape: if row == 2 { c1 } else { e1 },
+                    remap: [remap(&YELLOW), remap(&GREY), remap(&CIVILIAN)][row],
+                    class: if row == 2 { c1_class } else { e1_class },
+                    anim: DO_STAND_READY as i32,
+                    stage: 0,
+                    delay: 0,
+                });
+            }
+        }
+        // One random delay for each column of three.
+        for i in 0..MEN / 3 {
+            let delay = (random(rng) & 0x1F) as i8;
+            for row in 0..3 {
+                men[row * MEN / 3 + i].delay = delay;
+            }
+        }
+
+        self.draw_men(&mut men, rng);
+        self.show_men();
+        self.delay(40);
+
+        for row in 0..3 {
+            self.blit_add(
+                2 * (SCORETEXT_X + 64),
+                2 * (CASUALTY_Y + 2 + 12 * row),
+                5 * 12,
+                12,
+            );
+        }
+        for i in 1..=max {
+            for _ in 0..3 {
+                self.draw_men(&mut men, rng);
+                self.bar_graphs(i, bars, &mut men, rng);
+                self.show_men();
+                for (row, &k) in killed.iter().enumerate() {
+                    let y = CASUALTY_Y + 2 + 12 * row as i32;
+                    self.count_up(b"%d", i * k / max, k, SCORETEXT_X + 64, y);
+                }
+                if self.keys.is_empty() {
+                    self.delay(3);
+                }
+            }
+            self.host.play("BEEPY6.AUD", 110);
+        }
+        self.keys.clear();
+        for (row, &k) in killed.iter().enumerate() {
+            let y = CASUALTY_Y + 2 + 12 * row as i32;
+            self.count_up(b"%d", k, k, SCORETEXT_X + 64, y);
+        }
+
+        // Let the dying finish falling.
+        loop {
+            let dying = men.iter().any(|m| m.anim >= DO_GUN_DEATH as i32);
+            if dying {
+                self.draw_men(&mut men, rng);
+            }
+            self.bar_graphs(max, bars, &mut men, rng);
+            self.show_men();
+            self.delay(1);
+            if !dying {
+                break;
+            }
+        }
+    }
+
+    /// Puts the background back behind the men on the scratch page and
+    /// draws them, each a step further on.
+    ///
+    /// port: Draw_InfantryMen, Draw_InfantryMan
+    fn draw_men(&mut self, men: &mut [Man], rng: &mut u32) {
+        let page = self.sysmem.clone();
+        copy_rect(
+            &page,
+            &mut self.sysmem,
+            (BARGRAPH_X, CASUALTY_Y),
+            (0, 0),
+            (320 - BARGRAPH_X, 34),
+            false,
+        );
+        for man in men.iter_mut() {
+            if man.anim < 0 {
+                continue;
+            }
+            let control = man.class[man.anim as usize];
+            let frame = man.stage + i32::from(control.frame);
+            self.sysmem
+                .shape_remapped(man.shape, frame as u16, (man.x, man.y), true, &man.remap);
+            man.delay -= 1;
+            if man.delay < 0 {
+                man.delay = 3;
+                man.stage += 1;
+                if man.stage >= i32::from(control.count) {
+                    if man.anim >= DO_GUN_DEATH as i32 {
+                        man.anim = -1;
+                    } else {
+                        man.start(DO_STAND_READY, rng);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Copies the men and their bars from the scratch page to the picture.
+    fn show_men(&mut self) {
+        copy_rect(
+            &self.sysmem,
+            &mut self.pseudo,
+            (0, 0),
+            (BARGRAPH_X, CASUALTY_Y),
+            (320 - BARGRAPH_X, 34),
+            false,
+        );
+    }
+
+    /// The three bars `i` long (at most their own lengths), the man each
+    /// has reached falling.
+    ///
+    /// port: Draw_Bar_Graphs
+    fn bar_graphs(&mut self, i: i32, bars: [i32; 3], men: &mut [Man], rng: &mut u32) {
+        for (row, &length) in bars.iter().enumerate() {
+            if length == 0 {
+                continue;
+            }
+            let y = 12 * row as i32;
+            let end = i.min(length);
+            let color = if row == 0 { LTCYAN } else { RED };
+            self.sysmem.fill(0, y + 4, end, y + 5, color);
+            self.sysmem.line(1, y + 6, end + 1, y + 6, TBLACK);
+            self.sysmem.line(end + 1, y + 5, end + 1, y + 5, TBLACK);
+            if i <= length {
+                let man = &mut men[row * MEN / 3 + (i / 11) as usize];
+                if man.anim != -1 && man.anim < DO_GUN_DEATH as i32 {
+                    if i / 11 != 0 {
+                        let death = DO_GUN_DEATH + (random(rng) & 3) as usize;
+                        man.start(death, rng);
+                    } else {
+                        man.start(DO_GUN_DEATH, rng);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The buildings lost: a commando runs from a factory as it blows up,
+    /// then three counts.
+    ///
+    /// port: ScoreClass::Do_Nod_Buildings_Graph
+    fn nod_buildings(
+        &mut self,
+        fact: &Shp,
+        rmbo: &Shp,
+        fball: &Shp,
+        killed: [i32; 3],
+        rng: &mut u32,
+    ) {
+        self.sysmem.pixels.copy_from_slice(&self.pseudo.pixels);
+        self.delay(30);
+        for row in 0..3 {
+            let y = BUILDING_Y + 12 * row;
+            self.blit_add(2 * (BUILDING_X + 8), 2 * y, 5 * 12, 12);
+        }
+        for row in 0..3 {
+            let y = BUILDING_Y + 12 * row;
+            self.text_print(b"0", (BUILDING_X + 8) * 2, y * 2, TBLACK, TBLACK);
+        }
+
+        // The commando's shapes, stepped as the chemical warrior walks.
+        let walk = INFANTRY[INFANTRY_E5].do_controls[DO_WALK];
+        let damaged = fact.frame_count().saturating_sub(2);
+        let (bldg, fire, yellow) = (remap(&BUILDING), remap(&FIREBALL), remap(&YELLOW));
+        for i in 0..98 {
+            let page = self.sysmem.clone();
+            copy_rect(
+                &page,
+                &mut self.sysmem,
+                (BUILDING_X, BUILDING_Y),
+                (0, 0),
+                (320 - BUILDING_X, 48),
+                false,
+            );
+            let mut frame = 0;
+            if i >= 60 {
+                frame = damaged;
+                if i == 60 {
+                    self.shake(6, rng);
+                    self.host.play("CRUMBLE.AUD", 255);
+                }
+                if i > 65 {
+                    frame = damaged + 1;
+                }
+            }
+            if i < 68 {
+                self.sysmem
+                    .shape_remapped(fact, frame, (0, 0), false, &bldg);
+            }
+            if i >= 61 {
+                let count = i32::from(fball.frame_count());
+                let index = (i - 61) >> 1;
+                if index < count {
+                    self.sysmem
+                        .shape_remapped(fball, index as u16, (10, 10), true, &fire);
+                }
+                if i > 64 {
+                    let index = (i - 64) >> 1;
+                    if index < count {
+                        self.sysmem
+                            .shape_remapped(fball, index as u16, (50, 30), true, &fire);
+                    }
+                }
+            }
+            let step = (i >> 1) % i32::from(walk.count);
+            let frame = i32::from(walk.frame) + i32::from(walk.jump) * 6 + step;
+            self.sysmem
+                .shape_remapped(rmbo, frame as u16, (i + 32, 40), true, &yellow);
+            copy_rect(
+                &self.sysmem,
+                &mut self.pseudo,
+                (0, 0),
+                (BUILDING_X, BUILDING_Y),
+                (320 - BUILDING_X, 48),
+                false,
+            );
+            self.compose();
+            if self.keys.is_empty() {
+                self.delay(1);
+            }
+        }
+
+        let most = killed.into_iter().max().unwrap();
+        for q in 0..=most {
+            for (row, &k) in killed.iter().enumerate() {
+                let y = BUILDING_Y + 12 * row as i32;
+                self.count_up(b"%d", q, k, BUILDING_X + 8, y);
+            }
+            if self.keys.is_empty() {
+                self.host.play("BEEPY6.AUD", 110);
+                self.delay(1);
+            }
+        }
+    }
+
     /// The money left counting up, beside a spinning counter.
     ///
     /// port: ScoreClass::Show_Credits
-    fn show_credits(&mut self, money: i32, palette: [u8; 16]) {
+    fn show_credits(&mut self, art: &'a ScoreArt, money: i32, palette: [u8; 16]) {
         const CREDS_X: [i32; 2] = [276, 276];
         const CREDS_Y: [i32; 2] = [173, 58];
         const CREDP_X: [i32; 2] = [228, 236];
         const CREDP_Y: [i32; 2] = [189 - 12, 74];
         const CREDT_X: [i32; 2] = [182, 182];
         const CREDT_Y: [i32; 2] = [179 - 12, 62];
-        let house = self.art.house as usize;
-        let text = self.art.text(TXT_SCORE_ENDCRED).to_vec();
+        let house = art.house as usize;
+        let text = art.text(TXT_SCORE_ENDCRED).to_vec();
         self.print(text, CREDT_X[house], CREDT_Y[house], palette);
         self.delay(15);
         let slot = self.alloc(Obj::Shape {
-            anim: Anim::Creds,
+            shape: &art.creds,
+            creds: true,
             x: CREDS_X[house],
             y: CREDS_Y[house],
             stage: 0,
@@ -916,7 +951,7 @@ impl<'a> Show<'a> {
                         name[index as usize] = c;
                         name[index as usize + 1] = 0;
                         self.host.play("KEYSTROK.AUD", 255);
-                        let width = self.art.font.text_width(&[c], 0);
+                        let width = self.font.text_width(&[c], 0);
                         self.blit_add(x6 * 2, y * 2, 2 * width, 16);
                         let slot = self.alloc(Obj::Scale {
                             letter: c,
@@ -934,7 +969,7 @@ impl<'a> Show<'a> {
                         }
                     }
                 }
-                Key::Other => {}
+                Key::Click(..) | Key::Other => {}
             }
         }
     }
@@ -966,107 +1001,23 @@ impl<'a> Show<'a> {
     }
 }
 
-/// Copies a `w`×`h` rectangle from one page to another, leaving out colour 0
-/// if `transparent`.
-///
-/// port: GraphicViewPortClass::Blit
-fn copy_rect(
-    from: &Canvas,
-    to: &mut Canvas,
-    (sx, sy): (i32, i32),
-    (dx, dy): (i32, i32),
-    (w, h): (i32, i32),
-    transparent: bool,
-) {
-    for row in 0..h {
-        for col in 0..w {
-            let (x, y) = (sx + col, sy + row);
-            if !(0..from.width).contains(&x) || !(0..from.height).contains(&y) {
-                continue;
-            }
-            let p = from.pixels[(y * from.width + x) as usize];
-            if transparent && p == 0 {
-                continue;
-            }
-            to.put(dx + col, dy + row, p);
-        }
-    }
-}
-
-/// Stretches a rectangle of one page onto another, leaving out colour 0.
-///
-/// port: GraphicViewPortClass::Scale (transparent)
-fn scale(
-    from: &Canvas,
-    (sx, sy, sw, sh): (i32, i32, i32, i32),
-    to: &mut Canvas,
-    (dx, dy, dw, dh): (i32, i32, i32, i32),
-) {
-    for row in 0..dh {
-        for col in 0..dw {
-            let (x, y) = (sx + col * sw / dw, sy + row * sh / dh);
-            let p = from.pixels[(y * from.width + x) as usize];
-            if p != 0 {
-                to.put(dx + col, dy + row, p);
-            }
-        }
-    }
-}
-
-/// Each colour component raised by 30%, at most 63.
-///
-/// port: Increase_Palette_Luminance(palette, 30, 30, 30, 63)
-fn brighten(palette: &Palette) -> Palette {
-    let mut raw = [0u8; 768];
-    for i in 0..256 {
-        for (c, v) in palette.raw(i as u8).into_iter().enumerate() {
-            let v = u32::from(v);
-            raw[i * 3 + c] = (v + v * 30 / 100).min(63) as u8;
-        }
-    }
-    Palette::from_bytes(&raw).unwrap()
-}
-
-/// C's sprintf for the formats the score screen uses: `%d`, `%3d` and `%%`.
-fn sprintf(format: &[u8], args: &[i32]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut args = args.iter();
-    let mut i = 0;
-    while i < format.len() {
-        let c = format[i];
-        i += 1;
-        if c != b'%' {
-            out.push(c);
-            continue;
-        }
-        let mut width = 0;
-        while let Some(d) = format.get(i).filter(|d| d.is_ascii_digit()) {
-            width = width * 10 + usize::from(d - b'0');
-            i += 1;
-        }
-        match format.get(i) {
-            Some(b'd') => {
-                let n = args.next().copied().unwrap_or(0).to_string();
-                out.extend(std::iter::repeat_n(b' ', width.saturating_sub(n.len())));
-                out.extend_from_slice(n.as_bytes());
-            }
-            Some(&other) => out.push(other),
-            None => {}
-        }
-        i += 1;
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn sprintf_pads_and_escapes() {
-        assert_eq!(sprintf(b"%3d%%", &[7]), b"  7%");
-        assert_eq!(sprintf(b"%3d", &[1234]), b"1234");
-        assert_eq!(sprintf(b"%dh %dm", &[2, 5]), b"2h 5m");
+    fn nod_soldiers_are_yellow_less_their_yellow() {
+        // ScoreRemapGrey is ScoreRemapYellow with the yellows (0xB0 to
+        // 0xBF) turned to the greys after them.
+        let (grey, yellow) = (remap(&GREY), remap(&YELLOW));
+        for c in 0..=255u8 {
+            let want = match c {
+                0xB0..=0xBF => c + 0x10,
+                _ => yellow[usize::from(c)],
+            };
+            assert_eq!(grey[usize::from(c)], want, "colour {c:#04X}");
+        }
+        assert_eq!(remap(&[])[0x42], 0x42);
     }
 
     #[test]
@@ -1080,13 +1031,5 @@ mod tests {
         assert_eq!(read_fame(&bytes), fame);
         assert_eq!(read_fame(&bytes)[0].name(), b"ABBY");
         assert_eq!(read_fame(&[]), <[Fame; NUM_FAME]>::default());
-    }
-
-    #[test]
-    fn brightening_caps_at_63() {
-        let mut raw = [0u8; 768];
-        raw[0..3].copy_from_slice(&[10, 50, 63]);
-        let p = brighten(&Palette::from_bytes(&raw).unwrap());
-        assert_eq!(p.raw(0), [13, 63, 63]);
     }
 }

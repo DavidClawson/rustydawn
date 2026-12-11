@@ -174,7 +174,10 @@ fn main() -> Result<()> {
     .insert_resource(ending)
     .insert_resource(ClearColor(Color::BLACK))
     .insert_resource(picture)
-    .insert_resource(campaign::Campaign { seed: cli.seed })
+    .insert_resource(campaign::Campaign {
+        seed: cli.seed,
+        choice: 0,
+    })
     .insert_resource(if game.briefing.is_empty() {
         ending::Ending::Playing
     } else {

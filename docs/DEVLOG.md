@@ -11,6 +11,54 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-10: Nod's score screen
+
+![Nod's score screen: the scorpion logo, infantrymen over the casualty bars, and a factory going up in flames](devlog/2026-12-10-nod-score.png)
+
+Nod's wins get their own score screen. The background builds up as GDI's
+does, and then Nod's scorpion dissolves in at the top left, a pixel at a
+time. Your money counts up first, before the casualties.
+
+The casualties are bars for GDI, Nod and the civilians, with a row of
+five infantrymen standing over each. As a bar grows past a soldier, he
+falls, each in one of the game's death animations. For the buildings
+lost, a commando runs from a factory. It shudders as it takes damage, the
+screen shakes, and it goes up in flames before the three counts tick up.
+
+The Remastered Collection shakes only its own view now, so the port
+shakes the screen the 1995 way, up and down a line at a time.
+
+One fix to GDI's screen came out of reading this code again: the original
+pauses for a second twice after the total score, and the port had only
+paused once.
+
+## 2026-12-10: The map of the world
+
+![The map of Europe after GDI's first mission: GDI's territory in yellow, Nod's in red, crosshairs closing in on Estonia](devlog/2026-12-10-map.png)
+
+After the score screen, the map of the world chooses where you fight next.
+A grey earth fades in and takes colour, and then the map of Europe shows
+the territory each side holds. GDI's latest advance dissolves in from the
+top, then Nod's. Crosshairs close in on the next targets while the
+borders blink, and you click a country. It lights up, the rest of the map
+darkens, and its statistics type out beside it: population, capital,
+government and the point of conflict. The country you pick decides the
+next mission, so the campaign's branches are now yours to take.
+
+As in the original, the click is checked against a second picture of the
+same map with each country in a colour of its own. Clicking somewhere
+that isn't a choice gets a disapproving buzz.
+
+The 1995 Windows game also showed a spinning globe, with "READING IMAGE
+DATA" and "ANALYZING", before the map. That animation isn't among the
+Remastered Collection's files. Without it, the original's own code goes
+straight to the map, and so does the port. For the campaign's final
+choice, the port uses the DOS version's map of Bosnia, which has its
+words drawn into the picture.
+
+Nod's wins now go to the map of Africa too. Its score screen is still to
+come.
+
 ## 2026-12-10: The score screen
 
 ![GDI's score screen after the first mission, a name being typed into the hall of fame](devlog/2026-12-10-score.png)

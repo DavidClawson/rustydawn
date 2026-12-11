@@ -1,22 +1,27 @@
 //! `score`: plays a scenario, then runs the score screen without a window,
-//! saving frames of it as PNG files.
+//! saving frames of it as PNG files; `map`: the same for the map where the
+//! next mission is picked.
 
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use td_assets::GameData;
+use td_assets::map_select::{MapArt, map_selection};
 use td_assets::score_screen::{Fame, Host, Key, NUM_FAME, ScoreArt, presentation};
 use td_formats::{Palette, StringTable};
 use td_sim::command::CommandLog;
+use td_sim::house::House;
+use td_sim::score::Score;
 
-/// Records frames, plays keys at set ticks, and ends the show after `limit`
-/// ticks by pressing Return.
+/// Records frames, plays keys at set ticks, and hurries the show to its
+/// end after `limit` ticks by pressing `limit_key` every tick.
 struct Recorder<'a> {
     now: u32,
     shots: &'a [u32],
     out: &'a Path,
     keys: Vec<(u32, Key)>,
     limit: u32,
+    limit_key: Key,
     sounds: Vec<(u32, &'static str)>,
 }
 
@@ -43,7 +48,14 @@ impl Host for Recorder<'_> {
             .map(|&(_, k)| k)
             .collect();
         if self.now >= self.limit {
-            keys.push(Key::Return);
+            keys.push(self.limit_key);
+        }
+        if self.now > self.limit + 600 {
+            eprintln!(
+                "the show is still waiting at tick {} (for a click?)",
+                self.now
+            );
+            std::process::exit(1);
         }
         keys
     }
@@ -76,23 +88,75 @@ fn parse_keys(specs: &[String]) -> Result<Vec<(u32, Key)>> {
     Ok(keys)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn score(
-    data: &mut GameData,
-    scenario: &str,
-    ticks: u32,
-    log: &CommandLog,
-    out: &Path,
-    shots: &[u32],
-    keys: &[String],
-    limit: u32,
-) -> Result<()> {
+/// Plays `scenario` with `log` to its win, and works out its score.
+pub fn won(data: &mut GameData, scenario: &str, ticks: u32, log: &CommandLog) -> Result<Score> {
     let (_, world, _) =
         crate::run::run_lines(data, scenario, ticks, false, ticks.max(1), log, None)?;
     if world.game_over != Some(true) {
         bail!("the scenario wasn't won by tick {ticks}");
     }
-    let score = world.score();
+    Ok(world.score())
+}
+
+/// A score made up from `figures` (see the command's `--made-up`), for the
+/// side and level of `scenario` (a name such as `SCB03EA`).
+pub fn made_up(scenario: &str, figures: &str) -> Result<Score> {
+    let v: Vec<i64> = figures
+        .split(',')
+        .map(|f| {
+            f.trim()
+                .parse()
+                .with_context(|| format!("bad figure {f:?}"))
+        })
+        .collect::<Result<_>>()?;
+    let [
+        minutes,
+        leadership,
+        efficiency,
+        total,
+        g,
+        n,
+        c,
+        gb,
+        nb,
+        cb,
+        money,
+    ] = v[..]
+    else {
+        bail!("--made-up wants 11 figures, not {}", v.len());
+    };
+    let name = scenario.as_bytes();
+    let house = match name.get(2) {
+        Some(b'G') => House::Good,
+        Some(b'B') => House::Bad,
+        _ => bail!("{scenario} isn't a campaign scenario's name (SCG01EA)"),
+    };
+    let level = scenario
+        .get(3..5)
+        .and_then(|l| l.parse().ok())
+        .with_context(|| format!("{scenario} has no scenario number"))?;
+    Ok(Score {
+        house,
+        minutes: minutes as u32,
+        leadership: leadership as u32,
+        efficiency: efficiency as u32,
+        total: total as u32,
+        units_lost: [g as u32, n as u32, c as u32],
+        buildings_lost: [gb as u32, nb as u32, cb as u32],
+        money: money as i32,
+        level,
+    })
+}
+
+/// Runs the score screen for `score`.
+pub fn score(
+    data: &mut GameData,
+    score: &Score,
+    out: &Path,
+    shots: &[u32],
+    keys: &[String],
+    limit: u32,
+) -> Result<()> {
     println!("# {score:?}");
     let strings = StringTable::from_bytes(data.read("CONQUER.ENG")?);
     let art = ScoreArt::load(data, &strings, score.house)?;
@@ -103,15 +167,11 @@ pub fn score(
         out,
         keys: parse_keys(keys)?,
         limit,
+        limit_key: Key::Return,
         sounds: Vec::new(),
     };
-    presentation(&art, &score, &mut fame, &mut host);
-    println!("# the show took {} ticks", host.now);
-    let mut counts = std::collections::BTreeMap::new();
-    for (_, s) in &host.sounds {
-        *counts.entry(*s).or_insert(0) += 1;
-    }
-    println!("# sounds: {counts:?}");
+    presentation(&art, score, &mut fame, &mut host);
+    host.report();
     for f in &fame {
         if f.score != 0 {
             println!(
@@ -122,5 +182,74 @@ pub fn score(
             );
         }
     }
+    Ok(())
+}
+
+impl Recorder<'_> {
+    fn report(&self) {
+        println!("# the show took {} ticks", self.now);
+        let mut counts = std::collections::BTreeMap::new();
+        for (_, s) in &self.sounds {
+            *counts.entry(*s).or_insert(0) += 1;
+        }
+        println!("# sounds: {counts:?}");
+    }
+}
+
+/// Runs the map shown after `scenario` (a name such as `SCG03EA`: only its
+/// side, number and direction matter), clicking at `TICK:X,Y` (on the
+/// 640×400 screen) and pressing a key every tick from `limit` on.
+pub fn map(
+    data: &mut GameData,
+    scenario: &str,
+    out: &Path,
+    shots: &[u32],
+    clicks: &[String],
+    limit: u32,
+) -> Result<()> {
+    let name = scenario.as_bytes();
+    let (house, number, west) = match name {
+        [b'S', b'C', side, d1, d2, dir, ..] if d1.is_ascii_digit() && d2.is_ascii_digit() => {
+            let house = match side {
+                b'G' => House::Good,
+                b'B' => House::Bad,
+                _ => bail!("{scenario} is neither GDI's (SCG) nor Nod's (SCB)"),
+            };
+            (
+                house,
+                u16::from((d1 - b'0') * 10 + (d2 - b'0')),
+                *dir == b'W',
+            )
+        }
+        _ => bail!("{scenario} isn't a campaign scenario's name"),
+    };
+    let strings = StringTable::from_bytes(data.read("CONQUER.ENG")?);
+    let Some(art) = MapArt::load(data, &strings, house, number, west)? else {
+        bail!("there's no map after {scenario}");
+    };
+    let mut keys = Vec::new();
+    for spec in clicks {
+        let parse = || -> Option<(u32, Key)> {
+            let (tick, at) = spec.split_once(':')?;
+            let (x, y) = at.split_once(',')?;
+            Some((
+                tick.parse().ok()?,
+                Key::Click(x.parse().ok()?, y.parse().ok()?),
+            ))
+        };
+        keys.push(parse().with_context(|| format!("a click is TICK:X,Y, not {spec:?}"))?);
+    }
+    let mut host = Recorder {
+        now: 0,
+        shots,
+        out,
+        keys,
+        limit,
+        limit_key: Key::Other,
+        sounds: Vec::new(),
+    };
+    let choice = map_selection(&art, &mut host);
+    host.report();
+    println!("# picked choice {choice}");
     Ok(())
 }

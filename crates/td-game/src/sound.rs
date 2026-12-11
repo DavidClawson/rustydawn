@@ -57,7 +57,7 @@ impl UiSounds {
 }
 
 /// Sound files to play as they are, centred, at a volume out of 255 (scaled
-/// by the volume option): the score screen's.
+/// by the volume option): the score screen's and the map's.
 #[derive(Resource, Default)]
 pub struct Samples(pub Vec<(&'static str, u8)>);
 
@@ -146,8 +146,8 @@ fn start_stream(
     commands.spawn(AudioPlayer::<MixerStream>(handle));
 }
 
-/// `M` mutes (the sound volume option at 0) and unmutes; not while a name
-/// is being typed on the score screen.
+/// `M` mutes (the sound volume option at 0) and unmutes; not on the score
+/// screen, where a name is typed, nor the map after it.
 fn mute(
     keys: Res<ButtonInput<KeyCode>>,
     ending: Res<crate::ending::Ending>,

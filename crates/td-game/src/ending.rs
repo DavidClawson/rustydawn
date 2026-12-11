@@ -4,8 +4,9 @@
 //! no briefing movies yet, it stands in for them). At the end, "Mission
 //! Accomplished" or "Mission Failed" across the middle of the battlefield,
 //! in the original's VCR font, for three seconds (the original also waits
-//! for the announcer to finish). After a win comes the score screen (see
-//! [`crate::score`]), then the next mission (see [`crate::campaign`]).
+//! for the announcer to finish). After a win come the score screen and the
+//! map of the world (see [`crate::score`]), then the next mission (see
+//! [`crate::campaign`]).
 //! After a loss, the original's message box asks "Would you like to replay
 //! this mission?": Yes starts it again, No quits. Left and right move
 //! between the buttons and Enter picks one, as in the original.
@@ -48,7 +49,8 @@ pub enum Ending {
     Banner { won: bool, left: f32 },
     /// The banner has had its time.
     Over { won: bool },
-    /// The score screen is showing, after a win (see [`crate::score`]).
+    /// The score screen or the map of the world is showing, after a win
+    /// (see [`crate::score`]).
     Score,
     /// The win is done with: the next mission loads.
     Advance,

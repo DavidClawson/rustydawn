@@ -21,6 +21,40 @@ pub const TXT_OBJECTIVE: usize = 646;
 pub const TXT_MISSION: usize = 647;
 /// "Would you like to replay this mission?"
 pub const TXT_TO_REPLAY: usize = 656;
+/// "2,728,000", the first of the countries' populations (TXT_MAP_P01 to P36).
+pub const TXT_MAP_P01: usize = 338;
+/// "24,900 SQ. MI.", the first of their areas (TXT_MAP_A00 to A16).
+pub const TXT_MAP_A00: usize = 374;
+/// "RIGA", the first of their capitals (TXT_MAP_C00 to C35).
+pub const TXT_MAP_C00: usize = 391;
+/// "NEGLIGIBLE", the first of their economies (TXT_MAP_GDP00 to GDP29).
+pub const TXT_MAP_GDP00: usize = 427;
+/// "JELGAVA", the first of their points of conflict (TXT_MAP_PC00 to PC42).
+pub const TXT_MAP_PC00: usize = 457;
+/// "GDI PROGRESSION"
+pub const TXT_MAP_GDI: usize = 500;
+/// "NOD PROGRESSION"
+pub const TXT_MAP_NOD: usize = 501;
+/// "LOCATING COORDINATES"
+pub const TXT_MAP_LOCATE: usize = 502;
+/// "OF NEXT MISSION"
+pub const TXT_MAP_NEXT_MISSION: usize = 503;
+/// "SELECT TERRITORY"
+pub const TXT_MAP_SELECT: usize = 504;
+/// "TO ATTACK"
+pub const TXT_MAP_TO_ATTACK: usize = 505;
+/// "POPULATION:", the first of GDI's headings (TXT_MAP_GDISTAT0 to 6).
+pub const TXT_MAP_GDISTAT0: usize = 506;
+/// "EXPENDABILITY:", the first of Nod's own headings (TXT_MAP_NODSTAT0 to 4).
+pub const TXT_MAP_NODSTAT0: usize = 513;
+/// "LATVIA", the first of the countries' names (TXT_MAP_COUNTRYNAME0 to 34).
+pub const TXT_MAP_COUNTRYNAME0: usize = 518;
+/// "REPUBLIC", the first of the governments (TXT_MAP_GOVT0 to 11).
+pub const TXT_MAP_GOVT0: usize = 553;
+/// "LOCAL MILITIA", the first of GDI's armies (TXT_MAP_ARMY0 to 5).
+pub const TXT_MAP_ARMY0: usize = 565;
+/// "RESPECTABLE", the first of Nod's military strengths (TXT_MAP_MILITARY0 to 4).
+pub const TXT_MAP_MILITARY0: usize = 571;
 /// "CLICK TO CONTINUE"
 pub const TXT_MAP_CLICK2: usize = 576;
 /// "TIME:"
@@ -53,3 +87,18 @@ pub const TXT_SCORE_TIMEFORMAT1: usize = 592;
 pub const TXT_SCORE_TIMEFORMAT2: usize = 593;
 /// "NOD:"
 pub const TXT_SCORE_NOD: usize = 594;
+/// "READING IMAGE DATA"; this and the next six came with the Windows 95
+/// version, and aren't in the Remaster's tables.
+pub const TXT_READING_IMAGE_DATA: usize = 742;
+/// "ANALYZING"
+pub const TXT_ANALYZING: usize = 743;
+/// "ENHANCING IMAGE DATA"
+pub const TXT_ENHANCING_IMAGE_DATA: usize = 744;
+/// "ISOLATING OPERATIONAL"
+pub const TXT_ISOLATING_OPERATIONAL_THEATER: usize = 745;
+/// "ESTABLISHING TRADITIONAL"
+pub const TXT_ESTABLISHING_TRADITIONAL_BOUNDARIES: usize = 746;
+/// "FOR VISUAL REFERENCE"
+pub const TXT_FOR_VISUAL_REFERENCE: usize = 747;
+/// "ENHANCING IMAGE"
+pub const TXT_ENHANCING_IMAGE: usize = 748;

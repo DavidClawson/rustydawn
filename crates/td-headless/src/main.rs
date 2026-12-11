@@ -69,8 +69,13 @@ enum Command {
         /// A campaign scenario (SCG01EA) or a path to a scenario .INI file.
         scenario: String,
         /// The command log that wins it.
-        #[arg(long)]
-        commands: PathBuf,
+        #[arg(long, required_unless_present = "made_up")]
+        commands: Option<PathBuf>,
+        /// Skip the playing: show these figures for the scenario's side,
+        /// `MINUTES,LEADERSHIP,EFFICIENCY,TOTAL,GDI,NOD,CIVILIAN,GDI-BUILDINGS,
+        /// NOD-BUILDINGS,CIVILIAN-BUILDINGS,MONEY` (the six losses).
+        #[arg(long, conflicts_with = "commands")]
+        made_up: Option<String>,
         /// The most game ticks to play.
         #[arg(long, default_value_t = 100_000)]
         ticks: u32,
@@ -85,6 +90,25 @@ enum Command {
         #[arg(long = "key")]
         keys: Vec<String>,
         /// Press Return every tick from this tick on, to end the name entry.
+        #[arg(long, default_value_t = 3000)]
+        limit: u32,
+    },
+    /// Run the map where the next mission is picked, shown after a campaign
+    /// scenario (`worldmap SCG03EA`), without a window, saving frames of it
+    /// as PNG files.
+    Worldmap {
+        /// The scenario just won, e.g. SCG03EA.
+        scenario: String,
+        /// Where to save frames: OUT-TICK.png for each `--at`.
+        #[arg(long, default_value = "map.png")]
+        png: PathBuf,
+        /// The map's ticks (1/60 s) to save.
+        #[arg(long, value_delimiter = ',')]
+        at: Vec<u32>,
+        /// Clicks, `TICK:X,Y` on the 640×400 screen.
+        #[arg(long = "click")]
+        clicks: Vec<String>,
+        /// Press a key every tick from this tick on, to end the statistics.
         #[arg(long, default_value_t = 3000)]
         limit: u32,
     },
@@ -355,6 +379,7 @@ fn main() -> Result<()> {
         Command::Score {
             scenario,
             commands,
+            made_up,
             ticks,
             png,
             at,
@@ -362,18 +387,34 @@ fn main() -> Result<()> {
             limit,
         } => {
             let mut data = open_data(cli.data)?;
-            let text = std::fs::read_to_string(&commands)
-                .with_context(|| format!("reading {}", commands.display()))?;
-            let log = td_sim::command::CommandLog::parse(&text)
-                .map_err(|e| anyhow::anyhow!("{}: {e}", commands.display()))?;
-            score::score(
+            let scenario = scenario.to_ascii_uppercase();
+            let won = match (made_up, commands) {
+                (Some(figures), _) => score::made_up(&scenario, &figures)?,
+                (None, Some(commands)) => {
+                    let text = std::fs::read_to_string(&commands)
+                        .with_context(|| format!("reading {}", commands.display()))?;
+                    let log = td_sim::command::CommandLog::parse(&text)
+                        .map_err(|e| anyhow::anyhow!("{}: {e}", commands.display()))?;
+                    score::won(&mut data, &scenario, ticks, &log)?
+                }
+                (None, None) => bail!("give --commands or --made-up"),
+            };
+            score::score(&mut data, &won, &png, &at, &keys, limit)
+        }
+        Command::Worldmap {
+            scenario,
+            png,
+            at,
+            clicks,
+            limit,
+        } => {
+            let mut data = open_data(cli.data)?;
+            score::map(
                 &mut data,
                 &scenario.to_ascii_uppercase(),
-                ticks,
-                &log,
                 &png,
                 &at,
-                &keys,
+                &clicks,
                 limit,
             )
         }

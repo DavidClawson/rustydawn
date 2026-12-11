@@ -152,15 +152,54 @@ impl WsaPlayer {
         &self.picture
     }
 
-    /// Moves to `frame` (0-based, below `wsa.frames`).
-    ///
-    /// port: Animate_Frame
+    /// Moves to `frame` (0-based, below `wsa.frames`) in the player's own
+    /// picture.
     pub fn show(&mut self, wsa: &Wsa, frame: usize) -> Result<&[u8], WsaError> {
+        let mut picture = std::mem::take(&mut self.picture);
+        let result = self.step(wsa, frame, &mut picture);
+        self.picture = picture;
+        result?;
+        Ok(&self.picture)
+    }
+
+    /// Moves to `frame`, applying the deltas straight onto `page` (rows of
+    /// `pitch` bytes) at the animation's own place, as the original does
+    /// with an animation opened onto a page (WSA_OPEN_TO_PAGE): whatever
+    /// else is on the page there is XORed too. The first time, frame 0 goes
+    /// on first; the original always clears the page for it.
+    ///
+    /// port: Animate_Frame, Apply_XOR_Delta_To_Page_Or_Viewport
+    pub fn show_on(
+        &mut self,
+        wsa: &Wsa,
+        frame: usize,
+        page: &mut [u8],
+        pitch: usize,
+    ) -> Result<(), WsaError> {
+        let (x, y) = (usize::from(wsa.x), usize::from(wsa.y));
+        let rows = page.len() / pitch.max(1);
+        let w = wsa.width.min(pitch.saturating_sub(x));
+        let h = wsa.height.min(rows.saturating_sub(y));
+        let mut window = vec![0u8; wsa.width * wsa.height];
+        for row in 0..h {
+            let at = (y + row) * pitch + x;
+            window[row * wsa.width..][..w].copy_from_slice(&page[at..at + w]);
+        }
+        let result = self.step(wsa, frame, &mut window);
+        for row in 0..h {
+            let at = (y + row) * pitch + x;
+            page[at..at + w].copy_from_slice(&window[row * wsa.width..][..w]);
+        }
+        result
+    }
+
+    /// port: Animate_Frame
+    fn step(&mut self, wsa: &Wsa, frame: usize, page: &mut [u8]) -> Result<(), WsaError> {
         let total = wsa.frames;
         let mut current = match self.current {
             Some(c) => c,
             None => {
-                wsa.apply(0, &mut self.picture)?;
+                wsa.apply(0, page)?;
                 0
             }
         };
@@ -184,7 +223,7 @@ impl WsaPlayer {
         for _ in 0..steps {
             if forward {
                 current += 1;
-                wsa.apply(current, &mut self.picture)?;
+                wsa.apply(current, page)?;
                 if current == total {
                     current = 0;
                 }
@@ -192,12 +231,12 @@ impl WsaPlayer {
                 if current == 0 {
                     current = total;
                 }
-                wsa.apply(current, &mut self.picture)?;
+                wsa.apply(current, page)?;
                 current -= 1;
             }
         }
         self.current = Some(frame);
-        Ok(&self.picture)
+        Ok(())
     }
 }
 
@@ -272,6 +311,21 @@ mod tests {
             // And from 2 to 0 forward through it.
             assert_eq!(player.show(&wsa, 0).unwrap(), [1, 0]);
         }
+    }
+
+    #[test]
+    fn deltas_go_onto_the_page_given() {
+        let wsa = Wsa::from_bytes(sample(true, false)).unwrap();
+        let mut player = WsaPlayer::new(&wsa, None);
+        // A 3-wide page, the 2×1 animation at (0, 0).
+        let mut page = [0u8; 6];
+        player.show_on(&wsa, 0, &mut page, 3).unwrap();
+        assert_eq!(page, [1, 0, 0, 0, 0, 0]);
+        // What else is on the page stays, XORed.
+        page[1] = 4;
+        page[2] = 9;
+        player.show_on(&wsa, 1, &mut page, 3).unwrap();
+        assert_eq!(page, [1, 6, 9, 0, 0, 0]);
     }
 
     #[test]

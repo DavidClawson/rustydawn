@@ -1,12 +1,11 @@
-//! The campaign: loading a mission, and after a win (and the score screen,
-//! see [`crate::score`]) going on to the next, with the player's money
-//! carried over as the mission allows (see [`td_sim::campaign`]). The new
-//! mission starts with its briefing.
+//! The campaign: loading a mission, and after a win (and the score screen
+//! and the map of the world where the player picks the next, see
+//! [`crate::score`]) going on to it, with the player's money carried over
+//! as the mission allows (see [`td_sim::campaign`]). The new mission
+//! starts with its briefing.
 //!
-//! Not yet: the map of the world where the player picks the next mission among up to three countries; until it comes,
-//! the map's first country is taken. After the campaign's last mission
-//! (GDI's 15, Nod's 13), where the original plays its ending, the game
-//! quits.
+//! Not yet: after the campaign's last mission (GDI's 15, Nod's 13), where
+//! the original plays its ending, the game quits.
 //!
 //! port: SCENARIO.CPP Do_Win, Start_Scenario
 
@@ -95,6 +94,9 @@ pub fn map_image(width: u32, height: u32, rgba: Vec<u8>) -> Image {
 pub struct Campaign {
     /// The C runtime `rand()`'s starting state, as the first mission's.
     pub seed: u32,
+    /// The country picked on the map of the world: an index into
+    /// [`td_sim::campaign::next_missions`] (C++ `ScenVar` and `ScenDir`).
+    pub choice: usize,
 }
 
 pub struct CampaignPlugin;
@@ -148,7 +150,7 @@ fn advance(
         let exists = |name: &str| data.borrow_mut().try_read(name).ok().flatten().is_some();
         td_sim::campaign::next_missions(&game.world.scenario, &exists, &mut pick)
     };
-    let Some(name) = names.first() else {
+    let Some(name) = names.get(campaign.choice).or(names.first()) else {
         info!("the campaign is over");
         exit.write(AppExit::Success);
         return;

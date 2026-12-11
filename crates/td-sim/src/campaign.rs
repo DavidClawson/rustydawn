@@ -108,6 +108,24 @@ const COUNTRIES: [Country; 27] = [
     country([3, 1], [[DE, DE, DE], NONE3D], [[VA, VB, VC], NONE3V]),
 ];
 
+/// How many countries the map offers after mission `number` of `player`'s
+/// campaign, picked from the east (or west, `west`) of the last map; 0 when
+/// there's no map: after the last mission, or for a map that isn't a
+/// numbered GDI or Nod mission.
+///
+/// port: MAPSEL.CPP Map_Selection (the checks at its start)
+pub fn map_choices(player: House, number: u16, west: bool) -> usize {
+    let (row, last) = match player {
+        House::Good => (usize::from(number), 15),
+        House::Bad => (usize::from(number) + 14, 13),
+        _ => return 0,
+    };
+    if number == 0 || number >= last {
+        return 0;
+    }
+    usize::from(COUNTRIES[row].choices[usize::from(west)])
+}
+
 /// The scenario files the next mission can be, in the map's order: the
 /// player picks one. Empty when the campaign ends here (GDI's mission 15,
 /// Nod's 13), or for a map that isn't a numbered GDI or Nod mission.
@@ -265,6 +283,20 @@ mod tests {
 
     fn next(name: &str, player: &str) -> Vec<String> {
         next_missions(&info(name, player), &|_| true, &mut |low, _| low)
+    }
+
+    #[test]
+    fn the_map_offers_the_tables_choices() {
+        assert_eq!(map_choices(House::Good, 1, false), 1);
+        assert_eq!(map_choices(House::Good, 3, false), 3);
+        assert_eq!(map_choices(House::Good, 9, false), 2);
+        assert_eq!(map_choices(House::Good, 9, true), 1);
+        assert_eq!(map_choices(House::Good, 14, false), 3);
+        assert_eq!(map_choices(House::Good, 15, false), 0);
+        assert_eq!(map_choices(House::Bad, 5, false), 3);
+        assert_eq!(map_choices(House::Bad, 13, false), 0);
+        assert_eq!(map_choices(House::Neutral, 1, false), 0);
+        assert_eq!(map_choices(House::Good, 0, false), 0);
     }
 
     #[test]

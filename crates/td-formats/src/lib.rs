@@ -6,6 +6,7 @@
 
 pub mod aud;
 pub mod codec;
+pub mod cps;
 pub mod crc;
 pub mod fading;
 pub mod font;
@@ -20,6 +21,7 @@ pub mod wsa;
 
 pub use aud::{Aud, AudError};
 pub use codec::{CodecError, apply_xor_delta, lcw_uncompress};
+pub use cps::{Cps, CpsError};
 pub use crc::{calculate_crc, filename_id};
 pub use fading::{
     TranslucentColor, TranslucentTable, build_fading_table, conquer_build_fading_table,

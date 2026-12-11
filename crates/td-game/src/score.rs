@@ -1,15 +1,16 @@
-//! The score screen after a win (see [`td_assets::score_screen`]), filling
-//! the window at the interface's scale over black. The show runs on a
-//! thread of its own, a tick every 1/60 s as the original's timer ran,
-//! sending its frames and sounds here and taking the keys and clicks from
-//! here. The hall of fame is kept in `HALLFAME.DAT` in the user's data
-//! folder (the original kept it beside the game).
+//! The score screen after a win (see [`td_assets::score_screen`]), then
+//! the map of the world where the player picks the next mission (see
+//! [`td_assets::map_select`]), filling the window at the interface's scale
+//! over black. The show runs on a thread of its own, a tick every 1/60 s
+//! as the original's timer ran, sending its frames and sounds here and
+//! taking the keys and clicks from here. The hall of fame is kept in
+//! `HALLFAME.DAT` in the user's data folder (the original kept it beside
+//! the game).
 //!
-//! As the original, there is none after the campaign's last mission (the
-//! ending comes instead). Nod's isn't ported yet: after a Nod win the next
-//! mission comes straight away.
+//! As the original, there are neither after the campaign's last mission
+//! (the ending comes instead).
 //!
-//! port: SCENARIO.CPP Do_Win (`Score.Presentation()`)
+//! port: SCENARIO.CPP Do_Win (`Score.Presentation()`, `Map_Selection()`)
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -23,12 +24,14 @@ use bevy::input::keyboard::{Key as LogicalKey, KeyboardInput};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PrimaryWindow;
+use td_assets::map_select::{MapArt, map_selection};
 use td_assets::score_screen::{
     Fame, Host, Key, NUM_FAME, ScoreArt, presentation, read_fame, write_fame,
 };
 use td_formats::Palette;
 use td_sim::house::House;
 
+use crate::campaign::Campaign;
 use crate::ending::{Ending, EndingArt, EndingSet};
 use crate::live::Game;
 use crate::sidebar::{Sidebar, UI_LAYER};
@@ -38,7 +41,9 @@ use crate::sound::{Samples, SoundData};
 enum Message {
     Frame(Vec<u8>, Box<Palette>),
     Sound(&'static str, u8),
-    Done(Box<[Fame; NUM_FAME]>),
+    /// The hall of fame, if the score screen was shown, and the country
+    /// picked on the map.
+    Done(Option<Box<[Fame; NUM_FAME]>>, usize),
 }
 
 /// The show under way.
@@ -114,8 +119,8 @@ fn fame_path() -> Option<PathBuf> {
     Some(base.join("rustydawn").join("HALLFAME.DAT"))
 }
 
-/// After the win's banner: the score screen, unless the campaign has ended
-/// or there is none to show; then the next mission.
+/// After the win's banner: the score screen and the map, unless the
+/// campaign has ended or there are none to show; then the next mission.
 #[allow(clippy::too_many_arguments)]
 fn start(
     mut commands: Commands,
@@ -124,10 +129,12 @@ fn start(
     mut sound: ResMut<SoundData>,
     ending_art: Res<EndingArt>,
     mut images: ResMut<Assets<Image>>,
+    mut campaign: ResMut<Campaign>,
 ) {
     if *ending != (Ending::Over { won: true }) {
         return;
     }
+    campaign.choice = 0;
     let score = game.world.score();
     let info = &game.world.scenario;
     let last = match info.player {
@@ -135,22 +142,36 @@ fn start(
         House::Bad => info.number == 13,
         _ => false,
     };
-    if last || score.house != House::Good {
+    if last {
         *ending = Ending::Advance;
         return;
     }
-    let art = match ScoreArt::load(&mut sound.data, &ending_art.ui.strings, score.house) {
-        Ok(art) => art,
+    let strings = &ending_art.ui.strings;
+    let score_art = match ScoreArt::load(&mut sound.data, strings, score.house) {
+        Ok(art) => Some(art),
         Err(e) => {
             warn!("no score screen: {e:#}");
-            *ending = Ending::Advance;
-            return;
+            None
         }
     };
-    info!(
-        "score: {} (leadership {}%, efficiency {}%, {} min)",
-        score.total, score.leadership, score.efficiency, score.minutes
-    );
+    let west = info.direction == b'W';
+    let map_art = match MapArt::load(&mut sound.data, strings, info.player, info.number, west) {
+        Ok(art) => art,
+        Err(e) => {
+            warn!("no map of the world: {e:#}");
+            None
+        }
+    };
+    if score_art.is_none() && map_art.is_none() {
+        *ending = Ending::Advance;
+        return;
+    }
+    if score_art.is_some() {
+        info!(
+            "score: {} (leadership {}%, efficiency {}%, {} min)",
+            score.total, score.leadership, score.efficiency, score.minutes
+        );
+    }
     let mut fame = fame_path()
         .and_then(|p| std::fs::read(p).ok())
         .map_or_else(Default::default, |bytes| read_fame(&bytes));
@@ -162,8 +183,12 @@ fn start(
             keys,
             next: Instant::now(),
         };
-        presentation(&art, &score, &mut fame, &mut host);
-        let _ = host.messages.send(Message::Done(Box::new(fame)));
+        let fame = score_art.map(|art| {
+            presentation(&art, &score, &mut fame, &mut host);
+            Box::new(fame)
+        });
+        let choice = map_art.map_or(0, |art| map_selection(&art, &mut host));
+        let _ = host.messages.send(Message::Done(fame, choice));
     });
     let image = images.add(Image::new(
         Extent3d {
@@ -198,11 +223,14 @@ fn start(
 }
 
 /// Keys and clicks go to the show: letters for the name, Backspace and
-/// Return; anything else (a click included) only hurries it along.
+/// Return; a left click where it is on the 640×400 screen; anything else
+/// only hurries it along.
 fn input(
     running: Option<Res<Running>>,
     mut typed: MessageReader<KeyboardInput>,
     mouse: Res<ButtonInput<MouseButton>>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    sidebar: Res<Sidebar>,
 ) {
     let Some(running) = running else {
         typed.clear();
@@ -224,17 +252,28 @@ fn input(
         };
         let _ = running.keys.send(key);
     }
-    for _ in mouse.get_just_pressed() {
-        let _ = running.keys.send(Key::Other);
+    for button in mouse.get_just_pressed() {
+        let key = match (button, window.cursor_position()) {
+            (MouseButton::Left, Some(at)) => {
+                // The screen is centred in the window at the interface's scale.
+                let corner = (window.size() - Vec2::new(640.0, 400.0) * sidebar.scale) / 2.0;
+                let p = (at - corner) / sidebar.scale;
+                Key::Click(p.x.floor() as i32, p.y.floor() as i32)
+            }
+            _ => Key::Other,
+        };
+        let _ = running.keys.send(key);
     }
 }
 
 /// Puts the latest frame on screen and its sounds into the mixer; when the
-/// show is over, keeps the hall of fame and moves on to the next mission.
+/// show is over, keeps the hall of fame and moves on to the mission picked.
+#[allow(clippy::too_many_arguments)]
 fn show(
     mut commands: Commands,
     running: Option<Res<Running>>,
     mut ending: ResMut<Ending>,
+    mut campaign: ResMut<Campaign>,
     mut images: ResMut<Assets<Image>>,
     mut samples: ResMut<Samples>,
     sprites: Query<Entity, With<ScoreSprite>>,
@@ -251,7 +290,7 @@ fn show(
         match message {
             Message::Frame(pixels, palette) => latest = Some((pixels, palette)),
             Message::Sound(name, volume) => samples.0.push((name, volume)),
-            Message::Done(fame) => done = Some(fame),
+            Message::Done(fame, choice) => done = Some((fame, choice)),
         }
     }
     drop(messages);
@@ -260,8 +299,11 @@ fn show(
     {
         image.data = Some(palette.to_rgba(&pixels, false));
     }
-    if let Some(fame) = done {
-        if let Some(path) = fame_path() {
+    if let Some((fame, choice)) = done {
+        campaign.choice = choice;
+        if let Some(fame) = fame
+            && let Some(path) = fame_path()
+        {
             let saved = path
                 .parent()
                 .map_or(Ok(()), std::fs::create_dir_all)
@@ -284,14 +326,28 @@ fn show(
 fn layout(
     window: Single<&Window, With<PrimaryWindow>>,
     sidebar: Res<Sidebar>,
-    mut sprites: Query<(&mut Sprite, Has<Backdrop>), With<ScoreSprite>>,
+    mut sprites: Query<(&mut Sprite, &mut Transform, Has<Backdrop>), With<ScoreSprite>>,
 ) {
     let size = window.size();
-    for (mut sprite, backdrop) in &mut sprites {
-        sprite.custom_size = Some(if backdrop {
-            size
+    let screen = Vec2::new(640.0, 400.0) * sidebar.scale;
+    // Its top-left corner a quarter of a pixel past a whole one: the
+    // nearest texel is then never a tie, which the quad's two triangles
+    // could break differently (at 1.5× the black odd lines left a seam
+    // along the diagonal).
+    let factor = window.scale_factor();
+    let physical = Vec2::new(
+        window.physical_width() as f32,
+        window.physical_height() as f32,
+    );
+    let corner = (physical - screen * factor) / 2.0;
+    let nudge = (Vec2::splat(0.25) - corner.fract()) / factor;
+    for (mut sprite, mut transform, backdrop) in &mut sprites {
+        if backdrop {
+            sprite.custom_size = Some(size);
         } else {
-            Vec2::new(640.0, 400.0) * sidebar.scale
-        });
+            sprite.custom_size = Some(screen);
+            transform.translation.x = nudge.x;
+            transform.translation.y = -nudge.y;
+        }
     }
 }

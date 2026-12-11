@@ -154,8 +154,39 @@ impl Canvas {
         }
     }
 
+    /// A shape frame's colours through `remap`, colour 0 see-through, its
+    /// top-left at (x, y), or its middle if `centred`.
+    ///
+    /// port: CC_Draw_Shape (SHAPE_FADING, with SHAPE_CENTER if `centred`)
+    pub(crate) fn shape_remapped(
+        &mut self,
+        shape: &Shp,
+        frame: u16,
+        (x, y): (i32, i32),
+        centred: bool,
+        remap: &[u8; 256],
+    ) {
+        let Ok(pixels) = shape.frame(frame) else {
+            return;
+        };
+        let (w, h) = (i32::from(shape.width()), i32::from(shape.height()));
+        let (x0, y0) = if centred {
+            (x - w / 2, y - h / 2)
+        } else {
+            (x, y)
+        };
+        for row in 0..h {
+            for col in 0..w {
+                let p = pixels[(row * w + col) as usize];
+                if p != 0 {
+                    self.put(x0 + col, y0 + row, remap[usize::from(p)]);
+                }
+            }
+        }
+    }
+
     /// A shape frame centred on (x, y), colour 0 see-through.
-    fn shape_centred(&mut self, shape: &Shp, frame: u16, x: i32, y: i32) {
+    pub(crate) fn shape_centred(&mut self, shape: &Shp, frame: u16, x: i32, y: i32) {
         let Ok(pixels) = shape.frame(frame) else {
             return;
         };

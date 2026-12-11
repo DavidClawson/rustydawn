@@ -1452,8 +1452,8 @@ are parked in `docs/IDEAS.md` until one is taken up.
     palette for the cursors and boxes, the sidebar and radar, the window's
     title. A replay after a loss starts with the money carried over again,
     and without the briefing, as `Do_Lose` does.
-  - Not yet: the map where the player picks the next
-    country (the first is taken); the movies and the endings (the game
+  - Not yet (the map where the player picks the next country has since
+    come, see below): the movies and the endings (the game
     quits after the last mission); GDI's mission 7 skipped, or the
     sabotaged building gone from it, after the airstrip is blown up in 6
     (needs the commando's charge), and the nuke's pieces carried over.
@@ -1503,6 +1503,104 @@ are parked in `docs/IDEAS.md` until one is taken up.
     score screen after GDI 15 or Nod 13.
   - Not yet: Nod's screen (`Do_Nod_Casualties_Graph` with its
     infantrymen, `Do_Nod_Buildings_Graph`, the logo's
-    `Bit_It_In_Scale`), so a Nod win goes straight on; the win music
+    `Bit_It_In_Scale`; done later, below), so a Nod win goes straight to
+    the map; the win music
     (THEME_WIN1, as music isn't played yet); Ctrl+Q; and the mouse drawn
     into the frame (the game's own cursor shows instead).
+- **The map of the world (2026-12-10):**
+  - `td_assets::show`: the score screen's machinery, moved out to be
+    shared. It covers the pages, the blending table (now switchable), the
+    blit list, and the objects (typed strings one or ten letters a tick,
+    looping shapes, zooming letters). It adds `Bit_It_In_Scale` (the
+    shuffled-pixel dissolve, with its V-shaped "dagger") and
+    `Create_Palette_Interpolation_Table` (the 1995 code, used when a
+    table's file is missing; the Remaster compiles it out). The score
+    screen renders the same frames as before the move, checked pixel for
+    pixel.
+  - `td_formats::cps`: compressed pictures (`Load_Uncompress`: stored or
+    LCW, with an optional palette). `WsaPlayer::show_on` draws onto a page
+    at the animation's place, XORing whatever is there, as
+    `Animate_Frame` does with WSA_OPEN_TO_PAGE.
+  - `td_sim::campaign::map_choices`: how many countries the map offers.
+  - `td_assets::map_select`: `Map_Selection` and `Print_Statistics` for
+    both sides, step for step. It uses the table's screen columns
+    (`Start`, `ContAnim`, `CountryColor`, `CountryShape`), `_countryx/y`,
+    `GDIStats` and `NodStats`, and the click map (`CLICK_E.CPS` and
+    others). Kept from the original:
+    - the borders blinking (palette colours 249 to 254 turning every 4
+      ticks);
+    - the crosshairs' frames 3 and 4 repeated 4 times;
+    - the strip saved before the first advance is put back a row lower
+      after the second;
+    - the last map's frame-23 case falling through into 35's;
+    - the pause after each heading taking the length of the string three
+      numbers on (`Text_String(id + 3)`);
+    - Egypt's colours 0x80/0x81 read as 0xA0, and Nod's country-index
+      hacks;
+    - the text left on the odd lines until the next frame is composed.
+  - A `Call_Back_Delay(0)` is a frame, so a dissolve takes a tick for every
+    two rows (100 ticks); the 1995 machine took about as long to draw them.
+  - Missing files:
+    - The globe (`HEARTH_E.WSA`/`EARTH_E.WSA`, with its messages, strings
+      742 to 748, which the Remaster's `CONQUER.ENG` lacks too) isn't in
+      the Remaster's archives. The original's code then skips it, as it
+      does here, and it plays if found (not seen).
+    - For the last mission, `HBOSNIA.WSA`/`HSAFRICA.WSA` are missing. The
+      DOS `BOSNIA.WSA`/`S_AFRICA.WSA` stand in, without the printed
+      "ENHANCING IMAGE", which their frames already carry. This is
+      Vanilla-Conquer's 320×200 path.
+  - `td-headless worldmap SCG03EA --at TICKS --click TICK:X,Y` runs the
+    map. Clicks picked the right choice:
+    - GDI 1, 3 (after a miss), 4 from the west, and 14 (the last map);
+    - Nod 1, 8 (Egypt's hack) and 12 (the last).
+    The selection starts about 1210 ticks in (about 1560 on the last
+    maps).
+  - td-game: the show's thread runs the score screen (GDI) and then the
+    map, and returns the choice, which `advance` uses to pick from
+    `next_missions`. Left clicks go to it with their place on the 640×400
+    screen. The picture's corner is set a quarter pixel past a whole one:
+    at 1.5× the nearest texel was otherwise a tie, and the quad's two
+    triangles broke it differently, leaving a seam along the diagonal.
+    Seen in the game: SCG01EA, the score screen, the map, then SCG02EA's
+    briefing. The keys were sent by a temporary patch, since there is no
+    way to click headless; a real mouse click hasn't been tried.
+  - Not yet: the map's music (THEME_MAP1); Ctrl+Q.
+- **Nod's score screen (2026-12-10):**
+  - `ScoreArt` loads either side's files: `ScreenNames` (`SCRSCN1.WSA`
+    for Nod), `SNODPAL1.PAL`, and the shapes of each side's graphs
+    (`BAR3YLW`/`BAR3RED` for GDI; `LOGOS`, `E1`, `C1`, `FACT`, `RMBO` and
+    `FBALL1` for Nod).
+  - Nod's branches of `Presentation`, step for step:
+    - the logo (`LOGOS.SHP` frame 1) bit in over 128×88 at a tick per row;
+    - `Show_Credits` straight after the ratings, at Nod's places;
+    - the "NEUTRAL:" and two-line "BUILDINGS LOST:" headings.
+  - `Do_Nod_Casualties_Graph` with `Draw_InfantryMen`,
+    `Draw_InfantryMan`, `New_Infantry_Anim` and `Draw_Bar_Graphs`:
+    - fifteen men from `E1`/`C1`, animated by `IDATA`'s `DoControls`;
+    - the bars scaled to 52 pixels when any count is over;
+    - the man a bar reaches dies, with `DO_GUN_DEATH` for the first and a
+      random one of four deaths after;
+    - the last pass draws only the bars, so a final death frame stays on
+      screen, as in the original.
+  - `Do_Nod_Buildings_Graph`: the factory's 98 frames (damaged from 60,
+    worse from 66, gone from 68), the fireballs, and the commando
+    walking out. His steps come from `INFANTRY_E5`'s table, as the
+    source says, which matches the commando's own.
+  - Kept: the five remap tables (`RemapCiv`, `ScoreRemapGrey`,
+    `ScoreRemapYellow`, `ScoreRemapBldg`, `ScoreRemapFBall`), stored as
+    their changes; `SHAPE_FADING` without `SHAPE_SHADOW`, so shadow
+    pixels keep their colour; and the "0" printed under each count first.
+  - `Shake_The_Screen(6)` at frame 60: the Remaster only adds to the
+    house's `ScreenShakeTime` for its own view, so the 1995 branch is
+    ported (from Vanilla-Conquer). It gives 12 frames, each moved up or
+    down 2 lines (never the same twice running), a tick each.
+  - Fixed in GDI's screen: the second `Call_Back_Delay(60)` after the
+    count-up (both sides wait twice; Nod shows the credits between).
+  - `td-headless score SCB03EA --made-up MINUTES,LEAD,EFF,TOTAL,...` runs
+    the screen on made-up figures, as there is no Nod win log yet:
+    - checked with no losses and with heavy ones (bars scaled, everyone
+      in a row falling);
+    - SCB03EA's figures run through to the name entry.
+  - td-game loads the score screen for both sides. Nod's hasn't been
+    seen in the window, for lack of a Nod win to play.
+  - Next: the movies.
