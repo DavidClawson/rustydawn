@@ -13,8 +13,13 @@ struct Light {
 }
 
 struct Night {
-    // The camera's centre (world units), and the view's size in world units.
+    // The camera's centre (world units), world units per logical pixel, and
+    // physical pixels per logical pixel.
     view: vec4<f32>,
+    // The map's viewport in the window (beside the sidebar, under the
+    // tabs): its centre and size in logical pixels. The pass covers the
+    // whole window.
+    port: vec4<f32>,
     // mode (1 night, 2 night vision), banded (0 or 1), seconds, light count.
     params: vec4<f32>,
     // The light everywhere (rgb), and how much colour is left in it (a).
@@ -46,7 +51,8 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 
     // Where on the map this pixel is: in the banded look, the middle of
     // its map pixel, so the light falls in whole map pixels.
-    var world = night.view.xy + (in.uv - vec2<f32>(0.5)) * night.view.zw * vec2<f32>(1.0, -1.0);
+    let logical = in.position.xy / night.view.w;
+    var world = night.view.xy + (logical - night.port.xy) * night.view.z * vec2<f32>(1.0, -1.0);
     if banded {
         world = floor(world) + vec2<f32>(0.5);
     }
@@ -74,7 +80,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let step = floor(night.params.z * 10.0);
         let grain = hash(floor(in.position.xy * 0.5) + vec2<f32>(fract(step * 0.618) * 97.0)) - 0.5;
         v = clamp(v + grain * 0.07 * (0.2 + v), 0.0, 1.0);
-        let rim = in.uv - vec2<f32>(0.5);
+        let rim = (logical - night.port.xy) / night.port.zw;
         let vignette = clamp(1.0 - 1.1 * dot(rim, rim), 0.0, 1.0);
         let flare = max(v - 0.8, 0.0) * 2.5;
         let green = vec3<f32>(0.10, 1.0, 0.22) * v + vec3<f32>(0.5, 0.3, 0.5) * flare;

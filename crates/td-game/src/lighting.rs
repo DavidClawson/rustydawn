@@ -97,6 +97,7 @@ impl Light {
 #[extract_app(RenderApp)]
 pub struct NightLight {
     view: Vec4,
+    port: Vec4,
     params: Vec4,
     ambient: Vec4,
     lights: [Light; MAX_LIGHTS],
@@ -106,6 +107,7 @@ impl Default for NightLight {
     fn default() -> Self {
         Self {
             view: Vec4::ZERO,
+            port: Vec4::ZERO,
             params: Vec4::ZERO,
             ambient: Vec4::ZERO,
             lights: [Light::default(); MAX_LIGHTS],
@@ -147,6 +149,15 @@ fn toggle(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<LightingSettings
     info!("lighting: {:?}", settings.mode);
 }
 
+/// The map camera, as `light_the_map` sees it.
+type MapCameraLight = (
+    Entity,
+    &'static Camera,
+    &'static Transform,
+    &'static Projection,
+    Option<&'static mut NightLight>,
+);
+
 /// Gives the map camera this frame's lights, or takes them away in
 /// daylight.
 fn light_the_map(
@@ -156,9 +167,9 @@ fn light_the_map(
     map_size: Res<MapSize>,
     time: Res<Time>,
     window: Single<&Window>,
-    camera: Single<(Entity, &Transform, &Projection, Option<&mut NightLight>), With<MapCamera>>,
+    camera: Single<MapCameraLight, With<MapCamera>>,
 ) {
-    let (entity, transform, projection, current) = camera.into_inner();
+    let (entity, camera, transform, projection, current) = camera.into_inner();
     let (Some(game), mode) = (game, settings.mode) else {
         return;
     };
@@ -173,7 +184,16 @@ fn light_the_map(
         _ => 1.0,
     };
     let centre = transform.translation.truncate();
-    let view_size = window.size() * scale;
+    // The map's part of the window, in logical pixels.
+    let factor = window.scale_factor();
+    let port = match &camera.viewport {
+        Some(v) => Rect::from_corners(
+            v.physical_position.as_vec2() / factor,
+            (v.physical_position + v.physical_size).as_vec2() / factor,
+        ),
+        None => Rect::from_corners(Vec2::ZERO, window.size()),
+    };
+    let view_size = port.size() * scale;
     let view = Rect::from_center_size(centre, view_size);
     let seconds = time.elapsed_secs_wrapped();
     let mut lights = gather(&game.world, map_size.0, seconds);
@@ -183,7 +203,8 @@ fn light_the_map(
     lights.truncate(MAX_LIGHTS);
 
     let mut night = NightLight {
-        view: centre.extend(view_size.x).extend(view_size.y),
+        view: centre.extend(scale).extend(factor),
+        port: port.center().extend(port.width()).extend(port.height()),
         params: Vec4::new(
             if mode == Lighting::NightVision {
                 2.0
@@ -219,7 +240,6 @@ fn anim_light(name: &str) -> Option<(Vec3, f32, f32, bool)> {
         "MINIGUN" => (GUN, 1.4, 1.3, true),
         "SAMFIRE" => (GUN, 2.4, 1.8, true),
         // Hits and explosions.
-        "PIFF" | "PIFFPIFF" => (GUN, 0.8, 0.8, true),
         "VEH-HIT1" | "VEH-HIT2" | "VEH-HIT3" | "FRAG1" | "FRAG3" => (BLAST, 3.0, 2.0, true),
         "FBALL1" | "ART-EXP1" => (BLAST, 3.6, 2.4, true),
         "NAPALM1" | "NAPALM2" | "NAPALM3" => (FIRE, 3.6, 2.2, true),
@@ -300,21 +320,27 @@ pub fn gather(world: &World, map_size: Vec2, seconds: f32) -> Vec<Light> {
         }
     }
 
-    // Soldiers' rifles, at the frame the shot leaves.
+    // Soldiers' guns: a flash from the frame of the firing animation where
+    // the shot leaves, fading over the next two. (Not `is_firing`: that is
+    // already off by the time the frame is drawn. The sparks where bullets
+    // hit give no light, so the light is with the shooter.)
     for (_, soldier) in world.infantry.iter() {
         let class = soldier.class();
-        let launch = if soldier.is_prone {
-            class.prone_launch
-        } else {
-            class.fire_launch
-        };
-        if soldier.is_firing
-            && soldier.stage.stage == u16::from(launch)
-            && class.primary != td_data::WEAPON_NONE
-            && seen(soldier.coord)
-        {
+        let launch = u16::from(match soldier.doing {
+            Some(td_data::DO_FIRE_WEAPON) => class.fire_launch,
+            Some(td_data::DO_FIRE_PRONE) => class.prone_launch,
+            _ => continue,
+        });
+        let since = soldier.stage.stage.wrapping_sub(launch);
+        if since < 3 && class.primary != td_data::WEAPON_NONE && seen(soldier.coord) {
             let color = Vec3::new(1.0, 0.85, 0.55);
-            lights.push(Light::new(at(soldier.coord), 0.9 * cell_size, color, 1.2));
+            let strength = 1.4 * (1.0 - f32::from(since) / 3.0);
+            lights.push(Light::new(
+                at(soldier.coord),
+                1.1 * cell_size,
+                color,
+                strength,
+            ));
         }
     }
 
