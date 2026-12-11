@@ -1,6 +1,8 @@
 //! The Bevy front end: it loads a scenario through `td-assets`, runs it (see
 //! [`live`]), draws it with the reference renderer, and shows the playable
-//! area in a resizable window you can pan and zoom.
+//! area in a resizable window you can pan and zoom. Without a scenario
+//! named, the game starts as the original does, at its title and main menu
+//! (see [`front`]).
 //!
 //! The screen is the 1995 game's, fitted to the window: the tab bar and the
 //! sidebar (see [`sidebar`]) scaled to the window's height, and the map,
@@ -17,6 +19,7 @@ use td_assets::GameData;
 mod campaign;
 mod cursor;
 mod ending;
+mod front;
 mod live;
 mod map_camera;
 mod movie;
@@ -27,13 +30,12 @@ mod sound;
 
 #[derive(Parser)]
 #[command(
-    about = "rustydawn: plays a scenario, then the campaign's next missions (Escape skips a movie; OK starts a mission after its briefing; left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; the radar: left click looks there or sends the selection, right click or Map zooms; Repair or Sell, then a left click on a building (or wall) repairs or sells it, right click to stop; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
+    about = "rustydawn: starts at the title and main menu, or plays the scenario named; then the campaign's next missions (Escape skips a movie; OK starts a mission after its briefing; left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; the radar: left click looks there or sends the selection, right click or Map zooms; Repair or Sell, then a left click on a building (or wall) repairs or sells it, right click to stop; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
 )]
 struct Cli {
     /// Scenario to play, e.g. SCG01EA (GDI mission 1) or SCB05EA, or a path to
-    /// a scenario .INI file.
-    #[arg(default_value = "SCG01EA")]
-    scenario: String,
+    /// a scenario .INI file. Without one, the game starts at its title.
+    scenario: Option<String>,
     /// The game's classic data folder: `.../CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN`.
     /// Found in the usual Steam libraries if not given.
     #[arg(long, env = "RUSTYDAWN_TD_DATA")]
@@ -77,25 +79,34 @@ struct MapPicture {
 #[derive(Resource)]
 struct ScreenshotTo(PathBuf, f32);
 
-fn load(
-    cli: &Cli,
-) -> Result<(
-    MapPicture,
-    live::Game,
-    cursor::CursorPlugin,
-    ending::EndingArt,
-    sound::SoundData,
-    sidebar::Sidebar,
-)> {
+/// What the game starts with.
+struct Loaded {
+    picture: MapPicture,
+    game: live::Game,
+    cursors: cursor::CursorPlugin,
+    ending: ending::EndingArt,
+    sound: sound::SoundData,
+    sidebar: sidebar::Sidebar,
+    /// The title and the rest, when no scenario was named.
+    front: Option<front::FrontArt>,
+}
+
+fn load(cli: &Cli) -> Result<Loaded> {
     let dir = td_assets::locate_data(cli.data.as_deref())?;
     let mut data = anyhow::Context::with_context(GameData::open(&dir), || {
         format!("opening game data in {}", dir.display())
     })?;
-    // A campaign name, or a path to a scenario's .INI file.
-    let scenario = if cli.scenario.to_ascii_uppercase().ends_with(".INI") {
-        cli.scenario.clone()
+    // A campaign name, or a path to a scenario's .INI file. At the front of
+    // the game, GDI's first stands in until a side is chosen.
+    let named = cli.scenario.as_deref().unwrap_or("SCG01EA");
+    let scenario = if named.to_ascii_uppercase().ends_with(".INI") {
+        named.to_string()
     } else {
-        cli.scenario.to_ascii_uppercase()
+        named.to_ascii_uppercase()
+    };
+    let front = match cli.scenario {
+        Some(_) => None,
+        None => Some(front::FrontArt::load(&mut data)?),
     };
     let ui = td_assets::ui::UiArt::load(&mut data)?;
     let mission = campaign::load_mission(&mut data, &ui.strings, &scenario, cli.seed, 0)?;
@@ -145,16 +156,34 @@ fn load(
         data,
         audio: td_assets::audio::Audio::default(),
     };
-    Ok((picture, game, cursors, ending, sound, sidebar))
+    Ok(Loaded {
+        picture,
+        game,
+        cursors,
+        ending,
+        sound,
+        sidebar,
+        front,
+    })
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
     // Load before opening a window, so a bad path or scenario is a plain error.
-    let (picture, game, cursors, ending, sound, sidebar) = load(&cli)?;
+    let Loaded {
+        picture,
+        game,
+        cursors,
+        ending,
+        sound,
+        sidebar,
+        front: front_art,
+    } = load(&cli)?;
     let mut queue = movie::MovieQueue::default();
     let mut music = music::Music::new(&sound.data);
-    let start = if cli.no_briefing {
+    let start = if front_art.is_some() {
+        front::start(&mut queue, &sound.data)
+    } else if cli.no_briefing {
         music.queue(td_assets::theme::Song::Theme(td_assets::theme::AOI));
         ending::Ending::Playing
     } else {
@@ -162,19 +191,19 @@ fn main() -> Result<()> {
             &mut music,
             &sound.data,
             &game.movies,
-            &game.world.scenario,
-            &game.briefing,
-            true,
+            (&game.world.scenario, &game.briefing),
+            movie::Start::Mission,
         )
+    };
+    let title = match &cli.scenario {
+        Some(name) => format!("rustydawn: {}", name.to_ascii_uppercase()),
+        None => "rustydawn".to_string(),
     };
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
             .set(WindowPlugin {
-                primary_window: Some(Window {
-                    title: format!("rustydawn: {}", cli.scenario.to_ascii_uppercase()),
-                    ..default()
-                }),
+                primary_window: Some(Window { title, ..default() }),
                 ..default()
             })
             // Pixel art: no smoothing when zoomed.
@@ -188,6 +217,7 @@ fn main() -> Result<()> {
     .add_plugins(ending::EndingPlugin)
     .add_plugins(score::ScorePlugin)
     .add_plugins(campaign::CampaignPlugin)
+    .add_plugins(front::FrontPlugin)
     .add_plugins(movie::MoviePlugin)
     .add_plugins(music::MusicPlugin)
     .add_plugins(sound::SoundPlugin)
@@ -200,12 +230,16 @@ fn main() -> Result<()> {
     .insert_resource(campaign::Campaign {
         seed: cli.seed,
         choice: 0,
+        new_game: None,
     })
     .insert_resource(start)
     .insert_resource(queue)
     .insert_resource(music)
     .insert_resource(game)
     .add_systems(Startup, spawn_map);
+    if let Some(art) = front_art {
+        app.insert_resource(art);
+    }
     if let Some(path) = cli.record.clone() {
         app.insert_resource(live::Recorder::new(path));
     }

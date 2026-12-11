@@ -128,6 +128,21 @@ enum Command {
         #[arg(long, default_value_t = 3000)]
         limit: u32,
     },
+    /// Run the front of the game without a window: the title and main menu,
+    /// then the choice of side if Start New Game is picked, saving frames as
+    /// PNG files.
+    Front {
+        /// Where to save frames: OUT-TICK.png for each `--at`.
+        #[arg(long, default_value = "front.png")]
+        png: PathBuf,
+        /// The ticks (1/60 s) to save.
+        #[arg(long, value_delimiter = ',')]
+        at: Vec<u32>,
+        /// Clicks, `TICK:X,Y` on the 640×400 screen, or `TICK:up`,
+        /// `TICK:down` and `TICK:return`.
+        #[arg(long = "click")]
+        clicks: Vec<String>,
+    },
     /// Play a scenario headless, printing its state each tick in the oracle
     /// driver's format (tools/oracle), e.g. `run SCG01EA 100 --objects`.
     Run {
@@ -433,6 +448,10 @@ fn main() -> Result<()> {
                 &clicks,
                 limit,
             )
+        }
+        Command::Front { png, at, clicks } => {
+            let mut data = open_data(cli.data)?;
+            score::front(&mut data, &png, &at, &clicks)
         }
         Command::Vqa { name, png, at, wav } => {
             let mut data = open_data(cli.data)?;

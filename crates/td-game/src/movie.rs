@@ -9,8 +9,7 @@
 //! briefing movie, as the original's code shows it for a mission whose
 //! movie is missing.
 //!
-//! Not yet: the fade to black before each movie, the intro and logo at
-//! start-up, and the endings.
+//! Not yet: the fade to black before each movie, and the endings.
 //!
 //! port: CONQUER.CPP Play_Movie, VQ_Call_Back; SCENARIO.CPP
 //! Start_Scenario, Do_Win, Do_Lose (`Play_Movie`)
@@ -61,20 +60,30 @@ impl MovieQueue {
     }
 
     /// A mission's start: its movies and music, then its briefing box if
-    /// it has a briefing (`text`) but no briefing movie, else play.
-    /// `briefing` is false for a replay.
+    /// it has a briefing (`text`) but no briefing movie, else play. A
+    /// replay has no briefing; a new game begun by choosing a side has the
+    /// side's first briefing first (and GDI's isn't played twice).
     ///
-    /// port: SCENARIO.CPP Start_Scenario
+    /// port: SCENARIO.CPP Start_Scenario; INTRO.CPP Choose_Side (the
+    /// briefing)
     pub fn mission_start(
         &mut self,
         music: &mut Music,
         data: &GameData,
         movies: &Movies,
-        info: &ScenarioInfo,
-        text: &str,
-        briefing: bool,
+        (info, text): (&ScenarioInfo, &str),
+        start: Start,
     ) -> Ending {
-        let names = movies.at_start(info, briefing);
+        let briefing = start != Start::Replay;
+        let chose_side = start == Start::ChoseSide;
+        let mut names = movies.at_start(info, briefing, chose_side);
+        if chose_side {
+            let first = match info.player {
+                td_sim::house::House::Good => "GDI1",
+                _ => "NOD1PRE",
+            };
+            names.insert(0, first.to_string());
+        }
         let briefed = names.contains(&movies.brief) && data.has(&format!("{}.VQA", movies.brief));
         music.mission_start(info, movies, briefing, briefed);
         let then = if briefing && !briefed && !text.is_empty() {
@@ -84,6 +93,17 @@ impl MovieQueue {
         };
         self.play(data, names, then)
     }
+}
+
+/// How a mission comes to start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// Named on the command line, or next in the campaign.
+    Mission,
+    /// Played again after a loss: no briefing.
+    Replay,
+    /// A new game, begun by choosing a side.
+    ChoseSide,
 }
 
 /// What the decoding thread sends.
@@ -108,10 +128,6 @@ struct Playing {
     image: Handle<Image>,
 }
 
-/// A movie's picture.
-#[derive(Component)]
-struct MovieSprite;
-
 pub struct MoviePlugin;
 
 impl Plugin for MoviePlugin {
@@ -130,7 +146,7 @@ fn next(
     mut ending: ResMut<Ending>,
     mut sound: ResMut<SoundData>,
     mut images: ResMut<Assets<Image>>,
-    sprites: Query<Entity, With<MovieSprite>>,
+    sprites: Query<Entity, With<ScreenSprite>>,
 ) {
     if *ending != Ending::Movie || playing.is_some() {
         return;
@@ -174,14 +190,12 @@ fn next(
         RenderLayers::layer(UI_LAYER),
         ScreenSprite,
         Backdrop,
-        MovieSprite,
     ));
     commands.spawn((
         Sprite::from_image(image.clone()),
         Transform::from_xyz(0.0, 0.0, 8.5),
         RenderLayers::layer(UI_LAYER),
         ScreenSprite,
-        MovieSprite,
     ));
     commands.insert_resource(Playing {
         name,

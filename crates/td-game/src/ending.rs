@@ -28,7 +28,7 @@ use td_formats::Palette;
 
 use crate::live::{Game, cursor_world};
 use crate::map_camera::MapCamera;
-use crate::movie::MovieQueue;
+use crate::movie::{MovieQueue, Start};
 use crate::music::Music;
 use crate::sound::SoundData;
 use td_assets::theme::Song;
@@ -65,6 +65,9 @@ pub enum Ending {
         current: usize,
         pressed: Option<usize>,
     },
+    /// The title, the main menu or the choice of side (see
+    /// [`crate::front`]).
+    Front(crate::front::Step),
 }
 
 impl Ending {
@@ -218,7 +221,8 @@ fn start_banner(
         | Ending::Replay { .. }
         | Ending::Score
         | Ending::Advance
-        | Ending::Movie => {}
+        | Ending::Movie
+        | Ending::Front(_) => {}
     }
 }
 
@@ -280,6 +284,7 @@ fn dialog(
                 &[ui.strings.get(TXT_OK)],
                 current,
                 pressed,
+                true,
             )
         } else {
             let labels = [ui.strings.get(TXT_YES), ui.strings.get(TXT_NO)];
@@ -290,6 +295,7 @@ fn dialog(
                 &labels,
                 current,
                 pressed,
+                true,
             )
         }
     };
@@ -370,9 +376,8 @@ fn dialog(
                 &mut music,
                 &sound.data,
                 &game.movies,
-                &game.world.scenario,
-                &game.briefing,
-                false,
+                (&game.world.scenario, &game.briefing),
+                Start::Replay,
             );
         }
         Some(_) => {

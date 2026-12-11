@@ -2,6 +2,7 @@
 //! order, theater art, and scenario maps. Shared by the command-line tools and the game.
 
 pub mod audio;
+pub mod front;
 pub mod game_data;
 pub mod locate;
 pub mod map_select;

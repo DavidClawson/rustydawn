@@ -294,12 +294,20 @@ pub enum BoxStyle {
 }
 
 /// Draws a box filled with the dialog texture, edged in its style's colours.
+/// The texture's frame is 1 in the game's main loop, 0 in the menus
+/// before it.
 ///
 /// port: DIALOG.CPP Draw_Box (BOXSTYLE_GREEN_DOWN, _RAISED and _BORDER,
-/// filled; the texture frame for the game's main loop)
-fn draw_box(canvas: &mut Canvas, art: &UiArt, (x, y, w, h): (i32, i32, i32, i32), style: BoxStyle) {
+/// filled; `InMainLoop` picks the texture frame)
+fn draw_box(
+    canvas: &mut Canvas,
+    art: &UiArt,
+    (x, y, w, h): (i32, i32, i32, i32),
+    style: BoxStyle,
+    in_main_loop: bool,
+) {
     let (w, h) = (w - 1, h - 1);
-    canvas.texture_fill(x, y, w, h, &art.texture, 1);
+    canvas.texture_fill(x, y, w, h, &art.texture, u16::from(in_main_loop));
     let (shadow, highlight, corner) = match style {
         BoxStyle::GreenDown => (14, 12, 13),
         BoxStyle::GreenRaised => (12, 14, 13),
@@ -347,6 +355,58 @@ fn format_window_string(text: &Text, s: &[u8], max: i32) -> (Vec<u8>, i32, i32) 
     (out, width, height)
 }
 
+/// A dialog's frame with the ornaments at its top corners, filled with the
+/// texture (as in the game's main loop or not).
+///
+/// port: DIALOG.CPP Dialog_Box; GOPTIONS.CPP Draw_Caption (TXT_NONE:
+/// OPTION_DIALOG's filigree)
+pub fn dialog_box(
+    canvas: &mut Canvas,
+    art: &UiArt,
+    (x, y, w, h): (i32, i32, i32, i32),
+    in_main_loop: bool,
+) {
+    draw_box(
+        canvas,
+        art,
+        (x, y, w, h),
+        BoxStyle::GreenBorder,
+        in_main_loop,
+    );
+    canvas.shape_centred(&art.options, 0, x + 12, y + 11);
+    canvas.shape_centred(&art.options, 1, x + w - 14, y + 11);
+}
+
+/// A button with its label centred in green: raised, or pushed in; the
+/// label bright when the button is lit (or pushed in).
+///
+/// port: TEXTBTN.CPP TextButtonClass::Draw_Me, Draw_Background, Draw_Text
+/// (TPF_6PT_GRAD|TPF_USE_GRAD_PAL|TPF_NOSHADOW)
+pub fn text_button(
+    canvas: &mut Canvas,
+    art: &UiArt,
+    (x, y, w, h): (i32, i32, i32, i32),
+    label: &[u8],
+    lit: bool,
+    pressed: bool,
+    in_main_loop: bool,
+) {
+    let style = if pressed {
+        BoxStyle::GreenDown
+    } else {
+        BoxStyle::GreenRaised
+    };
+    draw_box(canvas, art, (x, y, w, h), style, in_main_loop);
+    let shade = if pressed || lit {
+        GREEN_BRIGHT
+    } else {
+        GREEN_MEDIUM
+    };
+    let text = green_text(&art.grad6, Some(shade));
+    let lx = x + (w >> 1) - 1 - (text.width(label) >> 1);
+    canvas.print(&text, label, lx, y + 1);
+}
+
 /// A message box: its picture, and where its buttons are on it.
 pub struct MessageBox {
     pub canvas: Canvas,
@@ -358,7 +418,8 @@ pub struct MessageBox {
 /// lays it out: centred on the screen, its caption (if any) underlined
 /// along the top, the text near its top left, the buttons along its
 /// bottom. Of two buttons, `current` is lit (a lone button never is), and
-/// `pressed` (if any) is drawn pushed in.
+/// `pressed` (if any) is drawn pushed in. `in_main_loop` picks the texture
+/// (see [`dialog_box`]).
 ///
 /// Not ported: a third button.
 ///
@@ -370,6 +431,7 @@ pub fn message_box(
     buttons: &[&[u8]],
     current: usize,
     pressed: Option<usize>,
+    in_main_loop: bool,
 ) -> MessageBox {
     const FACTOR: i32 = 2;
     let text = green_text(&art.grad6, None);
@@ -385,14 +447,7 @@ pub fn message_box(
     let mut canvas = Canvas::new(width, height, origin);
 
     // Dialog_Box, then Draw_Caption's ornaments (OPTION_DIALOG), then the text.
-    draw_box(
-        &mut canvas,
-        art,
-        (0, 0, width, height),
-        BoxStyle::GreenBorder,
-    );
-    canvas.shape_centred(&art.options, 0, 12, 11);
-    canvas.shape_centred(&art.options, 1, width - 14, 11);
+    dialog_box(&mut canvas, art, (0, 0, width, height), in_main_loop);
     if let Some(caption) = caption {
         // Centred along the top, underlined in CC_GREEN.
         let length = text.width(caption);
@@ -420,23 +475,10 @@ pub fn message_box(
             _ => width - (bwidth + 10 * FACTOR),
         };
         let rect = (x, y, bwidth, button_height);
-        let down = pressed == Some(i);
-        let style = if down {
-            BoxStyle::GreenDown
-        } else {
-            BoxStyle::GreenRaised
-        };
-        draw_box(&mut canvas, art, rect, style);
         // CCMessageBox turns a button on only when there are two.
         let lit = buttons.len() > 1 && i == current;
-        let shade = if down || lit {
-            GREEN_BRIGHT
-        } else {
-            GREEN_MEDIUM
-        };
-        let label_text = green_text(&art.grad6, Some(shade));
-        let lx = x + (bwidth >> 1) - 1 - (label_text.width(label) >> 1);
-        canvas.print(&label_text, label, lx, y + 1);
+        let down = pressed == Some(i);
+        text_button(&mut canvas, art, rect, label, lit, down, in_main_loop);
         rects.push(rect);
     }
     MessageBox {

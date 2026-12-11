@@ -21,14 +21,16 @@ use td_assets::radar::RadarArt;
 use td_assets::scenario_map::{TheaterArt, briefing, load_map, movies, playable_rgba, render_view};
 use td_assets::sidebar::SidebarArt;
 use td_formats::StringTable;
+use td_sim::house::House;
 use td_sim::world::World;
 
 use crate::cursor::{CursorShapes, cursor_frames};
 use crate::ending::{Banner, Ending, EndingArt};
 use crate::live::{Game, MapImage, MapSprite};
 use crate::map_camera::{MapCamera, MapSize};
-use crate::movie::MovieQueue;
+use crate::movie::{MovieQueue, Start};
 use crate::music::Music;
+use crate::score::ScreenSprite;
 use crate::sidebar::Sidebar;
 use crate::sound::SoundData;
 
@@ -102,6 +104,8 @@ pub struct Campaign {
     /// The country picked on the map of the world: an index into
     /// [`td_sim::campaign::next_missions`] (C++ `ScenVar` and `ScenDir`).
     pub choice: usize,
+    /// A new game, begun by choosing this side: its first mission is next.
+    pub new_game: Option<House>,
 }
 
 pub struct CampaignPlugin;
@@ -113,11 +117,12 @@ impl Plugin for CampaignPlugin {
 }
 
 /// Once a won mission's banner has had its time, loads the next mission
-/// in its place and shows its briefing.
+/// in its place and shows its briefing; or, for a new game, the chosen
+/// side's first.
 ///
 /// port: SCENARIO.CPP Do_Win (`CarryOverMoney`, `Set_Scenario_Name`,
-/// `Start_Scenario`)
-#[allow(clippy::too_many_arguments)]
+/// `Start_Scenario`); INIT.CPP Select_Game (SEL_START_NEW_GAME)
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn advance(
     mut commands: Commands,
     mut ending: ResMut<Ending>,
@@ -133,7 +138,12 @@ fn advance(
     mut cameras: Query<&mut Transform, With<MapCamera>>,
     banners: Query<Entity, With<Banner>>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
-    (campaign, mut queue, mut music): (Res<Campaign>, ResMut<MovieQueue>, ResMut<Music>),
+    (mut campaign, mut queue, mut music, screens): (
+        ResMut<Campaign>,
+        ResMut<MovieQueue>,
+        ResMut<Music>,
+        Query<Entity, With<ScreenSprite>>,
+    ),
     mut exit: MessageWriter<AppExit>,
 ) {
     if *ending != Ending::Advance {
@@ -150,17 +160,27 @@ fn advance(
         state ^= state << 5;
         low + (state % (high - low + 1).max(1) as u32) as i32
     };
-    let names = {
-        let data = RefCell::new(&mut sound.data);
-        let exists = |name: &str| data.borrow_mut().try_read(name).ok().flatten().is_some();
-        td_sim::campaign::next_missions(&game.world.scenario, &exists, &mut pick)
+    let new_game = campaign.new_game.take();
+    let names = match new_game {
+        // Scenario 1, east (INIT.CPP: `ScenDir = SCEN_DIR_EAST`).
+        Some(House::Good) => vec!["SCG01EA".to_string()],
+        Some(_) => vec!["SCB01EA".to_string()],
+        None => {
+            let data = RefCell::new(&mut sound.data);
+            let exists = |name: &str| data.borrow_mut().try_read(name).ok().flatten().is_some();
+            td_sim::campaign::next_missions(&game.world.scenario, &exists, &mut pick)
+        }
     };
     let Some(name) = names.get(campaign.choice).or(names.first()) else {
         info!("the campaign is over");
         exit.write(AppExit::Success);
         return;
     };
-    let carry = game.world.carry_over_money();
+    let carry = if new_game.is_some() {
+        0
+    } else {
+        game.world.carry_over_money()
+    };
     info!("on to {name}, carrying over {carry} credits");
     let mission = match load_mission(
         &mut sound.data,
@@ -179,6 +199,10 @@ fn advance(
 
     for banner in &banners {
         commands.entity(banner).despawn();
+    }
+    // The choice of side's last picture, still up.
+    for entity in &screens {
+        commands.entity(entity).despawn();
     }
     let (width, height, rgba) = mission.picture;
     // A new image (replacing the old one in place, at another size, leaves
@@ -217,8 +241,11 @@ fn advance(
         &mut music,
         &sound.data,
         &game.movies,
-        &game.world.scenario,
-        &game.briefing,
-        true,
+        (&game.world.scenario, &game.briefing),
+        if new_game.is_some() {
+            Start::ChoseSide
+        } else {
+            Start::Mission
+        },
     );
 }

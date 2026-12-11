@@ -13,7 +13,9 @@ layered on top. See [`docs/PLAN.md`](docs/PLAN.md).
 > [dev log](docs/DEVLOG.md) show EA's original art, as rustydawn draws it, only to
 > illustrate the project.
 
-**Status:** GDI's first missions play from start to finish, with the 1995
+**Status:** The game starts as it did in 1995, with the logo, the title screen
+and main menu, and the choice of side. GDI's first missions play from start to
+finish, with the 1995
 sidebar, cursors, sounds, music and movies. A win leads to its movie, the score
 screen, then the map of the world where you pick the next mission, then its
 briefing. An oracle runs
@@ -25,18 +27,14 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-10: Music](docs/DEVLOG.md#2026-12-10-music)**: the soundtrack plays,
-in the original's order, with the score screen's and the map's own tunes, and
-each movie fading it out.
+**[2026-12-11: The title screen](docs/DEVLOG.md#2026-12-11-the-title-screen)**
 
-**[2026-12-10: The movies](docs/DEVLOG.md#2026-12-10-the-movies)**
+[![The main menu over the title picture: a mushroom cloud either side of a stone-textured panel of green buttons, the Command & Conquer logo beneath](docs/devlog/2026-12-11-title.png)](docs/DEVLOG.md#2026-12-11-the-title-screen)
 
-[![The GDI general's briefing for the first mission, a map of the beach landing on the screen behind him](docs/devlog/2026-12-10-movies.png)](docs/DEVLOG.md#2026-12-10-the-movies)
-
-The movies are in: the briefings, the action scenes before a mission, and the
-victory and defeat movies after it, decoded from the game's own files and shown
-the 1995 way, on every other line. Earlier the same day came Nod's score screen
-and the map of the world. [More in the dev log.](docs/DEVLOG.md)
+The game starts at the front now: Westwood's logo, the title screen and main
+menu with the map music, then the choice of side, that side's first briefing
+and its first mission. The day before brought the music and the movies.
+[More in the dev log.](docs/DEVLOG.md)
 
 ## Building
 
@@ -45,10 +43,12 @@ cargo test                    # the core crates; needs no game data
 cargo run -p td-headless -- mix list path/to/CONQUER.MIX
 ```
 
-To play a scenario (`--help` lists the controls):
+To play from the title screen, or a scenario straight away (`--help` lists the
+controls):
 
 ```bash
 export RUSTYDAWN_TD_DATA=/path/to/CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN
+cargo run -p td-game
 cargo run -p td-game -- SCG01EA
 ```
 

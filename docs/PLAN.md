@@ -1651,13 +1651,12 @@ are parked in `docs/IDEAS.md` until one is taken up.
       36.6 s, 156 in 10.4 s: 15 a second), then the mission; on SCG02EA
       with Nod's forces taken out, FLAG then the score screen; with
       GDI's taken out, GAMEOVER then the replay box.
-  - Not yet: the fade to black before a movie, the logo and intro at
-    start-up, the choose-sides movie, and the endings.
-  - Kept from the Remaster: GDI's first mission plays its briefing movie
-    (GDI1). The 1995 Start_Scenario leaves it out there
-    (`Scenario > 1 || Whom == HOUSE_BAD`), as the choose-sides
-    introduction has just played it; until that introduction is ported,
-    the Remaster's rule stands.
+  - Not yet: the fade to black before a movie, and the endings.
+  - GDI's first mission, named on the command line, plays its briefing
+    movie (GDI1), as the Remaster does. The 1995 Start_Scenario leaves it
+    out there (`Scenario > 1 || Whom == HOUSE_BAD`), as choosing a side
+    has just played it; a new game begun from the menu follows that rule
+    (see the front of the game, below).
 - **Music (2026-12-10):**
   - `td_assets::theme`: THEME.CPP's ThemeClass. The 37-piece table (file,
     first mission, length, normal play, variation, repeat), `Score` and
@@ -1724,3 +1723,70 @@ are parked in `docs/IDEAS.md` until one is taken up.
     Guard and Area Guard don't go after what's merely in sight, and the
     damaged turret is usually sunk by the gunboat within the first 200
     ticks.
+- **The front of the game (2026-12-11):**
+  - `td_formats::pcx`: 8-bit PCX (Read_PCX_File): runs are bytes above
+    192 (192 itself is a pixel, as Westwood's reader has it), lines
+    padded past the width dropped, the 768-byte palette at the end taken
+    down to 6 bits. HTITLE.PCX (640×400, in `UPDATA.MIX`) decodes.
+  - `td_assets::front`, as shows (`Host`), run in td-game on the score
+    screen's thread runner (generalised: `start_show`, an `Outcome`):
+    - the title fading in from black over half a second
+      (`FADE_PALETTE_SLOW`), its palette brightened as SetPalette does;
+    - Main_Menu (NEWMENU): Dialog_Box at (170, 0, 304, 272) with
+      Draw_Caption's filigree, TextButtonClass buttons 250×18 at x 196
+      from y 50, Exit 126 wide at x 256; the step 30, or 26 with the
+      Covert Operations (`EXPAND.DAT` is in the data, so New Missions
+      shows). Up and Down light the next button round (New Missions
+      only when it's there), Return presses the lit one, a click any.
+      The dialog texture is BTEXTURE frame 0 (`InMainLoop` false);
+      `ui::dialog_box`, `ui::text_button` and `message_box`'s
+      `in_main_loop` came out of this.
+    - `BONUS_MISSIONS` is defined in the source, but its label
+      (`TXT_BONUS_MISSIONS`, 749) is "C&C Outtakes Credits Theme" in the
+      shipped CONQUER.ENG, and the strings it would need (750 on) aren't
+      there: the data is from a build without that button, so the menu
+      is the seven-button one (`ystep` 15×2, and Up and Down reach Exit,
+      which the eight-button build's wrapping at 6 doesn't).
+    - Choose_Side: CHOOSE.WSA onto the scratch page a frame every 3
+      ticks, its rows 22–177 copied to the picture, stretched through
+      SIDES.PAL; STRUGGLE.AUD at pan 64 started again when it ends or
+      after 0x3F ticks; the three names typed out in `_yellowpal`,
+      `_redpal` and `_graypal`. One key taken per loop; a click with y
+      in 96–300 picks GDI (x 36–296, stopping on frame 0, GDI_SLCT) or
+      Nod (x 320–600, frame 14, NOD_SLCT); it runs on until the globe
+      reaches that frame and the speech is over, then rows 180–199 are
+      wiped.
+    - Checked headless (`td-headless front --at TICKS --click
+      TICK:X,Y|up|down|return`): the menu against the source's layout,
+      the choice of side for each side.
+  - td-game (`front.rs`), when no scenario is named:
+    - start-up: LOGO (Play_Intro(true)), then the title fading in and
+      MAP1 queued (Select_Game); the first time (no `PlayIntro=No` in
+      `CONQUER.INI` in the user's data folder, which is then written, as
+      STARTUP.CPP does whether or not it played), INTRO2 then straight to
+      choosing a side (`Special.IsFromInstall`).
+    - Start New Game: the music fades (Theme.Fade_Out), the choice of
+      side, then `Campaign::new_game` has the campaign load SCG01EA or
+      SCB01EA (scenario 1, east) with nothing carried over, and the
+      mission starts with the side's briefing first (GDI1, or NOD1PRE)
+      and `at_start`'s 1995 rule (`chose_side`: no second GDI1).
+    - Intro & Sneak Peek: INTRO2, TRAILER, SIZZLE, SIZZLE2, CC2TEASE (as
+      many as the data has; the two SIZZLEs aren't), then MAP1 and the
+      title fading in again.
+    - Exit Game: the music fades, the menu fades to black over half a
+      second, and the game quits.
+    - New Missions, Internet Game, Load Mission and Multiplayer Game put
+      up a message box over the title ("Not available yet.").
+    - Each show's last picture stays up until the next show, movie or
+      mission replaces it, so the map never shows between them.
+    - Checked in the window: LOGO (418 frames in 27.9 s) then the menu
+      with MAP1; a first run, INTRO2 (1934 frames in 128.9 s) then the
+      choice of side and `CONQUER.INI` written; and, through a temporary
+      hook choosing a side at start-up, GDI1 then LANDING then SCG01EA,
+      and NOD1PRE then NOD1 then SCB01EA, AOI after each. Keys and clicks
+      in the window weren't tried here (no way to send them).
+  - Not yet: the attract mode after the menu's timeout, the version
+    number in the corner, ATTRACT2.CPS between the trailers (not in the
+    data), Escape being refused during a first run's introduction
+    (`BreakoutAllowed`), the mouse hidden until the side names have
+    typed out, and the endings.

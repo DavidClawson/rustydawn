@@ -4,6 +4,26 @@
 //! port: CONQUER.H (the TXT_ defines)
 
 pub const TXT_YES: usize = 18;
+/// "Start New Game"
+pub const TXT_START_NEW_GAME: usize = 25;
+/// "Intro & Sneak Peek"
+pub const TXT_INTRO: usize = 26;
+/// "Load Mission"
+pub const TXT_LOAD_MISSION: usize = 53;
+/// "Exit Game"
+pub const TXT_EXIT_GAME: usize = 64;
+/// "Multiplayer Game"
+pub const TXT_MULTIPLAYER_GAME: usize = 210;
+/// "GLOBAL DEFENSE INITIATIVE"
+pub const TXT_GDI_NAME: usize = 660;
+/// "BROTHERHOOD OF NOD"
+pub const TXT_NOD_NAME: usize = 661;
+/// "SELECT TRANSMISSION"
+pub const TXT_SEL_TRANS: usize = 662;
+/// "New Missions"
+pub const TXT_NEW_MISSIONS: usize = 711;
+/// "Internet Game"
+pub const TXT_INTERNET: usize = 732;
 pub const TXT_NO: usize = 19;
 /// "OK"
 pub const TXT_OK: usize = 37;

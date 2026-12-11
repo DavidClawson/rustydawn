@@ -250,16 +250,20 @@ impl Movies {
     /// The movies played as mission `info` starts, in order; with
     /// `briefing` false (a replay) a campaign mission's briefing is left
     /// out. GDI's first mission has an intro too; Nod's first has the
-    /// choose-sides introduction instead.
+    /// choose-sides introduction instead. `chose_side` is for a new game
+    /// begun by choosing a side, which has just played GDI's first
+    /// briefing: the 1995 game doesn't play it again. (The Remaster, which
+    /// has no choosing, always plays it.)
     ///
     /// port: SCENARIO.CPP Start_Scenario
-    pub fn at_start(&self, info: &ScenarioInfo, briefing: bool) -> Vec<String> {
+    pub fn at_start(&self, info: &ScenarioInfo, briefing: bool, chose_side: bool) -> Vec<String> {
         let mut out = Vec::new();
         if info.number < 20 {
             if info.number != 1 || info.player == House::Good {
                 out.push(self.intro.clone());
             }
-            if briefing {
+            let briefed = chose_side && info.number == 1 && info.player == House::Good;
+            if briefing && !briefed {
                 out.push(self.brief.clone());
             }
         } else {
@@ -352,26 +356,35 @@ mod tests {
         assert_eq!(movies.win, "x");
         assert_eq!(movies.lose, "x");
         assert_eq!(
-            movies.at_start(&info("SCG01EA", "GoodGuy"), true),
+            movies.at_start(&info("SCG01EA", "GoodGuy"), true, false),
             ["GDI1", "GDI1B", "LANDING"]
+        );
+        // After choosing GDI, its first briefing isn't played again.
+        assert_eq!(
+            movies.at_start(&info("SCG01EA", "GoodGuy"), true, true),
+            ["GDI1", "LANDING"]
         );
         // Nod's first mission has no intro; a replay has no briefing.
         assert_eq!(
-            movies.at_start(&info("SCB01EA", "BadGuy"), true),
+            movies.at_start(&info("SCB01EA", "BadGuy"), true, false),
             ["GDI1B", "LANDING"]
         );
         assert_eq!(
-            movies.at_start(&info("SCG02EA", "GoodGuy"), false),
+            movies.at_start(&info("SCB01EA", "BadGuy"), true, true),
+            ["GDI1B", "LANDING"]
+        );
+        assert_eq!(
+            movies.at_start(&info("SCG02EA", "GoodGuy"), false, false),
             ["GDI1", "LANDING"]
         );
         // Past the campaign: the briefing, replay or not, and no intro.
         assert_eq!(
-            movies.at_start(&info("SCG30EA", "GoodGuy"), false),
+            movies.at_start(&info("SCG30EA", "GoodGuy"), false, false),
             ["GDI1B", "LANDING"]
         );
         assert!(
             Movies::from_ini(&Profile::new(b""))
-                .at_start(&info("SCG02EA", "GoodGuy"), true)
+                .at_start(&info("SCG02EA", "GoodGuy"), true, false)
                 .is_empty()
         );
     }

@@ -296,7 +296,8 @@ fn update_cursor(
         | Ending::Over { .. }
         | Ending::Replay { .. }
         | Ending::Score
-        | Ending::Advance => Shape::Click(Cursor::Normal),
+        | Ending::Advance
+        | Ending::Front(_) => Shape::Click(Cursor::Normal),
     };
     if cursor != shown.cursor {
         *shown = Shown {

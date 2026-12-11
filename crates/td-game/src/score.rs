@@ -3,7 +3,8 @@
 //! [`td_assets::map_select`]), filling the window at the interface's scale
 //! over black. The show runs on a thread of its own, a tick every 1/60 s
 //! as the original's timer ran, sending its frames and sounds here and
-//! taking the keys and clicks from here. The hall of fame is kept in
+//! taking the keys and clicks from here. The front of the game's shows
+//! (see [`crate::front`]) run the same way. The hall of fame is kept in
 //! `HALLFAME.DAT` in the user's data folder (the original kept it beside
 //! the game).
 //!
@@ -44,10 +45,22 @@ enum Message {
     Frame(Vec<u8>, Box<Palette>),
     Sound(&'static str, u8),
     Theme(Song),
+    Done(Outcome),
+}
+
+/// How a show ended.
+pub(crate) enum Outcome {
     /// The hall of fame, if the score screen was shown, and the country
     /// picked on the map.
-    Done(Option<Box<[Fame; NUM_FAME]>>, usize),
+    Score(Option<Box<[Fame; NUM_FAME]>>, usize),
+    /// One of the front of the game's.
+    Front(crate::front::Outcome),
 }
+
+/// A front of the game's show is over: what came of it. Its picture stays
+/// on screen until whatever comes next takes it away.
+#[derive(Resource)]
+pub(crate) struct ShowDone(pub crate::front::Outcome);
 
 /// The show under way.
 #[derive(Resource)]
@@ -86,7 +99,7 @@ impl Plugin for ScorePlugin {
 }
 
 /// The show's side: frames and sounds out, keys in, a tick every 1/60 s.
-struct ThreadHost {
+pub(crate) struct ThreadHost {
     messages: Sender<Message>,
     keys: Receiver<Key>,
     next: Instant,
@@ -119,13 +132,72 @@ impl Host for ThreadHost {
     }
 }
 
-/// Where the hall of fame is kept: the user's data folder.
-fn fame_path() -> Option<PathBuf> {
+/// A file in the user's data folder (`rustydawn` in `$XDG_DATA_HOME`,
+/// `%APPDATA%` or `~/.local/share`).
+pub(crate) fn user_file(name: &str) -> Option<PathBuf> {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
-    Some(base.join("rustydawn").join("HALLFAME.DAT"))
+    Some(base.join("rustydawn").join(name))
+}
+
+/// Where the hall of fame is kept.
+fn fame_path() -> Option<PathBuf> {
+    user_file("HALLFAME.DAT")
+}
+
+/// Starts a show on a thread of its own, its picture filling the window
+/// over black (in place of any full-screen picture already there).
+pub(crate) fn start_show(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    screens: &Query<Entity, With<ScreenSprite>>,
+    show: impl FnOnce(&mut ThreadHost) -> Outcome + Send + 'static,
+) {
+    let (messages, from_show) = channel();
+    let (to_show, keys) = channel();
+    std::thread::spawn(move || {
+        let mut host = ThreadHost {
+            messages,
+            keys,
+            next: Instant::now(),
+        };
+        let outcome = show(&mut host);
+        let _ = host.messages.send(Message::Done(outcome));
+    });
+    let image = images.add(Image::new(
+        Extent3d {
+            width: 640,
+            height: 400,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        vec![0; 640 * 400 * 4],
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    ));
+    for entity in screens {
+        commands.entity(entity).despawn();
+    }
+    commands.spawn((
+        Sprite::from_color(Color::BLACK, Vec2::ONE),
+        Transform::from_xyz(0.0, 0.0, 8.0),
+        RenderLayers::layer(UI_LAYER),
+        ScreenSprite,
+        Backdrop,
+    ));
+    commands.spawn((
+        Sprite::from_image(image.clone()),
+        Transform::from_xyz(0.0, 0.0, 8.5),
+        RenderLayers::layer(UI_LAYER),
+        ScreenSprite,
+    ));
+    commands.insert_resource(Running {
+        messages: Mutex::new(from_show),
+        keys: to_show,
+        image,
+    });
 }
 
 /// After the win's banner: the score screen and the map, unless the
@@ -139,6 +211,7 @@ fn start(
     ending_art: Res<EndingArt>,
     mut images: ResMut<Assets<Image>>,
     mut campaign: ResMut<Campaign>,
+    screens: Query<Entity, With<ScreenSprite>>,
 ) {
     if *ending != (Ending::Over { won: true }) {
         return;
@@ -184,49 +257,13 @@ fn start(
     let mut fame = fame_path()
         .and_then(|p| std::fs::read(p).ok())
         .map_or_else(Default::default, |bytes| read_fame(&bytes));
-    let (messages, from_show) = channel();
-    let (to_show, keys) = channel();
-    std::thread::spawn(move || {
-        let mut host = ThreadHost {
-            messages,
-            keys,
-            next: Instant::now(),
-        };
+    start_show(&mut commands, &mut images, &screens, move |host| {
         let fame = score_art.map(|art| {
-            presentation(&art, &score, &mut fame, &mut host);
+            presentation(&art, &score, &mut fame, host);
             Box::new(fame)
         });
-        let choice = map_art.map_or(0, |art| map_selection(&art, &mut host));
-        let _ = host.messages.send(Message::Done(fame, choice));
-    });
-    let image = images.add(Image::new(
-        Extent3d {
-            width: 640,
-            height: 400,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        vec![0; 640 * 400 * 4],
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-    ));
-    commands.spawn((
-        Sprite::from_color(Color::BLACK, Vec2::ONE),
-        Transform::from_xyz(0.0, 0.0, 8.0),
-        RenderLayers::layer(UI_LAYER),
-        ScreenSprite,
-        Backdrop,
-    ));
-    commands.spawn((
-        Sprite::from_image(image.clone()),
-        Transform::from_xyz(0.0, 0.0, 8.5),
-        RenderLayers::layer(UI_LAYER),
-        ScreenSprite,
-    ));
-    commands.insert_resource(Running {
-        messages: Mutex::new(from_show),
-        keys: to_show,
-        image,
+        let choice = map_art.map_or(0, |art| map_selection(&art, host));
+        Outcome::Score(fame, choice)
     });
     *ending = Ending::Score;
 }
@@ -252,6 +289,8 @@ fn input(
         let key = match &event.logical_key {
             LogicalKey::Backspace => Key::Backspace,
             LogicalKey::Enter => Key::Return,
+            LogicalKey::ArrowUp => Key::Up,
+            LogicalKey::ArrowDown => Key::Down,
             LogicalKey::Space => Key::Char(b' '),
             LogicalKey::Character(s) => match s.as_bytes() {
                 [c] if c.is_ascii() => Key::Char(*c),
@@ -276,7 +315,8 @@ fn input(
 }
 
 /// Puts the latest frame on screen and its sounds into the mixer; when the
-/// show is over, keeps the hall of fame and moves on to the mission picked.
+/// score screen and map are over, keeps the hall of fame and moves on to
+/// the mission picked; when a front of the game's show is, says so.
 #[allow(clippy::too_many_arguments)]
 fn show(
     mut commands: Commands,
@@ -301,7 +341,7 @@ fn show(
             Message::Frame(pixels, palette) => latest = Some((pixels, palette)),
             Message::Sound(name, volume) => samples.0.push((name, volume)),
             Message::Theme(song) => music.queue(song),
-            Message::Done(fame, choice) => done = Some((fame, choice)),
+            Message::Done(outcome) => done = Some(outcome),
         }
     }
     drop(messages);
@@ -310,7 +350,10 @@ fn show(
     {
         image.data = Some(palette.to_rgba(&pixels, false));
     }
-    if let Some((fame, choice)) = done {
+    if let Some(Outcome::Front(outcome)) = done {
+        commands.remove_resource::<Running>();
+        commands.insert_resource(ShowDone(outcome));
+    } else if let Some(Outcome::Score(fame, choice)) = done {
         campaign.choice = choice;
         if let Some(fame) = fame
             && let Some(path) = fame_path()

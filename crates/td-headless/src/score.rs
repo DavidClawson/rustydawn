@@ -6,6 +6,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use td_assets::GameData;
+use td_assets::front::{MenuArt, MenuChoice, SideArt, choose_side, fade_in_title, main_menu};
 use td_assets::map_select::{MapArt, map_selection};
 use td_assets::score_screen::{Fame, Host, Key, NUM_FAME, ScoreArt, presentation};
 use td_formats::{Palette, StringTable};
@@ -227,18 +228,7 @@ pub fn map(
     let Some(art) = MapArt::load(data, &strings, house, number, west)? else {
         bail!("there's no map after {scenario}");
     };
-    let mut keys = Vec::new();
-    for spec in clicks {
-        let parse = || -> Option<(u32, Key)> {
-            let (tick, at) = spec.split_once(':')?;
-            let (x, y) = at.split_once(',')?;
-            Some((
-                tick.parse().ok()?,
-                Key::Click(x.parse().ok()?, y.parse().ok()?),
-            ))
-        };
-        keys.push(parse().with_context(|| format!("a click is TICK:X,Y, not {spec:?}"))?);
-    }
+    let keys = parse_clicks(clicks)?;
     let mut host = Recorder {
         now: 0,
         shots,
@@ -251,5 +241,55 @@ pub fn map(
     let choice = map_selection(&art, &mut host);
     host.report();
     println!("# picked choice {choice}");
+    Ok(())
+}
+
+/// Parses clicks, `TICK:X,Y` on the 640×400 screen; also `TICK:up`,
+/// `TICK:down` and `TICK:return` for those keys.
+fn parse_clicks(clicks: &[String]) -> Result<Vec<(u32, Key)>> {
+    let mut keys = Vec::new();
+    for spec in clicks {
+        let parse = || -> Option<(u32, Key)> {
+            let (tick, at) = spec.split_once(':')?;
+            let key = match at {
+                "up" => Key::Up,
+                "down" => Key::Down,
+                "return" => Key::Return,
+                _ => {
+                    let (x, y) = at.split_once(',')?;
+                    Key::Click(x.parse().ok()?, y.parse().ok()?)
+                }
+            };
+            Some((tick.parse().ok()?, key))
+        };
+        keys.push(parse().with_context(|| format!("a click is TICK:X,Y, not {spec:?}"))?);
+    }
+    Ok(keys)
+}
+
+/// Runs the front of the game: the title fading in and the main menu, then
+/// (if Start New Game is picked) the choice of side.
+pub fn front(data: &mut GameData, out: &Path, shots: &[u32], clicks: &[String]) -> Result<()> {
+    let strings = StringTable::from_bytes(data.read("CONQUER.ENG")?);
+    let ui = td_assets::ui::UiArt::load(data)?;
+    let art = MenuArt::load(data, &strings)?;
+    let mut host = Recorder {
+        now: 0,
+        shots,
+        out,
+        keys: parse_clicks(clicks)?,
+        limit: 100_000,
+        limit_key: Key::Other,
+        sounds: Vec::new(),
+    };
+    fade_in_title(&art, &mut host);
+    let choice = main_menu(&art, &ui, &mut host);
+    println!("# picked {choice:?} at tick {}", host.now);
+    if choice == MenuChoice::StartNewGame {
+        let sides = SideArt::load(data, &strings)?;
+        let house = choose_side(&sides, &mut host);
+        println!("# chose {house:?} at tick {}", host.now);
+    }
+    host.report();
     Ok(())
 }

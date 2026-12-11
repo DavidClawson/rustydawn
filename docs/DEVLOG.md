@@ -11,6 +11,31 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: The title screen
+
+![The main menu over the title picture: a mushroom cloud either side of a stone-textured panel of green buttons, the Command & Conquer logo beneath](devlog/2026-12-11-title.png)
+
+The game has a front now. Run it without naming a mission and you get
+Westwood's logo, then the title picture with the main menu over it,
+while the map music plays. Up and Down move between the buttons, and
+Return or a click picks one.
+
+Start New Game goes to the choice of side: GDI's eagle and Nod's
+scorpion turn on a globe behind static, with the names typing out
+underneath. Click one and its announcer speaks. Then comes that side's
+first briefing and its first mission. Intro & Sneak Peek plays the
+introduction and the trailers, and Exit Game fades out and quits.
+
+The very first time you run it, the game plays the introduction and
+goes straight to choosing a side, as the 1995 game did after it was
+installed.
+
+The buttons for what isn't ported yet (the Covert Operations missions,
+loading a game, multiplayer and the internet) just say so for now. The
+source has one more button, Bonus Missions, but it comes from a later
+build than the game's files: where its label should be, the string table
+says "C&C Outtakes Credits Theme". So the menu is the version without it.
+
 ## 2026-12-10: Music
 
 Frank Klepacki's soundtrack plays now. A mission starts with "Act on
