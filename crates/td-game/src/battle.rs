@@ -187,7 +187,7 @@ fn draw_plans(
             if !battle.roster.0.iter().any(|f| f.object == object) {
                 continue;
             }
-            let (Told::Move(cell) | Told::March(cell)) = order else {
+            let (Told::Move(cell) | Told::March(cell) | Told::Form(cell)) = order else {
                 continue;
             };
             let cell = Vec2::new(f32::from(cell % 64), f32::from(cell / 64)) + 0.5;

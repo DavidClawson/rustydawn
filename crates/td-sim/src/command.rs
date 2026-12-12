@@ -102,6 +102,12 @@ pub enum Command {
     /// Not in the original: the selected rocket soldiers watch the cell with
     /// their thermal sights (see [`World::watch`]): `watch CELL`.
     Watch(CellNumber),
+    /// Not in the original: the selection goes there and fights what it
+    /// meets on the way (see [`crate::march`]): `march CELL`.
+    March(CellNumber),
+    /// The same, keeping together, in formation (see [`crate::formation`]):
+    /// `form CELL`.
+    Form(CellNumber),
     /// Force fire (Ctrl and a left click) on a cell: `fire CELL`.
     Fire(CellNumber),
     /// Force fire on an object, anyone's: `fire KIND ID`.
@@ -124,7 +130,13 @@ pub enum Event {
         destination: Option<Target>,
     },
     /// Go there and fight what's met on the way (not in the original).
-    March { whom: ObjectRef, cell: CellNumber },
+    March {
+        whom: ObjectRef,
+        cell: CellNumber,
+        /// As one of this group (see [`crate::formation`]).
+        #[serde(default)]
+        formation: Option<u32>,
+    },
     /// Stop and go idle (`IDLE`).
     Idle(ObjectRef),
     /// Get out of the way (`SCATTER`).
@@ -160,6 +172,8 @@ impl World {
             Command::Flare(cell) => self.fire_flare(cell),
             Command::Drone(kind, cell) => self.send_drone(kind, cell),
             Command::Watch(cell) => self.watch(cell),
+            Command::March(cell) => self.march_selected(cell, false),
+            Command::Form(cell) => self.march_selected(cell, true),
             Command::Rules(rules) => self.set_rules(rules),
             Command::ClearSelection => {
                 // Unselected, each spills less: its overlap is marked again.
@@ -221,6 +235,37 @@ impl World {
                 self.sell_wall(player, cell);
             }
         }
+    }
+
+    /// The player's selected soldiers and vehicles that can be sent off to
+    /// fight on their way.
+    pub fn marchers(&self) -> Vec<ObjectRef> {
+        let chosen = self.selection.iter().copied();
+        chosen
+            .filter(|&o| self.can_march(o) && self.can_player_move(o))
+            .collect()
+    }
+
+    /// Whether `object` could fight its way to the cell, whoever is there
+    /// now.
+    pub fn may_go(&self, object: ObjectRef, cell: CellNumber) -> bool {
+        self.can_enter_cell(object, i32::from(cell)) != MoveType::No
+    }
+
+    /// Sends them there, with the answer and the flash of a move.
+    fn march_selected(&mut self, cell: CellNumber, together: bool) {
+        let group = self.marchers();
+        let Some(&first) = group.first() else {
+            return;
+        };
+        let player = self.scenario.player;
+        self.respond(first, Reply::Attack, true);
+        self.queue_event(Event::Animation {
+            anim: ANIM_MOVE_FLASH,
+            owner: player,
+            coord: cell_coord(cell),
+        });
+        self.send_fighting(player, &group, cell, together);
     }
 
     /// Which kind of object this is, for asking each kind once.
@@ -540,7 +585,11 @@ impl World {
                     self.assign_destination(whom, destination);
                 }
             }
-            Event::March { whom, cell } => {
+            Event::March {
+                whom,
+                cell,
+                formation,
+            } => {
                 if !self.can_march(whom) || self.is_tethered(whom) {
                     return;
                 }
@@ -549,7 +598,7 @@ impl World {
                 if let ObjectRef::Infantry(i) = whom {
                     self.infantry[i].rocketeer.watch = None;
                 }
-                self.start_march(whom, cell);
+                self.start_march(whom, cell, formation);
             }
             Event::Idle(whom) => {
                 if !self.exists(whom) || self.in_limbo(whom) || self.is_tethered(whom) {
@@ -878,7 +927,7 @@ impl CommandLog {
                 "guard" => Command::Guard,
                 "stop" => Command::Stop,
                 "scatter" => Command::Scatter,
-                "move" | "flare" | "drone" | "strike" | "bomb" | "watch" => {
+                "move" | "flare" | "drone" | "strike" | "bomb" | "watch" | "march" | "form" => {
                     let cell = words
                         .next()
                         .and_then(|w| w.parse::<CellNumber>().ok())
@@ -894,6 +943,10 @@ impl CommandLog {
                         Command::Drone(DroneKind::Bomber, cell)
                     } else if verb == "watch" {
                         Command::Watch(cell)
+                    } else if verb == "march" {
+                        Command::March(cell)
+                    } else if verb == "form" {
+                        Command::Form(cell)
                     } else {
                         Command::Move(cell)
                     }
@@ -948,6 +1001,8 @@ impl fmt::Display for Command {
             Command::Drone(DroneKind::Attack, cell) => write!(f, "strike {cell}"),
             Command::Drone(DroneKind::Bomber, cell) => write!(f, "bomb {cell}"),
             Command::Watch(cell) => write!(f, "watch {cell}"),
+            Command::March(cell) => write!(f, "march {cell}"),
+            Command::Form(cell) => write!(f, "form {cell}"),
             Command::Fire(cell) => write!(f, "fire {cell}"),
             Command::Rules(rules) => {
                 let words = rules.words();

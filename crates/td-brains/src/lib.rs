@@ -17,6 +17,7 @@ pub mod battle;
 
 use td_sim::house::House;
 use td_sim::layer::ObjectRef;
+use td_sim::map::CellNumber;
 use td_sim::report::{Entry, Order, Own, Report};
 use td_sim::world::World;
 
@@ -34,6 +35,10 @@ const CONTACT: i32 = 14;
 /// place is further off than this, in cells.
 const CLOSE_ENOUGH: i32 = 1;
 
+/// A group in formation is sent on when the enemy is further than this from
+/// where it's going, in cells.
+const FORMS_ANEW: i32 = 4;
+
 /// How a brain fights. Distances are in cells, times in seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Doctrine {
@@ -45,6 +50,8 @@ pub struct Doctrine {
     /// How far ahead of their middle the force is sent each time: what's
     /// faster waits there for the rest. 0: each goes at its own pace.
     pub bound: i32,
+    /// Sent off once, in formation, instead of by bounds.
+    pub forms: bool,
     /// How far ahead of the rest the scouts go: soldiers, and what's fast.
     pub scouts_ahead: i32,
     /// Where each stops short of a known enemy, in percent of its weapon's
@@ -67,6 +74,7 @@ const PLAIN: Doctrine = Doctrine {
     about: "everyone goes there fighting, each at its own pace",
     hunts: false,
     bound: 0,
+    forms: false,
     scouts_ahead: 0,
     standoff: 0,
     flankers: 0,
@@ -76,7 +84,7 @@ const PLAIN: Doctrine = Doctrine {
 };
 
 /// Every doctrine there is.
-pub const ALL: [Doctrine; 7] = [
+pub const ALL: [Doctrine; 8] = [
     Doctrine {
         name: "Hunt",
         about: "the original computer's order: everyone after the enemy by themselves",
@@ -122,6 +130,12 @@ pub const ALL: [Doctrine; 7] = [
         bound: 4,
         standoff: 80,
         withdraws: 35,
+        ..PLAIN
+    },
+    Doctrine {
+        name: "Formation",
+        about: "everyone goes there in formation, at one pace, tanks in front",
+        forms: true,
         ..PLAIN
     },
 ];
@@ -196,8 +210,19 @@ impl Brain {
         if !world.frame.is_multiple_of(THINKS) {
             return;
         }
+        let mut together: Vec<(CellNumber, Vec<ObjectRef>)> = Vec::new();
         for (object, order) in self.think(&world.report(house)) {
-            world.give(house, object, order);
+            if let Order::Form(cell) = order {
+                match together.iter_mut().find(|t| t.0 == cell) {
+                    Some((_, group)) => group.push(object),
+                    None => together.push((cell, vec![object])),
+                }
+            } else {
+                world.give(house, object, order);
+            }
+        }
+        for (cell, group) in together {
+            world.send_fighting(house, &group, cell, true);
         }
     }
 
@@ -221,6 +246,23 @@ impl Brain {
             return all.filter_map(|(o, order)| self.tell(o, order)).collect();
         }
         let goal = enemy.unwrap_or_else(|| self.search(report, middle));
+        if self.doctrine.forms {
+            // All again if the place has changed, so that they stay a group.
+            let cell = cell_in(report, goal);
+            let at = |c: CellNumber| (i32::from(c % 64), i32::from(c / 64));
+            let is_new = !self.told.iter().any(
+                |t| matches!(t.order, Order::Form(to) if apart(at(to), at(cell)) <= FORMS_ANEW),
+            );
+            if !is_new {
+                return Vec::new();
+            }
+            self.told.clear();
+            let all = report
+                .own
+                .iter()
+                .map(|o| (o.entry.object, Order::Form(cell)));
+            return all.filter_map(|(o, order)| self.tell(o, order)).collect();
+        }
         let contact = enemy.is_some() && apart(middle, goal) <= CONTACT;
         let ahead = Way::new(middle, goal);
         if self.places.is_empty() {

@@ -8,6 +8,7 @@
 
 use crate::combat::THREAT_RANGE;
 use crate::coord::{cell_coord, distance};
+use crate::formation::Formation;
 use crate::layer::ObjectRef;
 use crate::map::CellNumber;
 use crate::mission::Mission;
@@ -24,28 +25,42 @@ const NEAR: i32 = 0x0380;
 
 impl World {
     /// Sends a soldier or vehicle off.
-    pub(crate) fn start_march(&mut self, object: ObjectRef, cell: CellNumber) {
+    pub(crate) fn start_march(
+        &mut self,
+        object: ObjectRef,
+        cell: CellNumber,
+        formation: Option<u32>,
+    ) {
         if !self.can_march(object) {
             return;
         }
         self.assign_target(object, None);
-        self.foot_mut(object).march = Some(cell);
+        let now = self.frame;
+        let foot = self.foot_mut(object);
+        foot.march = Some(cell);
+        foot.formation = formation.map(|group| Formation::new(group, now));
         self.march_on(object, cell);
     }
 
-    /// Whether it's a soldier or vehicle on the map, with a weapon.
+    /// Whether it's a soldier or vehicle on the map. (One without a weapon
+    /// just goes there.)
     pub(crate) fn can_march(&self, object: ObjectRef) -> bool {
         matches!(object, ObjectRef::Infantry(_) | ObjectRef::Unit(_))
             && self.exists(object)
             && !self.in_limbo(object)
             && self.strength_of(object) > 0
-            && self.weapons_of(object).0 != td_data::WEAPON_NONE
+    }
+
+    pub(crate) fn is_armed(&self, object: ObjectRef) -> bool {
+        self.weapons_of(object).0 != td_data::WEAPON_NONE
     }
 
     /// No longer marching.
     pub(crate) fn end_march(&mut self, object: ObjectRef) {
         if matches!(object, ObjectRef::Infantry(_) | ObjectRef::Unit(_)) && self.exists(object) {
-            self.foot_mut(object).march = None;
+            let foot = self.foot_mut(object);
+            foot.march = None;
+            foot.formation = None;
         }
     }
 
@@ -73,25 +88,45 @@ impl World {
             let fighting = self.target_legal(target) && self.in_range_target(me, target, 0, true);
             let target = if fighting {
                 target
+            } else if !self.is_armed(me) {
+                None
             } else {
                 self.greatest_threat(me, THREAT_RANGE)
             };
             if self.target_legal(target) {
+                self.keep_together(me, true);
                 if !fighting {
                     self.assign_target(me, target);
                 }
+                if self.nav_com_of(me) == Some(Target::Cell(goal)) {
+                    self.assign_destination(me, None);
+                }
+                // Told to attack it, it goes as near as it likes to be.
+                let mission = if self.is_close_enough(me, target) {
+                    Mission::Guard
+                } else {
+                    Mission::Attack
+                };
+                if mission == Mission::Guard && self.nav_com_of(me).is_some() {
+                    self.assign_destination(me, None);
+                }
+                if self.missions(me).and_then(|m| m.queued.or(m.current)) != Some(mission) {
+                    self.assign_mission(me, mission);
+                }
+                continue;
+            }
+            let away = distance(self.center_coord_of(me), cell_coord(goal));
+            let foot = self.foot(me);
+            let still = !foot.is_driving && !foot.formation.is_some_and(|f| f.is_waiting);
+            if away <= THERE || (away <= NEAR && still && self.nav_com_of(me).is_none()) {
+                self.end_march(me);
+            } else if self.keep_together(me, false) {
                 if self.nav_com_of(me).is_some() {
                     self.assign_destination(me, None);
                 }
                 if self.missions(me).and_then(|m| m.queued.or(m.current)) != Some(Mission::Guard) {
                     self.assign_mission(me, Mission::Guard);
                 }
-                continue;
-            }
-            let away = distance(self.center_coord_of(me), cell_coord(goal));
-            let still = !self.foot(me).is_driving;
-            if away <= THERE || (away <= NEAR && still && self.nav_com_of(me).is_none()) {
-                self.end_march(me);
             } else if self.nav_com_of(me) != Some(Target::Cell(goal)) {
                 self.march_on(me, goal);
             }

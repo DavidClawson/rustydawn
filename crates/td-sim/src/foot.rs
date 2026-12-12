@@ -93,6 +93,9 @@ pub struct Foot {
     /// see [`crate::march`]).
     #[serde(default)]
     pub march: Option<CellNumber>,
+    /// Going there as one of a group (see [`crate::formation`]).
+    #[serde(default)]
+    pub formation: Option<crate::formation::Formation>,
 }
 
 impl Foot {
@@ -118,6 +121,7 @@ impl Foot {
             is_unloading: false,
             is_deploying: false,
             march: None,
+            formation: None,
         }
     }
 }
@@ -691,7 +695,7 @@ impl World {
             let mut maxrange = self
                 .weapon_range(object, 0)
                 .max(self.weapon_range(object, 1));
-            maxrange = self.closing_range(object, maxrange);
+            maxrange = self.closing_range(object, tar_com, maxrange);
             if let Target::Object(ObjectRef::Building(b)) = target {
                 let class = self.buildings[b].class();
                 maxrange += (i32::from(class.width) + i32::from(class.height)) * (0x100 / 4);
@@ -1081,7 +1085,8 @@ impl World {
                     }
                 }
                 let max_speed = u32::from(class.max_speed).min(MPH_LIGHT_SPEED);
-                let step = fixed_to_cardinal(max_speed, movespeed) as u16;
+                let step = fixed_to_cardinal(max_speed, movespeed);
+                let step = soldier.foot.kept_pace(step) as u16;
                 let soldier = &mut self.infantry[id];
                 soldier.coord = coord_move(
                     soldier.coord,

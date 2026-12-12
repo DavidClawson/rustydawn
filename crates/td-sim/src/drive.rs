@@ -606,8 +606,8 @@ impl World {
         // Every house's ground speed bias is 1 in a campaign; nothing carries
         // a flag (which halves the speed) outside multiplayer.
         let maxspeed = u32::from(class.max_speed).min(MPH_LIGHT_SPEED);
-        let mut actual = i32::from(unit.drive.speed_accum)
-            + fixed_to_cardinal(maxspeed, u32::from(unit.foot.speed)) as i32;
+        let speed = fixed_to_cardinal(maxspeed, u32::from(unit.foot.speed));
+        let mut actual = i32::from(unit.drive.speed_accum) + unit.foot.kept_pace(speed) as i32;
 
         if actual > PIXEL_LEPTON_W {
             let mut control = TRACK_CONTROL[unit.drive.track_number as usize];

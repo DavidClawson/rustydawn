@@ -107,7 +107,7 @@ fn hits(away: i32, reach: i32) -> i32 {
 }
 
 /// How far off [`HITS_ENOUGH`] shots still hit.
-fn near_enough(reach: i32) -> i32 {
+pub(crate) fn near_enough(reach: i32) -> i32 {
     let near = reach / 3;
     near + (reach - near) * (100 - HITS_ENOUGH) / (100 - HITS_AT_MOST)
 }
@@ -141,14 +141,23 @@ impl World {
     }
 
     /// How near an attacker goes, of the range it can fire from: with long
-    /// guns, to where most of its shots hit.
-    pub(crate) fn closing_range(&self, object: ObjectRef, range: i32) -> i32 {
+    /// guns, to where it does well against that enemy (see
+    /// [`crate::ranging`]); or if it's only ground, to where most of its
+    /// shots hit.
+    pub(crate) fn closing_range(
+        &self,
+        object: ObjectRef,
+        target: Option<Target>,
+        range: i32,
+    ) -> i32 {
         if self.is_rocketeer(object) {
             return range;
         }
         match self.weapon(object, 0) {
             Some(w) if self.rules.long_guns && flight(w) == Flight::Direct => {
-                range.min(near_enough(self.reach_of(object, w)))
+                let reach = self.reach_of(object, w);
+                let near = self.good_range_to(object, target, reach);
+                range.min(near.unwrap_or_else(|| near_enough(reach)))
             }
             _ => range,
         }
@@ -159,7 +168,7 @@ impl World {
         let Some(target) = target.filter(|_| self.rules.long_guns) else {
             return true;
         };
-        let range = self.closing_range(object, i32::MAX);
+        let range = self.closing_range(object, Some(target), i32::MAX);
         let reach = match target {
             Target::Object(o) => self.building_reach(o),
             Target::Cell(_) => 0,
@@ -279,7 +288,7 @@ mod tests {
         let target = Target::Object(ObjectRef::Unit(1));
         let before = world.rand.clone();
         assert_eq!(world.reach_of(me, gun), gun.range);
-        assert_eq!(world.closing_range(me, 1000), 1000);
+        assert_eq!(world.closing_range(me, Some(target), 1000), 1000);
         assert!(world.is_close_enough(me, Some(target)));
         assert_eq!(
             world.aim(me, gun, 0, target),
@@ -289,7 +298,9 @@ mod tests {
 
         world.rules.long_guns = true;
         assert_eq!(world.reach_of(me, gun), 2 * gun.range);
-        assert!(!world.is_close_enough(me, Some(target)));
+        // (Near enough to a light tank, which shoots back, but not to ground.)
+        assert!(world.is_close_enough(me, Some(target)));
+        assert!(!world.is_close_enough(me, Some(Target::Cell(1308))));
         let missed = (0..1000)
             .filter(|_| world.aim(me, gun, 0, target).1)
             .count();

@@ -95,7 +95,18 @@ impl World {
     /// What `weapon` does to `target` in a hundred shots, how many of which
     /// hit, and the ticks from one to the next.
     fn effect(&self, object: ObjectRef, weapon: &WeaponType, target: ObjectRef) -> (i64, i64, i64) {
-        let (attack, hits) = self.expected(object, weapon, target, self.away(object, target));
+        self.effect_from(object, weapon, target, self.away(object, target))
+    }
+
+    /// The same from `away`, wherever it is now.
+    pub(crate) fn effect_from(
+        &self,
+        object: ObjectRef,
+        weapon: &WeaponType,
+        target: ObjectRef,
+        away: i32,
+    ) -> (i64, i64, i64) {
+        let (attack, hits) = self.expected(object, weapon, target, away);
         let armor = self.max_strength_and_armor(target).1;
         let warhead = weapon.bullet().warhead;
         let attack = attack * self.armour_percent(target, object, warhead) / 100;

@@ -16,6 +16,11 @@
 //! td-sim's `rocket`): a click on one of them has him look all round again.
 //! With more than one kind selected, `F` goes from the drone to the flare to
 //! the watch.
+//!
+//! So are two orders the original hadn't, for any soldiers and vehicles:
+//! `Q` sends them to fight their way to the cell (see td-sim's `march`), and
+//! `E` sends them in formation (see td-sim's `formation`), with small marks
+//! where each would stand.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
@@ -38,7 +43,7 @@ use crate::map_camera::{MARKS_LAYER, MapCamera, MapSize, MapView};
 use crate::render::{MapRender, Settings, world_at};
 use crate::sidebar::Sidebar;
 
-/// Something `F` aims.
+/// Something a key aims, for the next click on the map.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum Aimed {
     Drone(DroneKind),
@@ -46,6 +51,9 @@ pub enum Aimed {
     Flare,
     /// Where rocket soldiers watch.
     Watch,
+    /// Where to fight their way to, each at its own pace or in formation.
+    March,
+    Form,
 }
 
 /// Aiming a flare, a drone, or where to watch.
@@ -64,7 +72,24 @@ impl FlareAim {
             Aimed::Drone(kind) => world.drone_sender(kind, cell).is_some(),
             Aimed::Flare => world.flare_launcher(cell).is_some(),
             Aimed::Watch => world.bounds.contains(i32::from(cell)),
+            Aimed::March | Aimed::Form => world.marchers().iter().any(|&o| world.may_go(o, cell)),
         }
+    }
+
+    /// The order that sends what's being aimed to the cell.
+    pub fn order(&self, cell: CellNumber) -> Command {
+        match self.what {
+            Aimed::Drone(kind) => Command::Drone(kind, cell),
+            Aimed::Flare => Command::Flare(cell),
+            Aimed::Watch => Command::Watch(cell),
+            Aimed::March => Command::March(cell),
+            Aimed::Form => Command::Form(cell),
+        }
+    }
+
+    /// Sending soldiers and vehicles off: the radar takes the click too.
+    pub fn sends_off(&self) -> bool {
+        self.active && matches!(self.what, Aimed::March | Aimed::Form)
     }
 }
 
@@ -246,25 +271,27 @@ fn aim(
     if playing && lookouts(&game.world).next().is_some() {
         can.push(Aimed::Watch);
     }
-    if can.is_empty() {
+    let movers = playing && !game.world.marchers().is_empty();
+    if can.is_empty() && !movers {
         aim.active = false;
         if playing && keys.just_pressed(KeyCode::KeyF) && !night {
             info!("flares are for the night: press L first");
         }
         return;
     }
-    // The armed drones have keys of their own.
-    for (key, kind) in [
-        (KeyCode::KeyR, DroneKind::Attack),
-        (KeyCode::KeyG, DroneKind::Bomber),
+    // The armed drones have keys of their own, and so have orders to go.
+    for (key, what, may) in [
+        (KeyCode::KeyR, Aimed::Drone(DroneKind::Attack), drones),
+        (KeyCode::KeyG, Aimed::Drone(DroneKind::Bomber), drones),
+        (KeyCode::KeyQ, Aimed::March, movers),
+        (KeyCode::KeyE, Aimed::Form, movers),
     ] {
-        let what = Aimed::Drone(kind);
-        if drones && keys.just_pressed(key) {
+        if may && keys.just_pressed(key) {
             aim.active = !(aim.active && aim.what == what);
             aim.what = what;
             return;
         }
-        if drones && aim.active && aim.what == what && !keys.just_pressed(KeyCode::KeyF) {
+        if may && aim.active && aim.what == what && !keys.just_pressed(KeyCode::KeyF) {
             can = vec![what];
         }
     }
@@ -293,11 +320,7 @@ fn aim(
         return;
     };
     if aim.can_reach(&game.world, cell) {
-        game.pending.push(match aim.what {
-            Aimed::Drone(kind) => Command::Drone(kind, cell),
-            Aimed::Flare => Command::Flare(cell),
-            Aimed::Watch => Command::Watch(cell),
-        });
+        game.pending.push(aim.order(cell));
         if !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
             aim.active = false;
         }
@@ -318,6 +341,19 @@ fn draw_reach(aim: Res<FlareAim>, game: Res<Game>, map_size: Res<MapSize>, mut g
         );
         world_at(pixel, &world.bounds, map_size.0)
     };
+    if aim.active
+        && aim.what == Aimed::Form
+        && let Some(cell) = aim.over.filter(|&c| aim.can_reach(world, c))
+    {
+        // A small square where each would stand.
+        let places = world.places(&world.marchers(), cell);
+        let spots: std::collections::BTreeSet<_> = places.iter().map(|p| p.1).collect();
+        for spot in spots {
+            let at = place(td_sim::coord::cell_coord(spot));
+            let colour = Color::srgba(1.0, 1.0, 1.0, 0.45);
+            gizmos.rect_2d(Isometry2d::from_translation(at), Vec2::splat(8.0), colour);
+        }
+    }
     let mut circles = Vec::new();
     if aim.active
         && let Aimed::Drone(kind) = aim.what
@@ -356,7 +392,7 @@ fn draw_reach(aim: Res<FlareAim>, game: Res<Game>, map_size: Res<MapSize>, mut g
         // The eighth of a turn to each side that they sweep.
         for i in lookouts(world) {
             let at = place(world.center_coord_of(ObjectRef::Infantry(i)));
-            let way = if aim.active {
+            let way = if aim.active && aim.what == Aimed::Watch {
                 let Some(cell) = aim.over else { continue };
                 let to = place(td_sim::coord::cell_coord(cell)) - at;
                 if to.length() < CELL_PIXELS as f32 / 2.0 {
@@ -371,7 +407,16 @@ fn draw_reach(aim: Res<FlareAim>, game: Res<Game>, map_size: Res<MapSize>, mut g
             } else {
                 continue;
             };
-            let colour = Color::srgba(0.7, 1.0, 0.8, if aim.active { 0.6 } else { 0.3 });
+            let colour = Color::srgba(
+                0.7,
+                1.0,
+                0.8,
+                if aim.active && aim.what == Aimed::Watch {
+                    0.6
+                } else {
+                    0.3
+                },
+            );
             let reach = td_sim::fog::ROCKET_BEAM_CELLS as f32 * CELL_PIXELS as f32;
             let eighth = std::f32::consts::FRAC_PI_4;
             let edge = |turn: f32| Rot2::radians(turn) * way * reach;

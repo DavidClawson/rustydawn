@@ -280,6 +280,9 @@ fn update_cursor(
     let cursor = match *ending {
         Ending::Playing => match (scroll.cursor, spot, pixel) {
             (Some((facing, can)), _, _) => Shape::Scroll(facing, can),
+            (None, Some(RadarSpot::Cell(_)), _) if flare_aim.sends_off() => {
+                Shape::Small(Cursor::CanAttack)
+            }
             (None, Some(RadarSpot::Cell(cell)), _) => {
                 if game.world.selection.is_empty() {
                     Shape::Radar(!sidebar.view.radar.zoomed)
@@ -290,7 +293,10 @@ fn update_cursor(
             (None, Some(RadarSpot::Edge), _) => Shape::Click(Cursor::Normal),
             (None, None, Some(pixel)) if flare_aim.active => {
                 let cell = crate::flares::cell_at(&game.world, pixel);
-                Shape::Flare(flare_aim.can_reach(&game.world, cell))
+                match flare_aim.can_reach(&game.world, cell) {
+                    true if flare_aim.sends_off() => Shape::Click(Cursor::CanAttack),
+                    can => Shape::Flare(can),
+                }
             }
             (None, None, Some(pixel)) => {
                 // Ctrl: force fire.

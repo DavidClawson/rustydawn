@@ -73,6 +73,8 @@ pub enum Order {
     Move(CellNumber),
     /// Go there, and fight what's met on the way (see [`crate::march`]).
     March(CellNumber),
+    /// The same, all those told so together (see [`crate::formation`]).
+    Form(CellNumber),
     Attack(ObjectRef),
     /// Stand here, and shoot at what comes in reach.
     Hold,
@@ -187,7 +189,17 @@ impl World {
         };
         let event = match order {
             Order::Move(cell) => mission(Mission::Move, None, Some(Target::Cell(cell))),
-            Order::March(cell) => Event::March { whom: object, cell },
+            Order::March(cell) => Event::March {
+                whom: object,
+                cell,
+                formation: None,
+            },
+            // (On its own, that's all there is to it: see `send_fighting`.)
+            Order::Form(cell) => Event::March {
+                whom: object,
+                cell,
+                formation: None,
+            },
             Order::Attack(enemy) => {
                 // (Nor can they aim at what they don't know of.)
                 if !self.exists(enemy) || !self.house_knows(house, enemy) {

@@ -2811,3 +2811,26 @@ are parked in `docs/IDEAS.md` until one is taken up.
   turns its hull to its target.
   - Checked against the DLL with every extra off: 3 test maps and SCG05EA, for
     600 ticks.
+- **Range by enemy (2026-12-12):** part of `--long-guns` (td-sim `ranging`).
+  An attacker picks its distance by whom it's after, instead of always where
+  75 in 100 of its shots hit.
+  - One side with it and one without, the same force and brain, on layouts it
+    wasn't tuned on: it wins 56 to 61 in 100 by day, 52 to 57 at night.
+  - The first version won as often, but let riflemen stop just out of reach
+    of tanks' tracks: they beat light and medium tanks 100 and 90 to 10. Only
+    `bench --duels` showed it, as in the league both sides have the same
+    force. Now each unit's mean is within 5 points of before. (A light tank
+    against a Mammoth fell from 87 to 56, bikes against light tanks from 32
+    to 2.)
+- **Attack-move and formation (2026-12-12):** `Q` and `E` (commands `march`
+  and `form`; td-sim `march`, `formation`). Nothing runs unless it's ordered.
+  - Each of a group has its own place, on ground that can be walked to from
+    the goal: tanks, then other armed vehicles, soldiers, and those who fight
+    from afar or not at all. Whoever is ahead slows down, then waits.
+  - Its pace goes by how fast each really is on that ground: tracks do 45% of
+    their listed speed in the open, soldiers all of it.
+  - 15 of all sorts sent across campaign maps, at least 15 cells: as many
+    arrive as with a plain move, half as strung out (10 cells, not 18), in
+    1.3 times the time. At first it was 1.6: those in front stopped in passes.
+  - A brain that does only this, "Formation", leads the league under every set
+    of rules.

@@ -771,6 +771,7 @@ fn radar_input(
     mut sidebar: ResMut<Sidebar>,
     mut game: ResMut<Game>,
     ending: Res<crate::ending::Ending>,
+    mut aim: ResMut<crate::flares::FlareAim>,
 ) {
     let left = mouse.just_pressed(MouseButton::Left);
     let right = mouse.just_pressed(MouseButton::Right);
@@ -788,6 +789,11 @@ fn radar_input(
     let Some(RadarSpot::Cell(cell)) = sidebar.radar_spot(&game.world, cursor) else {
         return;
     };
+    if left && aim.sends_off() {
+        game.pending.push(aim.order(cell));
+        aim.active = false;
+        return;
+    }
     if !game.world.selection.is_empty() {
         if left {
             let (action, object) = radar_action(&mut game.world, cell);

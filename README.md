@@ -69,6 +69,12 @@ soldiers selected, a click on a transport sends them aboard; with only the
 transport selected, a click on it lets them out. With nothing selected, a
 click on an enemy shows its health.
 
+Two orders the original didn't have: press `Q` and click, and the selected
+soldiers and vehicles go there, fighting whoever they meet on the way; press
+`E` and click, and they do so in formation, at the pace of the slowest, tanks
+in front and artillery behind. Small squares show where each will stand. Both
+work on the radar too.
+
 `--video FILE.mp4` records a film of a game played from a command log
 (`--commands`), 1920×1080 at 60 pictures a second with the game's sounds and no
 music; `--video-path` moves the camera, zooms and cuts (`--help` says how). It
