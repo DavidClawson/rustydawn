@@ -9,6 +9,9 @@
 //! and the air strike cursor shows where a flare can go. A left click sends
 //! the nearest ready one's flare there (Shift+click to keep aiming); a
 //! right click, Escape or `F` again stops.
+//!
+//! A drone team's drone is aimed the same way, day or night (see td-sim's
+//! `drone`). With both kinds selected, `F` goes from the drone to the flare.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
@@ -29,10 +32,23 @@ use crate::map_camera::{MapCamera, MapSize, MapView};
 use crate::render::world_at;
 use crate::sidebar::Sidebar;
 
-/// Aiming a flare.
+/// Aiming a flare, or a drone.
 #[derive(Resource, Default)]
 pub struct FlareAim {
     pub active: bool,
+    /// It's a drone.
+    pub drone: bool,
+}
+
+impl FlareAim {
+    /// Whether one of the selected can send what's being aimed to the cell.
+    pub fn can_reach(&self, world: &World, cell: CellNumber) -> bool {
+        if self.drone {
+            world.drone_sender(cell).is_some()
+        } else {
+            world.flare_launcher(cell).is_some()
+        }
+    }
 }
 
 pub struct FlaresPlugin;
@@ -106,6 +122,16 @@ fn launchers(world: &World) -> impl Iterator<Item = ObjectRef> + '_ {
         .filter(move |&o| world.can_flare(o) && world.owner_of(o) == Some(player))
 }
 
+/// The player's selected drone teams.
+fn drone_teams(world: &World) -> impl Iterator<Item = ObjectRef> + '_ {
+    let player = world.scenario.player;
+    world
+        .selection
+        .iter()
+        .copied()
+        .filter(move |&o| world.is_drone_team(o) && world.owner_of(o) == Some(player))
+}
+
 /// The cell under the cursor, if it is over the map.
 pub(crate) fn cell_at(world: &World, pixel: Vec2) -> CellNumber {
     let x = world.bounds.x + (pixel.x as i32) / CELL_PIXELS as i32;
@@ -131,16 +157,30 @@ fn aim(
 ) {
     let playing = ending.is_playing() && game.world.game_over.is_none();
     let night = lighting.mode != Lighting::Off || game.world.rules.is_night();
-    let able = playing && night && launchers(&game.world).next().is_some();
-    if !able {
+    let flares = playing && night && launchers(&game.world).next().is_some();
+    let drones = playing && drone_teams(&game.world).next().is_some();
+    if !flares && !drones {
         aim.active = false;
         if playing && keys.just_pressed(KeyCode::KeyF) && !night {
             info!("flares are for the night: press L first");
         }
         return;
     }
+    if aim.active && !(if aim.drone { drones } else { flares }) {
+        aim.active = false;
+    }
     if keys.just_pressed(KeyCode::KeyF) {
-        aim.active = !aim.active;
+        *aim = match (aim.active, aim.drone) {
+            (false, _) => FlareAim {
+                active: true,
+                drone: drones,
+            },
+            (true, true) => FlareAim {
+                active: flares,
+                drone: false,
+            },
+            (true, false) => FlareAim::default(),
+        };
         return;
     }
     if !aim.active {
@@ -163,8 +203,12 @@ fn aim(
         return;
     };
     let cell = cell_at(&game.world, pixel);
-    if game.world.flare_launcher(cell).is_some() {
-        game.pending.push(Command::Flare(cell));
+    if aim.can_reach(&game.world, cell) {
+        game.pending.push(if aim.drone {
+            Command::Drone(cell)
+        } else {
+            Command::Flare(cell)
+        });
         if !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
             aim.active = false;
         }
@@ -173,21 +217,42 @@ fn aim(
 
 /// While aiming, a faint circle round each launcher: how far its flare
 /// reaches, white when ready, red while it reloads, with a small clock on
-/// the unit showing how far it has reloaded.
+/// the unit showing how far it has reloaded. A drone team's the same; and
+/// with a drone selected, the circle it can't leave.
 fn draw_reach(aim: Res<FlareAim>, game: Res<Game>, map_size: Res<MapSize>, mut gizmos: Gizmos) {
-    if !aim.active {
-        return;
-    }
     let world = &game.world;
-    let radius = FLARE_RANGE as f32 * PIXELS;
-    for object in launchers(world) {
+    let mut circles = Vec::new();
+    if aim.active && aim.drone {
+        circles.extend(drone_teams(world).map(|o| {
+            let left = match o {
+                ObjectRef::Infantry(i) => world.infantry[i].pilot.ready,
+                _ => 0,
+            };
+            (o, td_sim::drone::REACH, left, td_sim::drone::REBUILD)
+        }));
+    } else if aim.active {
+        circles.extend(launchers(world).map(|o| {
+            let left = world.frame + world.flare_reload_left(o);
+            (o, FLARE_RANGE, left, FLARE_RELOAD)
+        }));
+    } else {
+        circles.extend(world.selection.iter().filter_map(|&o| match o {
+            ObjectRef::Aircraft(i) => {
+                let team = ObjectRef::Infantry(world.team_of_drone(i)?);
+                Some((team, td_sim::drone::REACH, 0, 1))
+            }
+            _ => None,
+        }));
+    }
+    for (object, range, ready, reload) in circles {
+        let radius = range as f32 * PIXELS;
         let coord = world.center_coord_of(object);
         let pixel = Vec2::new(
             f32::from(coord_x(coord)) * PIXELS,
             f32::from(coord_y(coord)) * PIXELS,
         );
         let at = Isometry2d::from_translation(world_at(pixel, &world.bounds, map_size.0));
-        let left = world.flare_reload_left(object);
+        let left = ready.saturating_sub(world.frame);
         if left == 0 {
             gizmos
                 .circle_2d(at, radius, Color::srgba(1.0, 1.0, 1.0, 0.55))
@@ -198,7 +263,7 @@ fn draw_reach(aim: Res<FlareAim>, game: Res<Game>, map_size: Res<MapSize>, mut g
                 .resolution(96);
             // How far it has reloaded, as a small clock round the unit
             // filling clockwise from the top, like the sidebar's.
-            let done = 1.0 - left as f32 / FLARE_RELOAD as f32;
+            let done = 1.0 - left as f32 / reload as f32;
             let angle = std::f32::consts::TAU * done;
             let ring = 14.0;
             gizmos

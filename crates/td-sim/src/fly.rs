@@ -73,6 +73,10 @@ pub fn read_ini(ini: &Profile, world: &mut World) {
         let Some(class) = tokens.next().and_then(AircraftType::from_name) else {
             continue;
         };
+        // (A drone comes from its team.)
+        if class.is_drone() {
+            continue;
+        }
         // `new AircraftClass`: a heap slot, then the constructor's lemon roll.
         let Ok(id) = world
             .aircraft
@@ -166,7 +170,7 @@ impl World {
     /// stays).
     ///
     /// port: FLY.CPP FlyClass::Physics
-    fn aircraft_physics(&mut self, id: usize) -> bool {
+    pub(crate) fn aircraft_physics(&mut self, id: usize) -> bool {
         let a = &mut self.aircraft[id];
         if a.speed_add == 0 {
             return false;
@@ -199,6 +203,11 @@ impl World {
     /// port: AIRCRAFT.CPP AircraftClass::AI, TECHNO.CPP TechnoClass::AI
     pub(crate) fn aircraft_ai(&mut self, id: usize) {
         let object = ObjectRef::Aircraft(id);
+        // Not in the original.
+        if self.aircraft[id].drone.is_some() {
+            self.drone_ai(id);
+            return;
+        }
         if !self.aircraft[id].is_landing && !self.aircraft[id].is_taking_off {
             self.commence(object);
         }
@@ -345,6 +354,10 @@ impl World {
     /// port: AIRCRAFT.CPP AircraftClass::Enter_Idle_Mode
     pub(crate) fn aircraft_enter_idle_mode(&mut self, id: usize) {
         let object = ObjectRef::Aircraft(id);
+        if self.is_drone(object) {
+            self.drone_stops(id);
+            return;
+        }
         let a = &self.aircraft[id];
         let class = a.class();
         let loaner = a.is_a_loaner;
@@ -1472,7 +1485,9 @@ impl World {
             }
             self.death_announcement(object, None);
             let coord = self.aircraft[id].target_coord();
-            if coord & 0xC000_C000 == 0 {
+            if self.is_drone(object) {
+                self.drone_breaks(coord);
+            } else if coord & 0xC000_C000 == 0 {
                 self.create_anim(ANIM_FBALL1, coord, 0, 1);
             }
             self.delete_aircraft(id);
@@ -1511,6 +1526,7 @@ impl World {
     /// port: AIRCRAFT.CPP AircraftClass::~AircraftClass, AircraftClass::operator
     /// delete
     pub(crate) fn delete_aircraft(&mut self, id: usize) {
+        self.drone_lost(id);
         while let Some(passenger) = self.aircraft_detach_object(id) {
             self.delete_limbo_object(passenger);
         }

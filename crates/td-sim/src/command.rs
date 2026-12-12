@@ -94,6 +94,9 @@ pub enum Command {
     /// Not in the original: the nearest selected unit that can sends a
     /// flare up over the cell (see [`crate::flare`]).
     Flare(CellNumber),
+    /// Not in the original: a selected drone team sends its drone to look at
+    /// the cell (see [`crate::drone`]).
+    Drone(CellNumber),
     /// Force fire (Ctrl and a left click) on a cell: `fire CELL`.
     Fire(CellNumber),
     /// Force fire on an object, anyone's: `fire KIND ID`.
@@ -148,6 +151,7 @@ impl World {
                 self.select_object(object);
             }
             Command::Flare(cell) => self.fire_flare(cell),
+            Command::Drone(cell) => self.send_drone(cell),
             Command::Rules(rules) => self.set_rules(rules),
             Command::ClearSelection => {
                 // Unselected, each spills less: its overlap is marked again.
@@ -261,6 +265,16 @@ impl World {
         if !mine || !self.can_player_move(object) {
             return Action::None;
         }
+        // Not in the original: a drone goes over anything, seen or not.
+        if let ObjectRef::Aircraft(i) = object
+            && self.is_drone(object)
+        {
+            return if self.drone_may_go(i, cell) {
+                Action::Move
+            } else {
+                Action::NoMove
+            };
+        }
         if self.can_enter_cell(object, i32::from(cell)) > MoveType::Cloak {
             return Action::NoMove;
         }
@@ -309,7 +323,7 @@ impl World {
                 coord,
             });
         }
-        let aircraft = matches!(object, ObjectRef::Aircraft(_));
+        let aircraft = matches!(object, ObjectRef::Aircraft(_)) && !self.is_drone(object);
         if !aircraft || self.cells[usize::from(cell)].is_visible(player) {
             self.player_assign_mission(object, Mission::Move, None, Some(Target::Cell(cell)));
         }
@@ -517,6 +531,9 @@ impl World {
                 }
                 self.assign_destination(whom, None);
                 self.assign_target(whom, None);
+                if let ObjectRef::Infantry(i) = whom {
+                    self.recall_drone(i);
+                }
                 self.enter_idle_mode(whom);
             }
             Event::Scatter(whom) => {
@@ -833,7 +850,7 @@ impl CommandLog {
                 "guard" => Command::Guard,
                 "stop" => Command::Stop,
                 "scatter" => Command::Scatter,
-                "move" | "flare" => {
+                "move" | "flare" | "drone" => {
                     let cell = words
                         .next()
                         .and_then(|w| w.parse::<CellNumber>().ok())
@@ -841,6 +858,8 @@ impl CommandLog {
                         .ok_or_else(|| fail("expected a cell number"))?;
                     if verb == "flare" {
                         Command::Flare(cell)
+                    } else if verb == "drone" {
+                        Command::Drone(cell)
                     } else {
                         Command::Move(cell)
                     }
@@ -891,6 +910,7 @@ impl fmt::Display for Command {
             Command::Scatter => f.write_str("scatter"),
             Command::Move(cell) => write!(f, "move {cell}"),
             Command::Flare(cell) => write!(f, "flare {cell}"),
+            Command::Drone(cell) => write!(f, "drone {cell}"),
             Command::Fire(cell) => write!(f, "fire {cell}"),
             Command::Rules(rules) => {
                 let words = rules.words();

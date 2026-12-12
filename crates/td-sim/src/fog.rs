@@ -542,6 +542,9 @@ impl World {
     /// and the next cells. At night, half that (three quarters with
     /// goggles), except for buildings while their house has the power.
     fn fog_sight(&self, object: ObjectRef) -> (u8, u8) {
+        if self.is_drone(object) {
+            return (crate::drone::SIGHT, crate::drone::SIGHT);
+        }
         let sight = match object {
             ObjectRef::Unit(i) => self.units[i].class().sight_range,
             ObjectRef::Infantry(i) => self.infantry[i].class().sight_range,

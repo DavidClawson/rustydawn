@@ -532,7 +532,8 @@ impl Form {
             for t in &UNITS {
                 all.push((full_name(ui, t.name, t.full_name), t.name));
             }
-            for t in &AIRCRAFT {
+            // (A drone comes with its team.)
+            for t in AIRCRAFT.iter().filter(|a| !a.is_drone()) {
                 all.push((full_name(ui, t.name, t.full_name), t.name));
             }
             // Those that share a name (the civilians) go by the game's own.

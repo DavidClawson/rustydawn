@@ -115,7 +115,7 @@ enum Shape {
     Scroll(u8, bool),
     Radar(bool),
     Small(Cursor),
-    /// Aiming a flare: the air strike cursor where one can go, and the
+    /// Aiming a flare or a drone: the air strike cursor where one can go, and the
     /// crossed-out arrow where none can.
     Flare(bool),
 }
@@ -298,7 +298,7 @@ fn update_cursor(
             (None, Some(RadarSpot::Edge), _) => Shape::Click(Cursor::Normal),
             (None, None, Some(pixel)) if flare_aim.active => {
                 let cell = crate::flares::cell_at(&game.world, pixel);
-                Shape::Flare(game.world.flare_launcher(cell).is_some())
+                Shape::Flare(flare_aim.can_reach(&game.world, cell))
             }
             (None, None, Some(pixel)) => {
                 // Ctrl: force fire.

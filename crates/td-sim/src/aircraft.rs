@@ -164,6 +164,9 @@ pub struct Aircraft {
     pub door: Door,
     /// The rotor's frame.
     pub stage: Stage,
+    /// Not in the original: what a drone has (see [`crate::drone`]).
+    #[serde(default)]
+    pub drone: Option<crate::drone::Drone>,
 }
 
 impl Aircraft {
@@ -200,6 +203,7 @@ impl Aircraft {
             is_taking_off: false,
             door: Door::default(),
             stage: Stage::default(),
+            drone: None,
         }
     }
 
@@ -220,7 +224,9 @@ impl Aircraft {
     ///
     /// port: AIRCRAFT.CPP AircraftClass::In_Which_Layer (true for LAYER_GROUND)
     pub fn is_on_ground_layer(&self) -> bool {
-        !self.class().is_fixed_wing && self.altitude < FLIGHT_LEVEL - FLIGHT_LEVEL / 3
+        !self.class().is_fixed_wing
+            && self.drone.is_none()
+            && self.altitude < FLIGHT_LEVEL - FLIGHT_LEVEL / 3
     }
 
     /// The body's frame: by its facing, an Orca at speed tilted forward, a

@@ -7,8 +7,8 @@
 //! harvesting or recoiling, and doors are shut.
 
 use td_data::{
-    BSTATE_ACTIVE, BSTATE_AUX1, BSTATE_AUX2, BSTATE_CONSTRUCTION, BSTATE_IDLE, DO_STAND_READY,
-    DO_WALK,
+    BSTATE_ACTIVE, BSTATE_AUX1, BSTATE_AUX2, BSTATE_CONSTRUCTION, BSTATE_IDLE, DO_STAND_GUARD,
+    DO_STAND_READY, DO_WALK,
 };
 
 use crate::aircraft::{Aircraft, FLIGHT_LEVEL};
@@ -537,8 +537,15 @@ pub fn infantry_sprite(i: &Infantry, frame: u32) -> Sprite {
     {
         doit = DO_WALK;
     }
+    let mut stage = i32::from(i.stage.stage);
+    // Not in the original: a drone team throwing its drone up, or flying it.
+    if let Some((does, step)) = i.pilot.pose(frame)
+        && matches!(doit, DO_STAND_READY | DO_STAND_GUARD)
+    {
+        (doit, stage) = (does, step);
+    }
     let control = class.do_controls[doit];
-    let mut shapenum = i32::from(i.stage.stage) % i32::from(control.count.max(1));
+    let mut shapenum = stage % i32::from(control.count.max(1));
     if control.jump != 0 {
         shapenum += i32::from(facenum) * i32::from(control.jump);
     }

@@ -34,13 +34,11 @@ mod expansion;
 /// The numbers of the game's strings.
 pub mod text;
 
-pub use aircraft::AIRCRAFT;
 pub use buildings::BUILDINGS;
 pub use expansion::{
-    AIMED_ROCKET, ANIMS, BULLETS, BURST_EVERY, EA_UNITS, SIDEARM, SNAP_ROCKET, SOUND_EFFECTS,
-    UNITS, WEAPONS,
+    AIMED_ROCKET, AIRCRAFT, ANIMS, BULLETS, BURST_EVERY, EA_UNITS, INFANTRY, SIDEARM, SNAP_ROCKET,
+    SOUND_EFFECTS, UNITS, WEAPONS,
 };
-pub use infantry::INFANTRY;
 pub use overlays::OVERLAYS;
 pub use smudges::SMUDGES;
 pub use sounds::{SPEECH, VOC_BUILD_SELECT};
@@ -1365,7 +1363,7 @@ mod tests {
 
     #[test]
     fn infantry_table_is_indexed_by_infantry_number() {
-        assert_eq!(INFANTRY.len(), 20); // INFANTRY_COUNT
+        assert_eq!(infantry::INFANTRY.len(), 20); // INFANTRY_COUNT
         for (i, inf) in INFANTRY.iter().enumerate() {
             assert_eq!(usize::try_from(inf.id).unwrap(), i, "{}", inf.name);
             assert_eq!(inf.do_controls.len(), DO_COUNT, "{}", inf.name);

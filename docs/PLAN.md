@@ -2508,6 +2508,26 @@ are parked in `docs/IDEAS.md` until one is taken up.
     stop to fight what they meet first, and win 15 in 100, not 26.
   - With the option off, 17 games play out as before, and 72 of 73 test maps
     match the DLL for 1,000 ticks.
+- **Spotter drone (2026-12-12),** with New Units, for either side (td-sim
+  `drone`): an answer to rocket soldiers hidden in the dark.
+  - The drone team is two soldiers but one to the game: $400, from mission 5,
+    strength 50, unarmed, sees 2 cells. One throws the drone, the other flies
+    it.
+  - `F` aims it, as for flares (with both selected, `F` goes from one to the
+    other); `drone CELL` in a command log. The drone can also be selected and
+    sent with a click. It goes up to 14 cells from the team and sees 5 cells
+    round it, day or night; at night, as a round patch of thermal sight.
+  - Its battery lasts 60 seconds. It then comes home, takes 10 seconds for
+    another and goes back by itself. Walking, or Stop, brings it home. If the
+    team dies, it falls.
+  - Soldiers' and vehicles' rockets can't hit it. Rifles and machine guns can,
+    and shoot at it when there's nobody else to shoot at; so can SAM sites and
+    advanced guard towers. Another takes 60 seconds to make.
+  - The computer doesn't build or fly them yet, and they have no sounds of
+    their own.
+  - Checked: 28 campaign missions play out as before, with the options off, with
+    Long Guns, night and suppression, and with New Units and fog.
+    All 73 test maps match the DLL through tick 300.
 - **Mission kills (2026-12-12),** with Long Guns, on both sides (td-sim
   `stuck`): a rocket, tank shell or artillery hit that a vehicle survives may
   stop it for good. Bullets never do.

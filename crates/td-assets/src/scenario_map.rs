@@ -163,7 +163,8 @@ impl TheaterArt {
         // (Those the original never had are made below, with the palette.)
         let ea_units = UNITS.iter().filter(|u| !u.is_new());
         let mut units = objects(ea_units.map(|u| format!("{}.SHP", u.name)).collect())?;
-        let infantry = objects(INFANTRY.iter().map(|i| format!("{}.SHP", i.name)).collect())?;
+        let ea_infantry = INFANTRY.iter().filter(|i| !i.is_new());
+        let mut infantry = objects(ea_infantry.map(|i| format!("{}.SHP", i.name)).collect())?;
         let mut extras = objects(vec![
             "WAKE.SHP".into(),
             "WEAP2.SHP".into(),
@@ -178,7 +179,8 @@ impl TheaterArt {
             extras.next().flatten(),
         );
         let anims = objects(ANIMS.iter().map(|a| format!("{}.SHP", a.name)).collect())?;
-        let aircraft = objects(AIRCRAFT.iter().map(|a| format!("{}.SHP", a.name)).collect())?;
+        let ea_aircraft = AIRCRAFT.iter().filter(|a| !a.is_new());
+        let mut aircraft = objects(ea_aircraft.map(|a| format!("{}.SHP", a.name)).collect())?;
         let mut rotors = objects(vec!["RROTOR.SHP".into(), "LROTOR.SHP".into()])?.into_iter();
         let rotors = [rotors.next().flatten(), rotors.next().flatten()];
         // Invisible projectiles have no art to load.
@@ -205,6 +207,12 @@ impl TheaterArt {
         let palette = Palette::from_bytes(&data.read(&pal_name)?).context(pal_name)?;
         for unit in UNITS.iter().filter(|u| u.is_new()) {
             units.push(crate::expansion::shape(unit.name, &palette));
+        }
+        for soldier in INFANTRY.iter().filter(|i| i.is_new()) {
+            infantry.push(crate::expansion::shape(soldier.name, &palette));
+        }
+        for craft in AIRCRAFT.iter().filter(|a| a.is_new()) {
+            aircraft.push(crate::expansion::shape(craft.name, &palette));
         }
         let shadow = unit_shadow(&palette);
         let shroud = match data.try_read("SHADOW.SHP")? {
@@ -899,7 +907,13 @@ fn selected_draws(map: &World, art: &TheaterArt, object: ObjectRef, push: &mut i
         ObjectRef::Infantry(i) => {
             let f = &map.infantry[i];
             y -= 6;
-            (10, 10, f.class().strength, f.strength)
+            // (The drone team is two, side by side.)
+            let (w, h) = if f.class().is_drone_team() {
+                (18, 18)
+            } else {
+                (10, 10)
+            };
+            (w, h, f.class().strength, f.strength)
         }
         ObjectRef::Building(i) => {
             let b = &map.buildings[i];
@@ -1023,6 +1037,19 @@ fn pips(map: &World, object: ObjectRef) -> Vec<u16> {
             .collect();
     }
     let (count, max) = match object {
+        // Not in the original: a drone's battery, and how far its team has
+        // got with the next one.
+        ObjectRef::Aircraft(i) if map.aircraft[i].drone.is_some() => {
+            let low = map.aircraft[i].drone.as_ref().map_or(0, |d| d.low);
+            let left = low.saturating_sub(map.frame);
+            ((left * 5).div_ceil(td_sim::drone::BATTERY), 5)
+        }
+        ObjectRef::Infantry(i) if map.infantry[i].class().is_drone_team() => {
+            let pilot = &map.infantry[i].pilot;
+            let wait = pilot.ready.saturating_sub(map.frame);
+            let done = 5 - (wait * 5).div_ceil(td_sim::drone::REBUILD).min(5);
+            (if pilot.drone.is_some() { 0 } else { done }, 5)
+        }
         ObjectRef::Unit(i) if map.units[i].class().name == "HARV" => {
             // FULL_LOAD_CREDITS / 100.
             const MAX: u32 = 7;

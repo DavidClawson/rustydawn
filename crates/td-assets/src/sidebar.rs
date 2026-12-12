@@ -176,7 +176,7 @@ impl SidebarArt {
         for u in units().filter(|u| !u.is_new()) {
             add(BuildKind::Unit, u.id, u.name);
         }
-        for i in td_data::INFANTRY.iter() {
+        for i in td_data::INFANTRY.iter().filter(|i| !i.is_new()) {
             add(BuildKind::Infantry, i.id, i.name);
         }
         for a in td_data::AIRCRAFT.iter().filter(|a| a.is_buildable) {
@@ -189,6 +189,12 @@ impl SidebarArt {
             let icon = crate::expansion::icon(u.name, u.full_name, font.as_ref(), palette);
             if let Some(shape) = icon {
                 cameos.push((BuildKind::Unit, u.id, shape));
+            }
+        }
+        for i in td_data::INFANTRY.iter().filter(|i| i.is_new()) {
+            let icon = crate::expansion::icon(i.name, i.full_name, font.as_ref(), palette);
+            if let Some(shape) = icon {
+                cameos.push((BuildKind::Infantry, i.id, shape));
             }
         }
         Ok(Self { cameos, ..art })

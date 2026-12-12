@@ -101,13 +101,16 @@ rocket or shell that doesn't destroy a vehicle may still stop it: it stays
 there smoking, its gun still working, and whoever it carried gets out, until an
 engineer is sent to it. It brings the long sight with it.
 `--new-units` adds units the original never had, with art and sounds of their
-own (in [`expansion/`](expansion/README.md)), all GDI's: the Abrams, from
+own (in [`expansion/`](expansion/README.md)). GDI has the Abrams, from
 mission 9, with a machine gun beside its main gun for soldiers; and, from
 mission 7, two armoured trucks (MRAPs) that carry five soldiers, who get in
 and out at the back, and fire flares. One has a .50 machine gun, for light
 vehicles and soldiers; the other a grenade launcher, for soldiers close
-together. The map editor has them too, and a map made with them has them
-either way.
+together. Either side has, from mission 5, a drone team: two unarmed soldiers
+with a small drone that shows you the ground below it, by day or night, up to
+14 cells away. Select them, press `F` and click where it should go. Walking
+brings it home; rifles and machine guns can shoot it down. The map editor has
+them too, and a map made with them has them either way.
 `td-headless bench` fights thousands of battles without graphics, the
 computer against itself, and prints which units are worth their price (with
 `--long-guns` or `--night` too, and `--help` for the rest).

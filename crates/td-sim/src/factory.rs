@@ -91,6 +91,16 @@ impl Product {
         }
     }
 
+    /// Not one of EA's.
+    pub(crate) fn is_new(self) -> bool {
+        match self {
+            Product::Infantry(c) => c.is_new(),
+            Product::Unit(c) => c.is_new(),
+            Product::Building(_) => false,
+            Product::Aircraft(c) => c.is_new(),
+        }
+    }
+
     /// Its type number.
     pub fn id(self) -> i8 {
         match self {
@@ -336,7 +346,7 @@ impl World {
             return true;
         }
         // Not in the original: new units, if they're wanted.
-        if matches!(product, Product::Unit(c) if c.is_new()) && !self.rules.new_units {
+        if product.is_new() && !self.rules.new_units {
             return false;
         }
         let bit = |name: &str| {

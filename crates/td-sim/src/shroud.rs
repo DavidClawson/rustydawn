@@ -548,6 +548,10 @@ impl World {
                 self.sight_from(b.house, coord_cell(b.center_coord()), range, false);
                 return;
             }
+            ObjectRef::Aircraft(i) if self.is_drone(object) => {
+                let a = &self.aircraft[i];
+                (a.house, a.cell(), crate::drone::SIGHT)
+            }
             ObjectRef::Aircraft(i) if self.rules.aircraft_sight => {
                 let a = &self.aircraft[i];
                 (a.house, a.cell(), crate::fog::AIRCRAFT_SIGHT)

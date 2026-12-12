@@ -700,6 +700,11 @@ impl World {
         {
             return None;
         }
+        // Not in the original: a drone is a target of its own kind (see
+        // `drone_to_shoot`).
+        if self.is_drone(object) {
+            return None;
+        }
         let house = self.owner_of(me).expect("technos have owners");
         if self.is_ally(house, self.owner_of(object)) {
             return None;
@@ -1033,6 +1038,12 @@ impl World {
 
     /// The best target for the object.
     pub(crate) fn greatest_threat(&mut self, object: ObjectRef, threat: u16) -> Option<Target> {
+        self.ground_threat(object, threat)
+            .or_else(|| self.drone_to_shoot(object))
+    }
+
+    /// The best target for the object, as in the original: not a drone.
+    fn ground_threat(&mut self, object: ObjectRef, threat: u16) -> Option<Target> {
         match object {
             ObjectRef::Infantry(i) => self.infantry_greatest_threat(i, threat),
             ObjectRef::Unit(_) | ObjectRef::Aircraft(_) => {
@@ -1057,6 +1068,13 @@ impl World {
             && !self.in_range_target(object, tar_com, 0, true)
         {
             self.assign_target(object, None);
+        }
+        // Not in the original: a drone can wait, if there's anybody else.
+        if let Some(Target::Object(o)) = self.tar_com_of(object)
+            && self.is_drone(o)
+            && let Some(target) = self.ground_threat(object, threat)
+        {
+            self.assign_target(object, Some(target));
         }
         if !self.target_legal(self.tar_com_of(object)) {
             // Not in the original: with long guns, a hunter starts with what
@@ -1103,10 +1121,17 @@ impl World {
             return FireError::Cant;
         };
         if let Some(Target::Object(ObjectRef::Aircraft(a))) = target
-            && !weapon.bullet().is_antiaircraft
             && self.aircraft[a].altitude > 0
         {
-            return FireError::Cant;
+            // (A drone isn't the original's.)
+            let can = if self.aircraft[a].drone.is_some() {
+                self.can_hit_drones(object, which)
+            } else {
+                weapon.bullet().is_antiaircraft
+            };
+            if !can {
+                return FireError::Cant;
+            }
         }
         let arms = self.arms(object).expect("armed objects have arms");
         if arms.arm != 0 {

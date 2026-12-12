@@ -322,6 +322,51 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The same with a drone up, which its team and it each know of.
+    #[test]
+    fn a_saved_drone_flies_on() {
+        let dir = scratch("drone");
+        let ini = td_formats::Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[INFANTRY]\r\n\
+              0=GoodGuy,UAVTEAM,256,1942,0,Guard,0,None\r\n",
+        );
+        let bounds = td_sim::map::MapBounds {
+            x: 1,
+            y: 1,
+            width: 62,
+            height: 62,
+        };
+        let scenario = td_sim::scenario::ScenarioInfo::new("SCG05EA", &ini);
+        let mut world = World::new(scenario, bounds, td_data::Theater::Temperate, 1);
+        td_sim::infantry::read_ini(&ini, &mut world);
+        let log = td_sim::command::CommandLog::parse(
+            "rules new-units\n2 select infantry 0\n3 drone 1950\n",
+        )
+        .unwrap();
+        world.set_rules(log.rules);
+        for tick in 0..60 {
+            world.tick(&log.at(tick));
+        }
+        assert_eq!(world.aircraft.len(), 1);
+        let game = SavedGame {
+            seed: 7,
+            carry: 0,
+            ticks: 60,
+            world: world.clone(),
+            view: None,
+        };
+        let path = save_path(&dir, 1);
+        write_save(&path, &info("drone"), &game).unwrap();
+        let mut back = read_save(&path).unwrap().1.world;
+        // Past a change of battery.
+        for tick in 60..1500 {
+            world.tick(&log.at(tick));
+            back.tick(&log.at(tick));
+        }
+        assert!(back == world);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn the_list_has_every_save_and_the_empty_slot_the_first_gap() {
         let dir = scratch("list");

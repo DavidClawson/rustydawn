@@ -655,10 +655,13 @@ impl World {
                 return Action::Attack;
             };
             let aircraft = &self.aircraft[a];
-            let antiaircraft = self
-                .weapons(me)
-                .into_iter()
-                .any(|w| td_data::WeaponType::get(w).is_some_and(|w| w.bullet().is_antiaircraft));
+            let antiaircraft = if aircraft.drone.is_some() {
+                self.can_hit_drones(me, 0)
+            } else {
+                self.weapons(me).into_iter().any(|w| {
+                    td_data::WeaponType::get(w).is_some_and(|w| w.bullet().is_antiaircraft)
+                })
+            };
             if aircraft.class().name != "C17" && (antiaircraft || aircraft.altitude == 0) {
                 return Action::Attack;
             }

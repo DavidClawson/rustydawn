@@ -6,12 +6,17 @@
 //! (`Rules::new_units` in td-sim). Their art and sounds are in `expansion/`.
 
 use crate::{
-    AnimTypeInfo, ArmorType, BulletType, SoundContext, SoundEffect, SpeedType, UnitType,
-    WeaponType, anims, sounds, units, weapons,
+    AircraftType, AnimTypeInfo, ArmorType, BulletType, DO_COUNT, DO_CRAWL, DO_EXPLOSION_DEATH,
+    DO_EXPLOSION2_DEATH, DO_FIRE_DEATH, DO_FIRE_WEAPON, DO_GET_UP, DO_GRENADE_DEATH, DO_GUN_DEATH,
+    DO_KICK_DEATH, DO_LIE_DOWN, DO_PRONE, DO_PUNCH_DEATH, DO_READY_WEAPON, DO_STAND_GUARD,
+    DO_STAND_READY, DO_WALK, DoInfo, InfantryType, SoundContext, SoundEffect, SpeedType, UnitType,
+    WEAPON_NONE, WeaponType, aircraft, anims, infantry, sounds, units, weapons,
 };
 
 /// How many vehicle types are EA's.
 pub const EA_UNITS: usize = units::UNITS.len();
+const EA_INFANTRY: usize = infantry::INFANTRY.len();
+const EA_AIRCRAFT: usize = aircraft::AIRCRAFT.len();
 const EA_WEAPONS: usize = weapons::WEAPONS.len();
 const EA_SOUNDS: usize = sounds::SOUND_EFFECTS.len();
 const EA_BULLETS: usize = weapons::BULLETS.len();
@@ -123,6 +128,109 @@ const MRAP: UnitType = UnitType {
     // The barracks, as the APC.
     pre: 32768,
 };
+
+/// Two soldiers who are one to the game, with a drone to send up and look
+/// around with (see td-sim's `drone`), and nothing to fight with. Either side
+/// trains them.
+const NEW_INFANTRY: [InfantryType; 1] = [InfantryType {
+    id: EA_INFANTRY as i8,
+    name: "UAVTEAM",
+    full_name: "Drone Team",
+    strength: 50,
+    ammo: -1,
+    sight_range: 2,
+    is_female: false,
+    is_crawling: true,
+    is_civilian: false,
+    is_theater: false,
+    is_fraidy_cat: false,
+    is_capture: false,
+    fire_launch: 0,
+    prone_launch: 0,
+    risk: 80,
+    reward: 30,
+    primary: WEAPON_NONE,
+    secondary: WEAPON_NONE,
+    max_speed: 8,
+    do_controls: &DRONE_TEAM_DOS,
+    cost: 400,
+    scenario: 5,
+    // As the rifleman.
+    ownable: 1019,
+    pre: 0,
+}];
+
+/// The frames of the team's art, as `tools/pack_drone.py` lays them out. They
+/// never fire: that's them flying the drone, and getting a weapon ready is
+/// sending it up.
+static DRONE_TEAM_DOS: [DoInfo; DO_COUNT] = {
+    const fn each(frame: i16, count: u8) -> DoInfo {
+        DoInfo {
+            frame,
+            count,
+            jump: count,
+        }
+    }
+    let mut dos = [DoInfo {
+        frame: 0,
+        count: 0,
+        jump: 0,
+    }; DO_COUNT];
+    dos[DO_STAND_READY] = each(0, 1);
+    dos[DO_STAND_GUARD] = each(0, 1);
+    dos[DO_WALK] = each(8, 6);
+    dos[DO_READY_WEAPON] = each(56, 3);
+    dos[DO_FIRE_WEAPON] = each(80, 2);
+    dos[DO_LIE_DOWN] = each(96, 2);
+    dos[DO_PRONE] = each(112, 1);
+    dos[DO_CRAWL] = each(120, 4);
+    let deaths = [
+        DO_PUNCH_DEATH,
+        DO_KICK_DEATH,
+        DO_GUN_DEATH,
+        DO_EXPLOSION_DEATH,
+        DO_EXPLOSION2_DEATH,
+        DO_GRENADE_DEATH,
+        DO_FIRE_DEATH,
+    ];
+    let mut i = 0;
+    while i < deaths.len() {
+        dos[deaths[i]] = each(152, 5);
+        i += 1;
+    }
+    dos[DO_GET_UP] = each(192, 2);
+    dos
+};
+
+/// The team's drone. It's never built by itself, and td-sim's `drone` flies
+/// it, not the aircraft's own missions.
+const NEW_AIRCRAFT: [AircraftType; 1] = [AircraftType {
+    id: EA_AIRCRAFT as i8,
+    name: "UAV",
+    full_name: "Drone",
+    strength: 20,
+    armor: ArmorType::None,
+    ammo: 0,
+    sight_range: 0,
+    is_selectable: true,
+    is_legal_target: true,
+    is_two_shooter: false,
+    risk: 10,
+    reward: 5,
+    primary: WEAPON_NONE,
+    secondary: WEAPON_NONE,
+    is_transporter: false,
+    is_fixed_wing: false,
+    is_rotor_equipped: false,
+    is_landable: false,
+    max_speed: 25,
+    rot: 8,
+    is_buildable: false,
+    cost: 100,
+    scenario: 99,
+    ownable: 1019,
+    pre: 0,
+}];
 
 /// A rocket soldier's weapons, with long guns (see td-sim's `rocket`): set up
 /// and aimed, fired from the shoulder, and for soldiers close by.
@@ -279,6 +387,20 @@ macro_rules! joined {
 pub static UNITS: [UnitType; EA_UNITS + NEW_UNITS.len()] =
     joined!(units::UNITS, NEW_UNITS, EA_UNITS + NEW_UNITS.len());
 
+/// Every infantry type, indexed by its number: EA's, then the new one.
+pub static INFANTRY: [InfantryType; EA_INFANTRY + NEW_INFANTRY.len()] = joined!(
+    infantry::INFANTRY,
+    NEW_INFANTRY,
+    EA_INFANTRY + NEW_INFANTRY.len()
+);
+
+/// Every aircraft type, indexed by its number: EA's, then the new one.
+pub static AIRCRAFT: [AircraftType; EA_AIRCRAFT + NEW_AIRCRAFT.len()] = joined!(
+    aircraft::AIRCRAFT,
+    NEW_AIRCRAFT,
+    EA_AIRCRAFT + NEW_AIRCRAFT.len()
+);
+
 /// Every weapon, indexed by its number: EA's, then the new ones.
 pub static WEAPONS: [WeaponType; EA_WEAPONS + NEW_WEAPONS.len()] = joined!(
     weapons::WEAPONS,
@@ -346,6 +468,30 @@ impl UnitType {
     }
 }
 
+impl InfantryType {
+    /// Not one of EA's.
+    pub fn is_new(&self) -> bool {
+        self.id as usize >= EA_INFANTRY
+    }
+
+    /// The two soldiers with a drone.
+    pub fn is_drone_team(&self) -> bool {
+        self.name == "UAVTEAM"
+    }
+}
+
+impl AircraftType {
+    /// Not one of EA's.
+    pub fn is_new(&self) -> bool {
+        self.id as usize >= EA_AIRCRAFT
+    }
+
+    /// The drone team's.
+    pub fn is_drone(&self) -> bool {
+        self.name == "UAV"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -379,6 +525,16 @@ mod tests {
         for (i, anim) in ANIMS.iter().enumerate() {
             assert_eq!(usize::from(anim.id as u8), i);
         }
+        for (i, soldier) in INFANTRY.iter().enumerate() {
+            assert_eq!(usize::from(soldier.id as u8), i);
+            assert_eq!(soldier.is_new(), i >= EA_INFANTRY);
+        }
+        for (i, aircraft) in AIRCRAFT.iter().enumerate() {
+            assert_eq!(usize::from(aircraft.id as u8), i);
+            assert_eq!(aircraft.is_new(), i >= EA_AIRCRAFT);
+        }
+        assert!(InfantryType::from_name("UAVTEAM").unwrap().is_drone_team());
+        assert!(AircraftType::from_name("UAV").unwrap().is_drone());
         for weapon in &NEW_WEAPONS {
             assert!(SoundEffect::number(weapon.sound).is_some());
         }

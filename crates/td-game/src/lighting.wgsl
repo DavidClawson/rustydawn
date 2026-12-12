@@ -16,7 +16,8 @@ struct Light {
 struct Beam {
     // Where it starts (world units), and which way it points.
     at: vec4<f32>,
-    // Its reach, how much wider it gets with distance, unused.
+    // Its reach, how much wider it gets with distance, and 1 if it's a round
+    // patch (a drone looking down) rather than a beam.
     shape: vec4<f32>,
 }
 
@@ -58,12 +59,16 @@ fn luminance(c: vec3<f32>) -> f32 {
 // How much of a beam there is at a point: as `Beam::strength`.
 fn beam_at(b: Beam, p: vec2<f32>) -> f32 {
     let to = p - b.at.xy;
+    let far = 1.0 - smoothstep(0.9, 1.0, length(to) / b.shape.x);
+    if b.shape.z > 0.5 {
+        return far;
+    }
     let along = dot(to, b.at.zw);
     let across = abs(to.x * b.at.w - to.y * b.at.z);
     let edge = along * b.shape.y + 8.0;
     return (1.0 - smoothstep(edge - 6.0, edge + 4.0, across))
         * smoothstep(8.0, 30.0, along)
-        * (1.0 - smoothstep(0.9, 1.0, length(to) / b.shape.x));
+        * far;
 }
 
 @fragment

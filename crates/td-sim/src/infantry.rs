@@ -101,6 +101,9 @@ impl World {
         // Not in the original: with long guns, a rocket soldier sets up.
         self.rocketeer_ai(id);
 
+        // Nor this: a drone team sends up its drone.
+        self.pilot_ai(id);
+
         // A frightened civilian runs.
         let soldier = &self.infantry[id];
         if soldier.class().is_fraidy_cat
@@ -605,6 +608,8 @@ impl World {
             || soldier.is_prone
             || !matches!(soldier.doing, Some(DO_STAND_GUARD | DO_STAND_READY))
             || soldier.is_firing
+            || soldier.pilot.post.is_some()
+            || soldier.pilot.drone.is_some()
         {
             return;
         }
@@ -810,6 +815,9 @@ pub struct Infantry {
     /// [`crate::rocket`]).
     #[serde(default)]
     pub rocketeer: crate::rocket::Rocketeer,
+    /// Not in the original: a drone team's drone (see [`crate::drone`]).
+    #[serde(default)]
+    pub pilot: crate::drone::Pilot,
 }
 
 impl Infantry {
@@ -852,6 +860,7 @@ impl Infantry {
             comment: Countdown::new(frame, 0),
             arms: Arms::new(class.ammo, false),
             trigger: None,
+            pilot: crate::drone::Pilot::default(),
             rocketeer: crate::rocket::Rocketeer {
                 walked: frame,
                 ..Default::default()

@@ -28,6 +28,7 @@ pub mod defense;
 pub mod deploy;
 pub mod dir;
 pub mod drive;
+pub mod drone;
 pub mod factory;
 pub mod fixed;
 pub mod flare;

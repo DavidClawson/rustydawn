@@ -122,7 +122,7 @@ impl World {
             self.fill_in_data();
             return;
         }
-        let is_new = |b: &Buildable| matches!(b.product(), Some(Product::Unit(c)) if c.is_new());
+        let is_new = |b: &Buildable| b.product().is_some_and(Product::is_new);
         for strip in &mut self.sidebar.columns {
             strip
                 .buildables

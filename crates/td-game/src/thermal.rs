@@ -1,6 +1,7 @@
 //! The Abrams's thermal sight, and a rocket soldier's, by night (td-sim's
-//! fog.rs has what they see): a beam where the turret points, in which the ground is a dim grey-green
-//! and the living and the running glow white. Where there's light to see
+//! fog.rs has what they see): a beam where the turret points, in which the
+//! ground is a dim grey-green and the living and the running glow white. A
+//! drone's is a round patch of the same below it. Where there's light to see
 //! by, the picture keeps its own colours.
 //!
 //! The ground is the lighting shader's work (`lighting.wgsl`), which knows
@@ -43,7 +44,7 @@ pub struct Beam {
     /// Where it starts, in world units; and which way it points (a unit
     /// vector, y up).
     at: Vec4,
-    /// Its reach, its slope, unused.
+    /// Its reach, its slope, and 1 if it's a round patch, not a beam.
     shape: Vec4,
 }
 
@@ -55,16 +56,27 @@ impl Beam {
         }
     }
 
+    /// The patch below a drone.
+    fn below(at: Vec2) -> Self {
+        let reach = f32::from(td_sim::drone::SIGHT) + 0.5;
+        Self {
+            at: at.extend(0.0).extend(1.0),
+            shape: Vec4::new(reach * CELL_PIXELS as f32, 0.0, 1.0, 0.0),
+        }
+    }
+
     /// How much of the beam there is at a point, 0 to 1: as the shader's
     /// `beam_at`.
     fn strength(&self, p: Vec2) -> f32 {
         let to = p - self.at.truncate().truncate();
+        let far = 1.0 - smoothstep(0.9, 1.0, to.length() / self.shape.x);
+        if self.shape.z > 0.5 {
+            return far;
+        }
         let dir = Vec2::new(self.at.z, self.at.w);
         let (along, across) = (to.dot(dir), to.perp_dot(dir).abs());
         let edge = along * self.shape.y + 8.0;
-        (1.0 - smoothstep(edge - 6.0, edge + 4.0, across))
-            * smoothstep(8.0, 30.0, along)
-            * (1.0 - smoothstep(0.9, 1.0, to.length() / self.shape.x))
+        (1.0 - smoothstep(edge - 6.0, edge + 4.0, across)) * smoothstep(8.0, 30.0, along) * far
     }
 }
 
@@ -124,6 +136,15 @@ impl Thermal {
             }
         }
         self.angles = angles;
+        for (id, drone) in world.aircraft.iter() {
+            let object = ObjectRef::Aircraft(id);
+            if drone.house == player && world.is_drone(object) {
+                let at = place(object);
+                if view.inflate(REACH).contains(at) && self.beams.len() < MAX_BEAMS {
+                    self.beams.push(Beam::below(at));
+                }
+            }
+        }
         self.lights.clear();
         self.lights.extend_from_slice(lights);
         &self.beams
@@ -196,5 +217,10 @@ mod tests {
         assert_eq!(at(-150.0, 0.0), 0.0);
         assert_eq!(at(0.0, 0.0), 0.0, "not on the tank itself");
         assert_eq!(at(REACH + 1.0, 0.0), 0.0);
+        // A drone's is all round it.
+        let patch = Beam::below(Vec2::new(100.0, 50.0));
+        let at = |x: f32, y: f32| patch.strength(Vec2::new(100.0 + x, 50.0 + y));
+        assert!(at(0.0, 0.0) > 0.99 && at(-100.0, 0.0) > 0.99 && at(0.0, 100.0) > 0.99);
+        assert_eq!(at(0.0, 140.0), 0.0);
     }
 }

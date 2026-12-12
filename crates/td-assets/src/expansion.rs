@@ -24,29 +24,42 @@ struct Pack {
     art: &'static [u8],
     /// The size it's drawn at, next to what its art was made at.
     size: f32,
-    icon: &'static [u8],
+    /// Its picture for the sidebar, if it can be built.
+    icon: Option<&'static [u8]>,
 }
 
-static UNITS: [Pack; 3] = [
+static UNITS: [Pack; 5] = [
     Pack {
         name: "ABRAMS",
         art: include_bytes!("../../../expansion/UNITS/ABRAMS.ZIP"),
         // Between EA's medium tank and their mammoth; as made, its hull is as
         // long as the mammoth's.
         size: 0.88,
-        icon: include_bytes!("../../../expansion/ICONS/ABRAMS.png"),
+        icon: Some(include_bytes!("../../../expansion/ICONS/ABRAMS.png")),
     },
     Pack {
         name: "MRAPMG",
         art: include_bytes!("../../../expansion/UNITS/MRAPMG.ZIP"),
         size: MRAP_SIZE,
-        icon: include_bytes!("../../../expansion/ICONS/MRAPMG.png"),
+        icon: Some(include_bytes!("../../../expansion/ICONS/MRAPMG.png")),
     },
     Pack {
         name: "MRAPGL",
         art: include_bytes!("../../../expansion/UNITS/MRAPGL.ZIP"),
         size: MRAP_SIZE,
-        icon: include_bytes!("../../../expansion/ICONS/MRAPGL.png"),
+        icon: Some(include_bytes!("../../../expansion/ICONS/MRAPGL.png")),
+    },
+    Pack {
+        name: "UAVTEAM",
+        art: include_bytes!("../../../expansion/UNITS/UAVTEAM.ZIP"),
+        size: 1.0,
+        icon: Some(include_bytes!("../../../expansion/ICONS/UAVTEAM.png")),
+    },
+    Pack {
+        name: "UAV",
+        art: include_bytes!("../../../expansion/UNITS/UAV.ZIP"),
+        size: 1.1,
+        icon: None,
     },
 ];
 
@@ -412,7 +425,7 @@ pub fn shape(name: &str, palette: &Palette) -> Option<Shp> {
 /// A new unit's picture for the sidebar, in a theater's palette, with what
 /// it's called along the bottom in `font`, as on the game's own.
 pub fn icon(name: &str, title: &str, font: Option<&Font>, palette: &Palette) -> Option<Shp> {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(pack(name)?.icon));
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(pack(name)?.icon?));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
     let mut bytes = vec![0; reader.output_buffer_size()?];
@@ -499,6 +512,22 @@ mod tests {
             }
             let icon = icon(unit.name, unit.full_name, None, &palette()).expect(unit.name);
             assert_eq!((icon.width(), icon.height()), (64, 48));
+        }
+        for soldier in td_data::INFANTRY.iter().filter(|i| i.is_new()) {
+            let shape = shape(soldier.name, &palette()).expect(soldier.name);
+            for control in soldier.do_controls {
+                let last = i32::from(control.frame)
+                    + 7 * i32::from(control.jump)
+                    + i32::from(control.count);
+                assert!(last <= shape.frame_count() as i32);
+            }
+            assert!(icon(soldier.name, soldier.full_name, None, &palette()).is_some());
+        }
+        for craft in td_data::AIRCRAFT.iter().filter(|a| a.is_new()) {
+            let shape = shape(craft.name, &palette()).expect(craft.name);
+            assert_eq!(shape.frame_count(), 32);
+            // Its shadow is drawn apart from it.
+            assert!(!shape.frame(0).unwrap().contains(&color::LTGREEN));
         }
         for effect in &td_data::SOUND_EFFECTS {
             if let td_data::SoundContext::OneOf(n) = effect.context {

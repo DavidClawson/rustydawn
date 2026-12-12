@@ -832,8 +832,8 @@ const EXTRA_HELP: [[&str; 2]; EXTRA_ROWS] = [
         "they fly. In 1995 they saw nothing.",
     ],
     [
-        "Units the original never had, on the",
-        "sidebar: GDI's Abrams and two MRAPs.",
+        "Units 1995 never had: a drone team, and",
+        "for GDI, the Abrams and two MRAPs.",
     ],
     [
         "Both sides see much further. In the",
