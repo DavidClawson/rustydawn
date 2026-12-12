@@ -529,6 +529,8 @@ impl World {
                 Action::Enter
             } else if self.owner_of(object) == Some(self.scenario.player) {
                 Action::Select
+            } else if self.drone_would_hit(i, object) {
+                Action::Attack
             } else if self.drone_may_go(i, cell) {
                 Action::Move
             } else {
@@ -710,6 +712,13 @@ impl World {
         }
         // AircraftClass::Active_Click_With: entering or unloading, then the
         // same again below.
+        // (A drone isn't the original's: it's only told where to go.)
+        if self.is_drone(me) {
+            if action != Action::Select {
+                self.player_assign_mission(me, Mission::Move, None, target);
+            }
+            return;
+        }
         if matches!(me, ObjectRef::Aircraft(_)) {
             match action {
                 Action::Enter => self.player_assign_mission(me, Mission::Enter, None, target),

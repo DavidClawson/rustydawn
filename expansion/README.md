@@ -10,7 +10,7 @@ install.
 | `UNITS/ABRAMS.ZIP` | The Abrams: 32 facings of its hull, then 32 of its turret, laid out as the Remastered Collection's art is (a `.tga` and a `.meta` for each frame). For the classic art they're made into 1995-style shapes when the game loads |
 | `UNITS/MRAPMG.ZIP`, `UNITS/MRAPGL.ZIP` | Two armoured trucks, with a machine gun and with a grenade launcher: the same, then their back doors opening, three frames facing north-east and three north-west |
 | `UNITS/UAVTEAM.ZIP` | The drone team, two soldiers in one picture: 208 frames of them standing, walking, throwing the drone, flying it, lying down, crawling, dying and getting up, in 8 directions |
-| `UNITS/UAV.ZIP` | Their drone, in 32 directions. Its shadow is drawn by the game |
+| `UNITS/UAV.ZIP` | Their drone, in 32 directions; all three kinds are drawn with it for now. Its shadow is drawn by the game |
 | `ICONS/*.png` | Their pictures on the sidebar |
 | `SOUNDS/*.WAV` | Their guns, the grenades and the trucks' doors, made from public domain recordings: see [`SOUNDS/CREDITS.md`](SOUNDS/CREDITS.md), which also lists a few that aren't used |
 

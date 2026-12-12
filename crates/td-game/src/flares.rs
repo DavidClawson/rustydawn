@@ -10,8 +10,9 @@
 //! the nearest ready one's flare there (Shift+click to keep aiming); a
 //! right click, Escape or `F` again stops.
 //!
-//! A drone team's drone is aimed the same way, day or night (see td-sim's
-//! `drone`), and so is where rocket soldiers with thermal sights watch (see
+//! A drone team's drones are aimed the same way, day or night (see td-sim's
+//! `drone`): the recon drone with `F`, the attack drone with `R` and the
+//! bomber, with its grenades, with `G`. So is where rocket soldiers with thermal sights watch (see
 //! td-sim's `rocket`): a click on one of them has him look all round again.
 //! With more than one kind selected, `F` goes from the drone to the flare to
 //! the watch.
@@ -23,6 +24,7 @@ use bevy::window::PrimaryWindow;
 use td_assets::scenario_map::CELL_PIXELS;
 use td_sim::command::Command;
 use td_sim::coord::{Coordinate, coord_x, coord_y, move_delta};
+use td_sim::drone::DroneKind;
 use td_sim::flare::{FLARE_APEX, FLARE_HANG, FLARE_RANGE, FLARE_RELOAD, FLARE_RISE, Flare};
 use td_sim::layer::ObjectRef;
 use td_sim::map::CellNumber;
@@ -38,7 +40,7 @@ use crate::sidebar::Sidebar;
 /// Something `F` aims.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum Aimed {
-    Drone,
+    Drone(DroneKind),
     #[default]
     Flare,
     /// Where rocket soldiers watch.
@@ -58,7 +60,7 @@ impl FlareAim {
     /// Whether one of the selected can send what's being aimed to the cell.
     pub fn can_reach(&self, world: &World, cell: CellNumber) -> bool {
         match self.what {
-            Aimed::Drone => world.drone_sender(cell).is_some(),
+            Aimed::Drone(kind) => world.drone_sender(kind, cell).is_some(),
             Aimed::Flare => world.flare_launcher(cell).is_some(),
             Aimed::Watch => world.bounds.contains(i32::from(cell)),
         }
@@ -170,8 +172,9 @@ fn aim(
     let playing = ending.is_playing() && game.world.game_over.is_none();
     let night = lighting.mode != Lighting::Off || game.world.rules.is_night();
     let mut can = Vec::new();
-    if playing && game.world.selected_drone_teams().next().is_some() {
-        can.push(Aimed::Drone);
+    let drones = playing && game.world.selected_drone_teams().next().is_some();
+    if drones {
+        can.push(Aimed::Drone(DroneKind::Recon));
     }
     if playing && night && launchers(&game.world).next().is_some() {
         can.push(Aimed::Flare);
@@ -185,6 +188,21 @@ fn aim(
             info!("flares are for the night: press L first");
         }
         return;
+    }
+    // The armed drones have keys of their own.
+    for (key, kind) in [
+        (KeyCode::KeyR, DroneKind::Attack),
+        (KeyCode::KeyG, DroneKind::Bomber),
+    ] {
+        let what = Aimed::Drone(kind);
+        if drones && keys.just_pressed(key) {
+            aim.active = !(aim.active && aim.what == what);
+            aim.what = what;
+            return;
+        }
+        if drones && aim.active && aim.what == what && !keys.just_pressed(KeyCode::KeyF) {
+            can = vec![what];
+        }
     }
     let now = can.iter().position(|&c| aim.active && c == aim.what);
     aim.active = now.is_some();
@@ -212,7 +230,7 @@ fn aim(
     };
     if aim.can_reach(&game.world, cell) {
         game.pending.push(match aim.what {
-            Aimed::Drone => Command::Drone(cell),
+            Aimed::Drone(kind) => Command::Drone(kind, cell),
             Aimed::Flare => Command::Flare(cell),
             Aimed::Watch => Command::Watch(cell),
         });
@@ -237,11 +255,13 @@ fn draw_reach(aim: Res<FlareAim>, game: Res<Game>, map_size: Res<MapSize>, mut g
         world_at(pixel, &world.bounds, map_size.0)
     };
     let mut circles = Vec::new();
-    if aim.active && aim.what == Aimed::Drone {
+    if aim.active
+        && let Aimed::Drone(kind) = aim.what
+    {
         circles.extend(world.selected_drone_teams().map(|i| {
-            let ready = world.infantry[i].pilot.ready;
+            let pilot = &world.infantry[i].pilot;
             let team = ObjectRef::Infantry(i);
-            (team, td_sim::drone::REACH, ready, td_sim::drone::REBUILD)
+            (team, kind.reach(), pilot.ready, pilot.wait.max(1))
         }));
     } else if aim.active && aim.what == Aimed::Flare {
         circles.extend(launchers(world).map(|o| {
@@ -252,6 +272,7 @@ fn draw_reach(aim: Res<FlareAim>, game: Res<Game>, map_size: Res<MapSize>, mut g
         for &o in &world.selection {
             if let ObjectRef::Aircraft(i) = o
                 && let Some(team) = world.team_of_drone(i)
+                && let Some(kind) = world.drone_kind(o)
             {
                 let colour = if world.drone_is_low(i) {
                     Color::srgba(1.0, 0.3, 0.25, 0.6)
@@ -262,7 +283,7 @@ fn draw_reach(aim: Res<FlareAim>, game: Res<Game>, map_size: Res<MapSize>, mut g
                 gizmos
                     .circle_2d(
                         Isometry2d::from_translation(at),
-                        td_sim::drone::REACH as f32 * PIXELS,
+                        kind.reach() as f32 * PIXELS,
                         colour,
                     )
                     .resolution(96);

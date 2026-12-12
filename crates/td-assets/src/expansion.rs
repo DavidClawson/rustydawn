@@ -22,16 +22,19 @@ use crate::remaster::{HdFrame, picture_in};
 struct Pack {
     name: &'static str,
     art: &'static [u8],
+    /// Whose name its pictures have in there.
+    drawn_as: &'static str,
     /// The size it's drawn at, next to what its art was made at.
     size: f32,
     /// Its picture for the sidebar, if it can be built.
     icon: Option<&'static [u8]>,
 }
 
-static UNITS: [Pack; 5] = [
+static UNITS: [Pack; 7] = [
     Pack {
         name: "ABRAMS",
         art: include_bytes!("../../../expansion/UNITS/ABRAMS.ZIP"),
+        drawn_as: "ABRAMS",
         // Between EA's medium tank and their mammoth; as made, its hull is as
         // long as the mammoth's.
         size: 0.88,
@@ -40,28 +43,50 @@ static UNITS: [Pack; 5] = [
     Pack {
         name: "MRAPMG",
         art: include_bytes!("../../../expansion/UNITS/MRAPMG.ZIP"),
+        drawn_as: "MRAPMG",
         size: MRAP_SIZE,
         icon: Some(include_bytes!("../../../expansion/ICONS/MRAPMG.png")),
     },
     Pack {
         name: "MRAPGL",
         art: include_bytes!("../../../expansion/UNITS/MRAPGL.ZIP"),
+        drawn_as: "MRAPGL",
         size: MRAP_SIZE,
         icon: Some(include_bytes!("../../../expansion/ICONS/MRAPGL.png")),
     },
     Pack {
         name: "UAVTEAM",
         art: include_bytes!("../../../expansion/UNITS/UAVTEAM.ZIP"),
+        drawn_as: "UAVTEAM",
         size: 1.0,
         icon: Some(include_bytes!("../../../expansion/ICONS/UAVTEAM.png")),
     },
     Pack {
         name: "UAV",
-        art: include_bytes!("../../../expansion/UNITS/UAV.ZIP"),
+        art: DRONE,
+        drawn_as: "UAV",
         size: 1.1,
         icon: None,
     },
+    // (The same picture, a little smaller and a little bigger, until each
+    // has its own.)
+    Pack {
+        name: "UAVATK",
+        art: DRONE,
+        drawn_as: "UAV",
+        size: 0.95,
+        icon: None,
+    },
+    Pack {
+        name: "UAVBOMB",
+        art: DRONE,
+        drawn_as: "UAV",
+        size: 1.35,
+        icon: None,
+    },
 ];
+
+static DRONE: &[u8] = include_bytes!("../../../expansion/UNITS/UAV.ZIP");
 
 /// Longer and taller than EA's APC and Humvee, shorter than the Abrams.
 const MRAP_SIZE: f32 = 0.95;
@@ -116,8 +141,9 @@ pub fn art(name: &str) -> Option<Zip> {
 
 /// A frame of a new unit's art, at the size it's drawn at.
 pub(crate) fn picture(zip: &Zip, name: &str, frame: u16) -> Option<HdFrame> {
-    let picture = picture_in(zip, name, frame)?;
-    Some(resize(picture, pack(name)?.size))
+    let pack = pack(name)?;
+    let picture = picture_in(zip, pack.drawn_as, frame)?;
+    Some(resize(picture, pack.size))
 }
 
 /// The frame drawn smaller, about its canvas's middle: each pixel is the

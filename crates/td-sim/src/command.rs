@@ -44,6 +44,7 @@ use td_data::{BuildKind, WEAPON_NONE};
 use crate::anim::ANIM_MOVE_FLASH;
 use crate::click::Action;
 use crate::coord::{Coordinate, cell_coord, coord_cell};
+use crate::drone::DroneKind;
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::{CellNumber, MAP_CELL_TOTAL};
@@ -94,9 +95,10 @@ pub enum Command {
     /// Not in the original: the nearest selected unit that can sends a
     /// flare up over the cell (see [`crate::flare`]).
     Flare(CellNumber),
-    /// Not in the original: a selected drone team sends its drone to look at
-    /// the cell (see [`crate::drone`]).
-    Drone(CellNumber),
+    /// Not in the original: a selected drone team sends one of its drones to
+    /// the cell (see [`crate::drone`]): `drone CELL` to look, `strike CELL`
+    /// for the attack drone, `bomb CELL` for the bomber.
+    Drone(DroneKind, CellNumber),
     /// Not in the original: the selected rocket soldiers watch the cell with
     /// their thermal sights (see [`World::watch`]): `watch CELL`.
     Watch(CellNumber),
@@ -154,7 +156,7 @@ impl World {
                 self.select_object(object);
             }
             Command::Flare(cell) => self.fire_flare(cell),
-            Command::Drone(cell) => self.send_drone(cell),
+            Command::Drone(kind, cell) => self.send_drone(kind, cell),
             Command::Watch(cell) => self.watch(cell),
             Command::Rules(rules) => self.set_rules(rules),
             Command::ClearSelection => {
@@ -861,7 +863,7 @@ impl CommandLog {
                 "guard" => Command::Guard,
                 "stop" => Command::Stop,
                 "scatter" => Command::Scatter,
-                "move" | "flare" | "drone" | "watch" => {
+                "move" | "flare" | "drone" | "strike" | "bomb" | "watch" => {
                     let cell = words
                         .next()
                         .and_then(|w| w.parse::<CellNumber>().ok())
@@ -870,7 +872,11 @@ impl CommandLog {
                     if verb == "flare" {
                         Command::Flare(cell)
                     } else if verb == "drone" {
-                        Command::Drone(cell)
+                        Command::Drone(DroneKind::Recon, cell)
+                    } else if verb == "strike" {
+                        Command::Drone(DroneKind::Attack, cell)
+                    } else if verb == "bomb" {
+                        Command::Drone(DroneKind::Bomber, cell)
                     } else if verb == "watch" {
                         Command::Watch(cell)
                     } else {
@@ -923,7 +929,9 @@ impl fmt::Display for Command {
             Command::Scatter => f.write_str("scatter"),
             Command::Move(cell) => write!(f, "move {cell}"),
             Command::Flare(cell) => write!(f, "flare {cell}"),
-            Command::Drone(cell) => write!(f, "drone {cell}"),
+            Command::Drone(DroneKind::Recon, cell) => write!(f, "drone {cell}"),
+            Command::Drone(DroneKind::Attack, cell) => write!(f, "strike {cell}"),
+            Command::Drone(DroneKind::Bomber, cell) => write!(f, "bomb {cell}"),
             Command::Watch(cell) => write!(f, "watch {cell}"),
             Command::Fire(cell) => write!(f, "fire {cell}"),
             Command::Rules(rules) => {

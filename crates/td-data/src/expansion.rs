@@ -202,12 +202,33 @@ static DRONE_TEAM_DOS: [DoInfo; DO_COUNT] = {
     dos
 };
 
-/// The team's drone. It's never built by itself, and td-sim's `drone` flies
-/// it, not the aircraft's own missions.
-const NEW_AIRCRAFT: [AircraftType; 1] = [AircraftType {
+/// The team's drones: the one that looks, the one that flies into things, and
+/// the one that drops grenades. They're never built by themselves, and
+/// td-sim's `drone` flies them, not the aircraft's own missions.
+const NEW_AIRCRAFT: [AircraftType; 3] = [
+    DRONE,
+    AircraftType {
+        id: EA_AIRCRAFT as i8 + 1,
+        name: "UAVATK",
+        full_name: "Attack Drone",
+        max_speed: 21,
+        ..DRONE
+    },
+    AircraftType {
+        id: EA_AIRCRAFT as i8 + 2,
+        name: "UAVBOMB",
+        full_name: "Bomber Drone",
+        strength: 40,
+        max_speed: 16,
+        rot: 5,
+        ..DRONE
+    },
+];
+
+const DRONE: AircraftType = AircraftType {
     id: EA_AIRCRAFT as i8,
     name: "UAV",
-    full_name: "Drone",
+    full_name: "Recon Drone",
     strength: 20,
     armor: ArmorType::None,
     ammo: 0,
@@ -230,13 +251,15 @@ const NEW_AIRCRAFT: [AircraftType; 1] = [AircraftType {
     scenario: 99,
     ownable: 1019,
     pre: 0,
-}];
+};
 
 /// A rocket soldier's weapons, with long guns (see td-sim's `rocket`): set up
 /// and aimed, fired from the shoulder, and for soldiers close by.
 pub const AIMED_ROCKET: i8 = EA_WEAPONS as i8 + 2;
 pub const SNAP_ROCKET: i8 = EA_WEAPONS as i8 + 3;
 pub const SIDEARM: i8 = EA_WEAPONS as i8 + 4;
+/// The grenade launcher MRAP's.
+pub const MK19: i8 = EA_WEAPONS as i8 + 6;
 
 const NEW_WEAPONS: [WeaponType; 7] = [
     // The bullets and muzzle flashes are EA's: the tanks' shell, and the
@@ -486,9 +509,9 @@ impl AircraftType {
         self.id as usize >= EA_AIRCRAFT
     }
 
-    /// The drone team's.
+    /// One of the drone team's.
     pub fn is_drone(&self) -> bool {
-        self.name == "UAV"
+        self.is_new()
     }
 }
 
@@ -517,7 +540,7 @@ mod tests {
             assert_eq!(weapon(mrap.primary), gun);
             assert!(mrap.is_transporter && mrap.has_back_door());
         }
-        let grenade = WeaponType::get(AIMED_ROCKET + 4).unwrap().bullet();
+        let grenade = WeaponType::get(MK19).unwrap().bullet();
         assert_eq!((grenade.name, grenade.ini_name), ("MK19", "BOMB"));
         let blast = AnimTypeInfo::get(grenade.explosion).unwrap();
         assert!(SoundEffect::number(blast.sound).is_some());

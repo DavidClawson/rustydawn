@@ -130,7 +130,8 @@ over it, or a building with a label ("DRONE" on a weapons factory).
 - **Drones:** a two- or three-soldier drone team that launches spotter
   drones and is vulnerable itself; one-way attack drones; a drone factory
   in the base that launches drones to scout. The team and its spotter drone
-  are in, with New Units (2026-12-12); attack drones and the factory aren't.
+  are in, with New Units, and so are its attack drone and its bomber
+  (2026-12-12); the factory isn't.
 - **Artillery that sets up ("siege mode")**: the MLRS or Nod's artillery
   emplaces, taking 20 to 30 seconds to calibrate, then fires much further,
   even into ground it can't see, but inaccurately. More accurate when

@@ -2508,6 +2508,31 @@ are parked in `docs/IDEAS.md` until one is taken up.
     stop to fight what they meet first, and win 15 in 100, not 26.
   - With the option off, 17 games play out as before, and 72 of 73 test maps
     match the DLL for 1,000 ticks.
+- **Three kinds of drone (2026-12-12),** for the drone team, which flies one
+  at a time (td-sim `drone::DroneKind`). Each has a key, then a click; the one
+  that's up comes home first.
+
+  | | Recon (`F`) | Attack (`R`) | Bomber (`G`) |
+  |---|---|---|---|
+  | Speed | 25 | 21 | 16 |
+  | Reach, cells | 14 | 12 | 9 |
+  | Sees, cells | 5 | 4 | 3 |
+  | Battery | 75 s | 45 s | 45 s |
+  | Next one | 10 s | 30 s | 25 s |
+  | Next one, if shot down | 60 s | 30 s | 60 s |
+
+  - The attack drone is for tanks: 150 before armour to what it flies into, and
+    nothing to who's beside it; with Long Guns it's likely to stop what it
+    doesn't destroy. A healthy soldier is left with a quarter of his strength.
+    Sent to open ground, it waits for the first vehicle within three cells. It
+    doesn't come back, but for Stop, walking or another kind's turn.
+  - The bomber drops four grenades into one cell, then comes home.
+  - Flown by hand, the armed ones use what they carry only on an enemy clicked
+    on. In command logs they're `strike CELL` and `bomb CELL`.
+  - Small arms hit a drone 15 times in 100 from within two cells, 10 within
+    four, 5 from further. At first they never missed, and with Long Guns no
+    drone got to where it was sent.
+  - All three are drawn with the one picture, at three sizes, for now.
 - **Rocket soldiers look all round (2026-12-12),** with Long Guns (td-sim
   `rocket`), on both sides. Set up, with nobody about, they swept 45 degrees to
   each side of the way they last walked, and saw nothing behind them.

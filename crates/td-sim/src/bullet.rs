@@ -413,7 +413,9 @@ impl World {
                         Some(t @ Target::Object(ObjectRef::Aircraft(a)))
                             if !self.aircraft[a].is_on_ground_layer() =>
                         {
-                            if distance(at, self.target_coord(t)) < 0x0080 {
+                            if distance(at, self.target_coord(t)) < 0x0080
+                                && !self.misses_drone(a, class.warhead, payback)
+                            {
                                 let mut damage = i32::from(strength);
                                 self.take_damage(
                                     ObjectRef::Aircraft(a),

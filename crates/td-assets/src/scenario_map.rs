@@ -12,6 +12,7 @@ use td_data::{
     UNITS,
 };
 use td_formats::{IconSet, Palette, Profile, Shp, TranslucentTable, shroud_shadow, unit_shadow};
+use td_sim::drone::DroneKind;
 use td_sim::fixed::{cardinal_to_fixed, fixed_to_cardinal};
 use td_sim::house::House;
 use td_sim::house::Remap;
@@ -1037,20 +1038,27 @@ fn pips(map: &World, object: ObjectRef) -> Vec<u16> {
             .collect();
     }
     let (count, max) = match object {
-        // Not in the original: a drone's battery, and how far its team has
-        // got with the next one.
-        ObjectRef::Aircraft(i) if map.aircraft[i].drone.is_some() => {
-            let empty = map.aircraft[i].drone.as_ref().map_or(0, |d| d.empty);
-            let left = empty.saturating_sub(map.frame);
-            // Turning back, it blinks.
-            let shows = !map.drone_is_low(i) || map.frame % 8 < 5;
-            let count = (left * 5).div_ceil(td_sim::drone::BATTERY);
-            (if shows { count } else { 0 }, 5)
+        // Not in the original: a drone's battery, or a bomber's grenades; and
+        // how far its team has got with the next one.
+        ObjectRef::Aircraft(i) if let Some(drone) = &map.aircraft[i].drone => {
+            let (count, max) = match drone.kind {
+                DroneKind::Bomber => (
+                    u32::from(drone.grenades),
+                    u32::from(td_sim::drone::GRENADES),
+                ),
+                kind => {
+                    let left = drone.empty.saturating_sub(map.frame);
+                    ((left * 5).div_ceil(kind.battery()), 5)
+                }
+            };
+            // With its battery low, it blinks.
+            let shows = !drone.is_low || map.frame % 8 < 5;
+            (if shows { count } else { 0 }, max)
         }
         ObjectRef::Infantry(i) if map.infantry[i].class().is_drone_team() => {
             let pilot = &map.infantry[i].pilot;
-            let wait = pilot.ready.saturating_sub(map.frame);
-            let done = 5 - (wait * 5).div_ceil(td_sim::drone::REBUILD).min(5);
+            let left = pilot.ready.saturating_sub(map.frame);
+            let done = 5 - (left * 5).div_ceil(pilot.wait.max(1)).min(5);
             (if pilot.drone.is_some() { 0 } else { done }, 5)
         }
         ObjectRef::Unit(i) if map.units[i].class().name == "HARV" => {

@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::render_resource::ShaderType;
 use td_assets::scenario_map::CELL_PIXELS;
+use td_sim::drone::DroneKind;
 use td_sim::fog::BEAM_CELLS;
 use td_sim::layer::ObjectRef;
 use td_sim::world::World;
@@ -57,8 +58,8 @@ impl Beam {
     }
 
     /// The patch below a drone.
-    fn below(at: Vec2) -> Self {
-        let reach = f32::from(td_sim::drone::SIGHT) + 0.5;
+    fn below(at: Vec2, kind: DroneKind) -> Self {
+        let reach = f32::from(kind.sight()) + 0.5;
         Self {
             at: at.extend(0.0).extend(1.0),
             shape: Vec4::new(reach * CELL_PIXELS as f32, 0.0, 1.0, 0.0),
@@ -138,10 +139,12 @@ impl Thermal {
         self.angles = angles;
         for (id, drone) in world.aircraft.iter() {
             let object = ObjectRef::Aircraft(id);
-            if drone.house == player && world.is_drone(object) {
+            if drone.house == player
+                && let Some(kind) = world.drone_kind(object)
+            {
                 let at = place(object);
                 if view.inflate(REACH).contains(at) && self.beams.len() < MAX_BEAMS {
-                    self.beams.push(Beam::below(at));
+                    self.beams.push(Beam::below(at, kind));
                 }
             }
         }
@@ -218,7 +221,7 @@ mod tests {
         assert_eq!(at(0.0, 0.0), 0.0, "not on the tank itself");
         assert_eq!(at(REACH + 1.0, 0.0), 0.0);
         // A drone's is all round it.
-        let patch = Beam::below(Vec2::new(100.0, 50.0));
+        let patch = Beam::below(Vec2::new(100.0, 50.0), DroneKind::Recon);
         let at = |x: f32, y: f32| patch.strength(Vec2::new(100.0 + x, 50.0 + y));
         assert!(at(0.0, 0.0) > 0.99 && at(-100.0, 0.0) > 0.99 && at(0.0, 100.0) > 0.99);
         assert_eq!(at(0.0, 140.0), 0.0);

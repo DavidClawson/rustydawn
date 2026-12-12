@@ -548,9 +548,9 @@ impl World {
                 self.sight_from(b.house, coord_cell(b.center_coord()), range, false);
                 return;
             }
-            ObjectRef::Aircraft(i) if self.is_drone(object) => {
+            ObjectRef::Aircraft(i) if let Some(kind) = self.drone_kind(object) => {
                 let a = &self.aircraft[i];
-                (a.house, a.cell(), crate::drone::SIGHT)
+                (a.house, a.cell(), kind.sight())
             }
             ObjectRef::Aircraft(i) if self.rules.aircraft_sight => {
                 let a = &self.aircraft[i];
