@@ -69,7 +69,7 @@ impl World {
     /// The nearest enemy soldier it can reach and see.
     fn nearest_soldier(&self, id: usize) -> Option<ObjectRef> {
         let me = ObjectRef::Unit(id);
-        let range = self.weapon(me, 1).map_or(0, |w| w.range);
+        let range = self.full_range(me, 1);
         let here = self.center_coord_of(me);
         self.infantry
             .iter()

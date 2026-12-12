@@ -280,6 +280,10 @@ enum Command {
         /// long-sight`).
         #[arg(long)]
         long_sight: bool,
+        /// Play with long guns: they reach further, miss more at a distance
+        /// and hit harder close up (`rules long-guns`).
+        #[arg(long)]
+        long_guns: bool,
     },
 }
 
@@ -492,6 +496,7 @@ fn main() -> Result<()> {
             aircraft_sight,
             new_units,
             long_sight,
+            long_guns,
         } => {
             let mut data = open_data(cli.data)?;
             // A campaign name, or a path to a scenario's .INI file.
@@ -517,6 +522,7 @@ fn main() -> Result<()> {
             log.rules.aircraft_sight |= aircraft_sight;
             log.rules.new_units |= new_units;
             log.rules.long_sight |= long_sight;
+            log.rules.long_guns |= long_guns;
             run::run(
                 &mut data,
                 &scenario,

@@ -154,6 +154,10 @@ pub struct Rules {
     /// Long sight, for both sides: see the module's notes.
     #[serde(default)]
     pub long_sight: bool,
+    /// Long guns, for both sides: see [`crate::guns`]. They bring long
+    /// sight with them.
+    #[serde(default)]
+    pub long_guns: bool,
 }
 
 /// How far aircraft see, in cells, with [`Rules::aircraft_sight`].
@@ -175,6 +179,7 @@ impl Rules {
             "aircraft-sight" => self.aircraft_sight = true,
             "new-units" => self.new_units = true,
             "long-sight" => self.long_sight = true,
+            "long-guns" => self.long_guns = true,
             _ => return false,
         }
         true
@@ -214,12 +219,18 @@ impl Rules {
             aircraft_sight: f(self.aircraft_sight, other.aircraft_sight),
             new_units: f(self.new_units, other.new_units),
             long_sight: f(self.long_sight, other.long_sight),
+            long_guns: f(self.long_guns, other.long_guns),
         }
     }
 
     /// What the player's side sees is worked out: fog of war, or night.
     pub fn fog_of_war(&self) -> bool {
         self.fog || self.is_night()
+    }
+
+    /// Both sides have long sight, by itself or with long guns.
+    pub fn sees_far(&self) -> bool {
+        self.long_sight || self.long_guns
     }
 
     /// It's night, with or without goggles.
@@ -250,6 +261,9 @@ impl Rules {
         }
         if self.long_sight {
             words.push("long-sight");
+        }
+        if self.long_guns {
+            words.push("long-guns");
         }
         words
     }
@@ -359,7 +373,7 @@ impl World {
 
     /// The object is of the computer's side, and has to see what it fires at.
     pub(crate) fn is_foe_in_the_dark(&self, object: ObjectRef) -> bool {
-        self.rules.long_sight && self.rules.fog_of_war() && self.is_foe(object)
+        self.rules.sees_far() && self.rules.fog_of_war() && self.is_foe(object)
     }
 
     /// One of the computer's side (the villagers have none).
@@ -407,13 +421,13 @@ impl World {
             self.offer_new_units();
         }
         // Everyone looks again, now that they see further.
-        if rules.long_sight && !was.long_sight {
+        if rules.sees_far() && !was.sees_far() {
             for object in self.lookers(|world, o| world.owner_of(o) == Some(world.scenario.player))
             {
                 self.look(object, false);
             }
         }
-        if !rules.fog_of_war() || !rules.long_sight {
+        if !rules.fog_of_war() || !rules.sees_far() {
             self.foe_sight = Sight::default();
             self.foe_glimpsed.clear();
         }
@@ -505,7 +519,7 @@ impl World {
     /// the player's do, with long sight).
     pub(crate) fn note_flash(&mut self, shooter: ObjectRef) {
         let players = self.owner_of(shooter) == Some(self.scenario.player);
-        if !self.rules.fog_of_war() || (players && !self.rules.long_sight) {
+        if !self.rules.fog_of_war() || (players && !self.rules.sees_far()) {
             return;
         }
         let until = self.frame + FLASH_TICKS;
@@ -535,7 +549,7 @@ impl World {
         let reach = self.weapon(object, 0).map_or(0, |w| {
             ((w.range + 255) / 256).clamp(0, i32::from(FOG_REACH)) as u8
         });
-        let day = if self.rules.long_sight {
+        let day = if self.rules.sees_far() {
             let past = if reach > 0 { reach + LONG_REACH } else { 0 };
             (sight * 3).max(past)
         } else {
@@ -562,7 +576,7 @@ impl World {
     /// How far an object maps the ground around it, whose sight in the
     /// original is `original`: with long sight, as far as it sees.
     pub(crate) fn mapping_sight(&self, object: ObjectRef, original: u8) -> u8 {
-        if self.rules.long_sight && original > 0 {
+        if self.rules.sees_far() && original > 0 {
             original.max(self.fog_sight(object).0)
         } else {
             original
@@ -591,7 +605,7 @@ impl World {
     /// The vehicle's thermal sight is in use.
     pub fn has_beam(&self, unit: usize) -> bool {
         let unit = &self.units[unit];
-        self.rules.long_sight
+        self.rules.sees_far()
             && self.rules.fog_of_war()
             && unit.class().has_thermal_sights()
             && !unit.is_in_limbo
@@ -737,7 +751,7 @@ impl World {
         }
         let player = self.scenario.player;
         let lookers = self.lookers(|world, o| world.owner_of(o) == Some(player));
-        let foes = if self.rules.long_sight {
+        let foes = if self.rules.sees_far() {
             self.lookers(Self::is_foe)
         } else {
             Vec::new()
@@ -768,7 +782,7 @@ impl World {
         self.see_around(&lookers, by_flare, &mut sight);
         self.thermal = self.see_by_beam(|w, o| w.owner_of(o) == Some(player), &mut sight);
         self.sight = sight;
-        if self.rules.long_sight {
+        if self.rules.sees_far() {
             let mut sight = std::mem::take(&mut self.foe_sight);
             sight.clear();
             self.see_around(&foes, by_flare, &mut sight);

@@ -59,7 +59,7 @@ const MASK_BUILDING: u32 = 1 << 4;
 
 /// C++ `WEAPON_RIFLE`, the sniper rifle; `WEAPON_NIKE`, the SAM site's missile.
 const WEAPON_RIFLE: i8 = 0;
-const WEAPON_NIKE: i8 = 21;
+pub(crate) const WEAPON_NIKE: i8 = 21;
 /// The flame, chemical spray and machine-gun muzzle animations, which come in
 /// eight directions (C++ `ANIM_GUN_N`, `ANIM_CHEM_N`, `ANIM_FLAME_N`).
 const ANIM_GUN_N: i8 = 50;
@@ -251,12 +251,12 @@ impl World {
         }
     }
 
-    fn full_range(&self, object: ObjectRef, which: i32) -> i32 {
+    pub(crate) fn full_range(&self, object: ObjectRef, which: i32) -> i32 {
         let (primary, secondary) = self.weapons_of(object);
         let weapon = if which == 0 { primary } else { secondary };
         match WeaponType::get(weapon) {
             Some(w) if weapon == WEAPON_NIKE => w.range * 2,
-            Some(w) => w.range,
+            Some(w) => self.reach_of(object, w),
             None => 0,
         }
     }
@@ -514,7 +514,7 @@ impl World {
     }
 
     /// A building's reach bonus: half its average side, in leptons.
-    fn building_reach(&self, object: ObjectRef) -> i32 {
+    pub(crate) fn building_reach(&self, object: ObjectRef) -> i32 {
         match object {
             ObjectRef::Building(b) => {
                 let class = self.buildings[b].class();
@@ -1233,8 +1233,11 @@ impl World {
             direction(fire_coord, target_coord)
         };
         // Every house's firepower bias is 1 in a campaign.
-        let firepower = i32::from(weapon.attack);
+        // (With long guns, it goes by the distance, and so does whether it
+        // hits: see `guns`.)
+        let (firepower, missed) = self.aim(object, weapon, which, target);
         let bullet = self.create_bullet(weapon.fires, target, object, firepower as i16)?;
+        self.bullets[bullet].is_wide = missed;
         // Defender advantage (on in a campaign) spoils the aim of a shooter on
         // the move.
         // (Aircraft never drive.)

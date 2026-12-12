@@ -48,6 +48,9 @@ pub struct Bullet {
     pub payback: Option<ObjectRef>,
     /// Lands off target (C++ `IsInaccurate`).
     pub is_inaccurate: bool,
+    /// Not in the original: lands beside its target (see `guns`).
+    #[serde(default)]
+    pub is_wide: bool,
     /// Puffs smoke every other tick (C++ `IsToAnimate`).
     pub is_to_animate: bool,
     /// Height above the ground, in leptons (C++ `Altitude`).
@@ -90,6 +93,7 @@ impl Bullet {
             tar_com: None,
             payback: None,
             is_inaccurate: false,
+            is_wide: false,
             is_to_animate: false,
             altitude: 0,
             riser: 0,
@@ -220,6 +224,13 @@ impl World {
                 let back = distance(coord, tcoord) - reach;
                 tcoord = coord_move(tcoord, direction(tcoord, coord), back as u16);
             }
+        }
+
+        if self.bullets[id].is_wide {
+            let (least, most) = crate::guns::WIDE;
+            let d = self.rand.irandom(least, most);
+            tcoord = self.coord_scatter(tcoord, d as u16);
+            dir = direction(coord, tcoord);
         }
 
         let bullet = &mut self.bullets[id];

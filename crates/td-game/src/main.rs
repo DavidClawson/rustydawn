@@ -163,6 +163,11 @@ struct Cli {
     /// what it can see.
     #[arg(long)]
     long_sight: bool,
+    /// Long guns, which the original never had, for both sides: guns reach
+    /// about twice as far, miss more the further off the target is, and do
+    /// up to twice the damage close up. They bring long sight with them.
+    #[arg(long)]
+    long_guns: bool,
     /// With `--lighting`: light in whole map pixels and a few steps, like
     /// the art, instead of smooth gradients (Shift+`L` while playing).
     #[arg(long)]
@@ -276,6 +281,7 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
         aircraft_sight: cli.aircraft_sight,
         new_units: cli.new_units,
         long_sight: cli.long_sight,
+        long_guns: cli.long_guns,
     };
     let rules = match &log {
         Some(log) => td_sim::fog::Rules {
@@ -286,6 +292,7 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
             aircraft_sight: flags.aircraft_sight || log.rules.aircraft_sight,
             new_units: flags.new_units || log.rules.new_units,
             long_sight: flags.long_sight || log.rules.long_sight,
+            long_guns: flags.long_guns || log.rules.long_guns,
         },
         None if flags != td_sim::fog::Rules::default() => flags,
         None => fog::extras_rules(&prefs.extras),

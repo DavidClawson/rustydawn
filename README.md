@@ -86,6 +86,9 @@ in the original they see nothing.
 `--long-sight` lets both sides see about three times as far. In fog or at
 night it also gives the Abrams a thermal sight where its turret points, and the
 computer fires only at what it can see.
+`--long-guns` lets guns, missiles and artillery reach about twice as far, for
+both sides. Guns miss more at a distance and do up to twice the damage close
+up. It brings the long sight with it.
 `--new-units` adds units the original never had, with art and sounds of their
 own (in [`expansion/`](expansion/README.md)): so far the Abrams, which GDI can
 build from mission 9, with a machine gun beside its main gun for soldiers. The

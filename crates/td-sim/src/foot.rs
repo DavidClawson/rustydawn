@@ -671,7 +671,9 @@ impl World {
         }
         let target = tar_com.expect("legal targets exist");
         if self.target_legal(self.nav_com_of(object))
-            || (self.in_range_target(object, tar_com, 0, true) && self.foot(object).is_locked)
+            || (self.in_range_target(object, tar_com, 0, true)
+                && self.is_close_enough(object, tar_com)
+                && self.foot(object).is_locked)
         {
             return;
         }
@@ -680,6 +682,7 @@ impl World {
             let mut maxrange = self
                 .weapon_range(object, 0)
                 .max(self.weapon_range(object, 1));
+            maxrange = self.closing_range(object, maxrange);
             if let Target::Object(ObjectRef::Building(b)) = target {
                 let class = self.buildings[b].class();
                 maxrange += (i32::from(class.width) + i32::from(class.height)) * (0x100 / 4);
@@ -1248,6 +1251,7 @@ impl World {
                     Some(Mission::Rescue | Mission::GuardArea | Mission::Attack | Mission::Hunt)
                 )
                 && inrange
+                && self.is_close_enough(object, tar_com)
             {
                 self.assign_destination(object, None);
                 self.foot_mut(object).path[0] = END;

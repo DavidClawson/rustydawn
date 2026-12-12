@@ -2438,8 +2438,27 @@ are parked in `docs/IDEAS.md` until one is taken up.
     guard tower's.
   - Checked: with the option off, 13 games play out as before. Night Watch is
     won in 7 of 7 runs by a crude scripted player.
-  - Next: guns that reach further, and hit better close up. An Abrams sees
-    14 cells and fires 5.
+- **Long Guns (2026-12-11):** `--long-guns`, the Extras dialog, or a map's
+  `Rules=long-guns` (td-sim `guns`). It brings long sight with it.
+  - Bullets and shells reach twice as far, up to 10 cells; missiles and
+    artillery too, up to 12; grenades and the obelisk half as far again.
+    Flames, teeth, the SAM site and aircraft are as they were.
+  - Bullets and shells always hit in the near third of their reach, then
+    less and less, down to 35 in a hundred at its end; a miss lands beside
+    the target. They do twice the damage in the near third, down to the
+    original's from two thirds on.
+  - An attacker with such a gun closes to half its reach, firing as it goes.
+  - Time for one to kill a light tank that doesn't shoot back, sent at it
+    from 3 and from 10 cells (mean of 16): light tank 47 and 58 seconds in
+    1995, 22 and 42 now; medium 32 and 42, now 15 and 28; mammoth 20 and 39,
+    now 7 and 29; Abrams 17 and 27, now 9 and 21.
+  - Four a side, whoever waits for the other to come wins a little more
+    often than before.
+  - Checked against the DLL with every extra off: 71 of 72 test maps for
+    1,000 ticks (`ROCKET.INI` ends at 504, as before), SCG01EA's playthrough
+    for 3,000, and 67 of 71 campaign maps for 1,000. The other four
+    (SCB11EA, SCG12EA, SCG41EA, SCJ01EA) part at the same ticks as in
+    3bf978d, from before the first of the extras' rules.
 - **Videos (2026-12-11):** `--video` (td-game `video`) drives the game's
   clock itself, a sixtieth of a second for each picture, so a slow computer
   makes the same film.

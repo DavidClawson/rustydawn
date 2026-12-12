@@ -32,6 +32,7 @@ pub mod flare;
 pub mod fly;
 pub mod fog;
 pub mod foot;
+pub mod guns;
 pub mod harvest;
 pub mod heap;
 pub mod house;
