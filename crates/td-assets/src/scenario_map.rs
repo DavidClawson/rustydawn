@@ -842,7 +842,11 @@ fn object_draws(map: &World, art: &TheaterArt, object: ObjectRef, push: &mut imp
                 sprite(&s);
             }
         }
-        ObjectRef::Anim(i) => sprite(&anim_sprite(&map.anims[i])),
+        ObjectRef::Anim(i) => {
+            if let Some(s) = anim_sprite(map, i) {
+                sprite(&s);
+            }
+        }
         ObjectRef::Bullet(i) => {
             for s in bullet_sprites(&map.bullets[i], map.frame) {
                 sprite(&s);

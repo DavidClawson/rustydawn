@@ -460,6 +460,29 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_tanks_smoke_is_drawn_on_the_tank() {
+        let mut world = World::for_tests(Theater::Temperate);
+        let ini = b"[UNITS]\r\n0=GoodGuy,MTNK,256,2000,64,Guard,None\r\n";
+        read_ini(&Profile::new(ini), &mut world);
+        let tank = ObjectRef::Unit(0);
+        let center = world.center_coord_of(tank);
+        let above = coord_add(center, xyp_coord(0, -8));
+        let smoke = world.create_anim(ANIM_SMOKE_M, above, 0, 1).unwrap();
+        world.anim_attach_to(smoke, tank);
+        let place = |world: &World| {
+            let s = crate::sprites::anim_sprite(world, smoke).unwrap();
+            (s.x, s.y)
+        };
+        let (x, y) = place(&world);
+        let pixel = |lepton: i16| (i32::from(lepton) * 24 + 128) / 256;
+        assert_eq!(x, pixel(crate::coord::coord_x(center)));
+        assert_eq!(y, pixel(crate::coord::coord_y(center)) - 8);
+        // And it goes along with the tank.
+        world.units[0].coord = coord_add(world.units[0].coord, 0x0100_0200);
+        assert_eq!(place(&world), (x + 48, y + 24));
+    }
+
+    #[test]
     fn facing_snaps_to_compass_points() {
         let (units, _) = load(b"[UNITS]\r\n0=BadGuy,LTNK,256,2000,100,Guard,None\r\n");
         assert_eq!(units[0].facing.current, 96);

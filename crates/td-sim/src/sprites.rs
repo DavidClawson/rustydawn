@@ -12,7 +12,6 @@ use td_data::{
 };
 
 use crate::aircraft::{Aircraft, FLIGHT_LEVEL};
-use crate::anim::Anim;
 use crate::building::Building;
 use crate::bullet::Bullet;
 use crate::coord::{Coordinate, coord_x, coord_y, lepton_to_pixel, move_point};
@@ -170,22 +169,28 @@ pub fn building_frame(b: &Building, frame_count: u16, silo_level: u16) -> u16 {
     shapenum.max(0) as u16
 }
 
-/// An animation's frame, centred on its position.
+/// An animation's frame, centred on its position, which for smoke or fire
+/// stuck to something goes along with that. None for one that's about to go
+/// and may have lost what it was stuck to.
 ///
 /// Not ported yet: the translucent and white-translucent drawing some types use
 /// (the move flash is one), and the Remaster's high-resolution stand-ins.
 ///
 /// port: ANIM.CPP AnimClass::Draw_It
-pub fn anim_sprite(a: &Anim) -> Sprite {
-    let (x, y) = coord_pixel(a.coord);
-    Sprite {
+pub fn anim_sprite(world: &World, id: usize) -> Option<Sprite> {
+    let a = &world.anims[id];
+    if a.attached.is_some() && a.is_to_delete {
+        return None;
+    }
+    let (x, y) = coord_pixel(world.anim_center_coord(id));
+    Some(Sprite {
         art: Art::Anim(a.atype),
         frame: a.shape(),
         x,
         y,
         remap: None,
         ghost: Ghost::None,
-    }
+    })
 }
 
 /// An aircraft's shapes: its shadow on the ground, its body lifted by its
