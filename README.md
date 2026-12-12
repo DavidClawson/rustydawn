@@ -27,20 +27,20 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: A tank battle, made in the editor](docs/DEVLOG.md#2026-12-11-a-tank-battle-made-in-the-editor)**
+**[2026-12-11: Night Watch, a first mission](docs/DEVLOG.md#2026-12-11-night-watch-a-first-mission)**
 
-[![In the map editor a road, trees, sandbags and a church go down, then GDI's tanks on the left and Nod's on the right; then the battle by night: two Humvees' flares light the ground as the two sides meet on the road, firing, burning and blowing up](docs/devlog/2026-12-11-tank-battle.gif)](docs/DEVLOG.md#2026-12-11-a-tank-battle-made-in-the-editor)
+[![By night, a Humvee's flare lights a river ford as Nod's soldiers and vehicles cross into GDI's riflemen; then at the village crossroads, under a second flare, two Abrams and their soldiers meet Nod's light tanks and a buggy](docs/devlog/2026-12-11-night-watch.gif)](docs/DEVLOG.md#2026-12-11-night-watch-a-first-mission)
 
-The map editor (`--edit`) now places everything that goes on a map:
-buildings, vehicles, soldiers, trees, Tiberium and walls. Here it lays
-out a tank battle, which is then fought by night.
-Earlier the same day: the editor's terrain, boarding transports and
-Orcas of your own, the Remastered art (`--art remastered`), a bigger
-screen, the hovercraft's passengers, suppression, force fire and what
-glows, Extras in the Options menu, shadows from flares, night rules, fog
-of war, flares, the night look and night vision, engineers capturing
-buildings, Game Controls, saving and loading, the graphics card drawing
-the map, both campaigns' endings, and the game's front.
+The first mission of rustydawn's own (`td-game missions/NIGHTWATCH.INI`),
+made with its map editor, and the first unit the original never had: the
+Abrams.
+Earlier the same day:  a tank battle made in the editor, its terrain,
+boarding transports and Orcas of your own, the Remastered art (`--art
+remastered`), a bigger screen, the hovercraft's passengers, suppression,
+force fire and what glows, Extras in the Options menu, shadows from flares,
+night rules, fog of war, flares, the night look and night vision, engineers
+capturing buildings, Game Controls, saving and loading, the graphics card
+drawing the map, both campaigns' endings, and the game's front.
 [More in the dev log.](docs/DEVLOG.md)
 
 ## Building
@@ -81,6 +81,8 @@ in the original they see nothing.
 own (in [`expansion/`](expansion/README.md)): so far the Abrams, which GDI can
 build from mission 9, with a machine gun beside its main gun for soldiers. The
 map editor has it too, and a map made with it has it either way.
+[`missions/`](missions/README.md) has new missions: `td-game
+missions/NIGHTWATCH.INI`.
 These and the night look can also be switched in the game: Options, then
 Extras. The choices are kept for next time.
 `--art remastered` draws the map in the Remastered Collection's HD art, read

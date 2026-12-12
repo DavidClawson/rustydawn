@@ -294,7 +294,8 @@ impl RemasterArt {
             };
             self.zips.insert(key.clone(), zip);
         }
-        picture_in(self.zips.get(&key)?.as_ref()?, &key, frame)
+        let zip = self.zips.get(&key)?.as_ref()?;
+        crate::expansion::picture(zip, &key, frame).or_else(|| picture_in(zip, &key, frame))
     }
 
     /// A terrain frame: a tree's, a smudge's, an overlay's, or a template's

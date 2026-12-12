@@ -33,6 +33,9 @@ pub struct ScenarioInfo {
     /// The scenario's file name, up to eight characters, for the
     /// Remaster's fixes to single scenarios (C++ `ScenarioName`).
     name: [u8; 8],
+    /// Not in the original: the options the map is always played with.
+    #[serde(default)]
+    pub rules: crate::fog::Rules,
 }
 
 impl ScenarioInfo {
@@ -78,6 +81,7 @@ impl ScenarioInfo {
             carry_over_cap: ini.int("Basic", "CarryOverCap", -1),
             build_level: 0,
             name: stored,
+            rules: crate::fog::Rules::of_map(ini),
         };
         // Three later missions need level 15 whatever their INI says.
         info.build_level = if number <= 15 {

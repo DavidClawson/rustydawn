@@ -750,6 +750,9 @@ pub struct Extras {
     pub aircraft_sight: bool,
     /// New units to build.
     pub new_units: bool,
+    /// The rows that this map has on whatever is chosen (and the choice is
+    /// for others).
+    pub by_map: [bool; EXTRA_ROWS],
 }
 
 /// The Extras dialog's rows, then its button.
@@ -783,7 +786,12 @@ fn extra_label(extras: &Extras, row: usize) -> Vec<u8> {
         ),
         _ => ("New Units", if extras.new_units { "On" } else { "Off" }),
     };
-    format!("{name}: {value}").into_bytes()
+    let map = match row {
+        _ if !extras.by_map[row] => "",
+        2 => " (Night on this map)",
+        _ => " (On for this map)",
+    };
+    format!("{name}: {value}{map}").into_bytes()
 }
 
 /// What each row does, two lines of it, for the one lit.

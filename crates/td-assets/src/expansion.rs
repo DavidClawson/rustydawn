@@ -22,12 +22,17 @@ use crate::remaster::{HdFrame, picture_in};
 struct Pack {
     name: &'static str,
     art: &'static [u8],
+    /// The size it's drawn at, next to what its art was made at.
+    size: f32,
     icon: &'static [u8],
 }
 
 static UNITS: [Pack; 1] = [Pack {
     name: "ABRAMS",
     art: include_bytes!("../../../expansion/UNITS/ABRAMS.ZIP"),
+    // Between EA's medium tank and their mammoth; as made, its hull is as
+    // long as the mammoth's.
+    size: 0.88,
     icon: include_bytes!("../../../expansion/ICONS/ABRAMS.png"),
 }];
 
@@ -61,6 +66,68 @@ fn pack(name: &str) -> Option<&'static Pack> {
 /// A new unit's Remastered-style art.
 pub fn art(name: &str) -> Option<Zip> {
     Zip::from_bytes(pack(name)?.art.to_vec()).ok()
+}
+
+/// A frame of a new unit's art, at the size it's drawn at.
+pub(crate) fn picture(zip: &Zip, name: &str, frame: u16) -> Option<HdFrame> {
+    let picture = picture_in(zip, name, frame)?;
+    Some(resize(picture, pack(name)?.size))
+}
+
+/// The frame drawn smaller, about its canvas's middle: each pixel is the
+/// average of what it covers.
+fn resize(frame: HdFrame, size: f32) -> HdFrame {
+    let side = |canvas: u32, offset: u32, length: u32| {
+        let middle = canvas as f32 / 2.0;
+        let edge = |at: f32| middle + (at - middle) * size;
+        let from = edge(offset as f32).floor();
+        let to = edge(offset as f32 + length as f32).ceil();
+        // The first pixel's place in the frame as it was, and how many.
+        let start = middle + (from - middle) / size - offset as f32;
+        (from as u32, start, (to - from) as u32)
+    };
+    let (left, x0, width) = side(frame.canvas.0, frame.offset.0, frame.width);
+    let (top, y0, height) = side(frame.canvas.1, frame.offset.1, frame.height);
+    // The pixels from `at` on that one new pixel covers, and how much of
+    // each.
+    let covers = |at: f32, length: u32| {
+        let end = at + 1.0 / size;
+        (at.floor() as i32..end.ceil() as i32)
+            .filter(move |p| (0..length as i32).contains(p))
+            .map(move |p| (p as usize, end.min(p as f32 + 1.0) - at.max(p as f32)))
+    };
+    let mut rgba = Vec::with_capacity((width * height) as usize * 4);
+    for y in 0..height {
+        for x in 0..width {
+            let (mut color, mut alpha) = ([0.0f32; 3], 0.0f32);
+            for (py, tall) in covers(y0 + y as f32 / size, frame.height) {
+                for (px, wide) in covers(x0 + x as f32 / size, frame.width) {
+                    let i = (py * frame.width as usize + px) * 4;
+                    let part = tall * wide * f32::from(frame.rgba[i + 3]);
+                    alpha += part;
+                    for (sum, &c) in color.iter_mut().zip(&frame.rgba[i..i + 3]) {
+                        *sum += part * f32::from(c);
+                    }
+                }
+            }
+            let of = |sum: f32| {
+                if alpha > 0.0 {
+                    (sum / alpha).round() as u8
+                } else {
+                    0
+                }
+            };
+            rgba.extend(color.map(of));
+            rgba.push((alpha * size * size).round() as u8);
+        }
+    }
+    HdFrame {
+        width,
+        height,
+        rgba,
+        canvas: frame.canvas,
+        offset: (left, top),
+    }
 }
 
 /// A new unit's sound, by its file's name.
@@ -146,7 +213,7 @@ fn small(name: &str) -> Option<Arc<Small>> {
     let zip = art(name)?;
     let mut size = (0, 0);
     let mut frames = Vec::new();
-    while let Some(frame) = picture_in(&zip, pack.name, frames.len() as u16) {
+    while let Some(frame) = picture(&zip, pack.name, frames.len() as u16) {
         size = (
             (frame.canvas.0 as f32 / SCALE) as u16,
             (frame.canvas.1 as f32 / SCALE) as u16,

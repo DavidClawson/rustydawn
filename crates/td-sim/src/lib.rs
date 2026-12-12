@@ -18,6 +18,7 @@ pub mod capture;
 pub mod cargo;
 pub mod click;
 pub mod cloak;
+mod coax;
 pub mod combat;
 pub mod command;
 pub mod coord;

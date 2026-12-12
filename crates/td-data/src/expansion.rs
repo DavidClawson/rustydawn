@@ -78,8 +78,8 @@ const NEW_WEAPONS: [WeaponType; 2] = [
     WeaponType {
         name: "COAX_50",
         fires: 1,
-        attack: 20,
-        rof: 25,
+        attack: 25,
+        rof: 20,
         range: 0x0400,
         sound: "FIFTY",
         anim: 50,
@@ -142,8 +142,9 @@ impl UnitType {
         self.id as usize >= EA_UNITS
     }
 
-    /// Its second weapon is a machine gun beside the first, which it uses
-    /// on soldiers. (EA's units fire the second only when the first can't.)
+    /// Its second weapon is a machine gun beside the first, which it turns
+    /// on soldiers while the first reloads. (EA's units fire the second only
+    /// when the first can't.)
     pub fn has_coax(&self) -> bool {
         self.name == "ABRAMS"
     }

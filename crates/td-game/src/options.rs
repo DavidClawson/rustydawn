@@ -92,7 +92,10 @@ fn open(
     mut images: ResMut<Assets<Image>>,
     screens: Query<Entity, With<ScreenSprite>>,
     mut flare_aim: ResMut<crate::flares::FlareAim>,
-    lighting: Res<crate::lighting::LightingSettings>,
+    (lighting, rules): (
+        Res<crate::lighting::LightingSettings>,
+        Res<crate::fog::GameRules>,
+    ),
 ) {
     let Some(art) = art else {
         return;
@@ -152,7 +155,7 @@ fn open(
     );
     // The extras as the game has them now (`L`, the flags), which the
     // dialog starts from.
-    let extras = crate::fog::current_extras(&world.rules, lighting.mode);
+    let extras = crate::fog::current_extras(world, &rules.0, lighting.mode);
     controls.extras = Some(extras);
     let art = art.0.clone();
     let dir = saves_dir();

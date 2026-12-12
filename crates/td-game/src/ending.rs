@@ -16,6 +16,7 @@
 //! Fancy_Text_Print (TPF_VCR); MSGBOX.CPP CCMessageBox::Process (the input)
 
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PrimaryWindow;
@@ -30,6 +31,7 @@ use crate::live::{Game, cursor_world};
 use crate::map_camera::MapCamera;
 use crate::movie::{MovieQueue, Start};
 use crate::music::Music;
+use crate::sidebar::UI_LAYER;
 use crate::sound::SoundData;
 use td_assets::theme::Song;
 
@@ -191,8 +193,10 @@ fn start_banner(
             commands.spawn((
                 Sprite::from_image(images.add(image)),
                 bevy::sprite::Anchor::TOP_CENTER,
-                // Above the map, below the cursor.
+                // Above the map, below the cursor; with the sidebar, so the
+                // night doesn't darken it.
                 Transform::from_xyz(0.0, 0.0, 9.0),
+                RenderLayers::layer(UI_LAYER),
                 Banner,
             ));
             // CountDownTimer.Set(TIMER_SECOND * 3)
@@ -314,6 +318,7 @@ fn dialog(
         commands.spawn((
             Sprite::from_image(image(&mut images, &drawn.canvas)),
             Transform::from_xyz(0.0, 0.0, 9.5),
+            RenderLayers::layer(UI_LAYER),
             Dialog {
                 buttons: drawn.buttons,
                 size: Vec2::new(drawn.canvas.width as f32, drawn.canvas.height as f32),
@@ -404,19 +409,37 @@ fn dialog(
     }
 }
 
+/// Where the middle of the map's view is on the sidebar's layer, whose
+/// camera has the window's middle at its origin, and how large the view
+/// shows a map pixel.
+fn view_centre(window: &Window, camera: &Camera, at: &GlobalTransform) -> Option<(Vec2, f32)> {
+    let middle = at.translation();
+    let on_window = |world| camera.world_to_viewport(at, world).ok();
+    let (centre, beside) = (on_window(middle)?, on_window(middle + Vec3::X)?);
+    let centre = Vec2::new(
+        centre.x - window.width() / 2.0,
+        window.height() / 2.0 - centre.y,
+    );
+    Some((centre, beside.x - on_window(middle)?.x))
+}
+
 /// The box sits in the middle of the view (the original centres it on the
 /// screen).
 fn keep_dialog_centred(
-    cameras: Query<&Transform, (With<MapCamera>, Without<Dialog>)>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    cameras: Query<(&Camera, &GlobalTransform), With<MapCamera>>,
     mut dialogs: Query<(&mut Transform, &mut Dialog)>,
 ) {
-    let Ok(camera) = cameras.single() else {
+    let Ok((camera, at)) = cameras.single() else {
+        return;
+    };
+    let Some((centre, scale)) = view_centre(&window, camera, at) else {
         return;
     };
     for (mut transform, mut dialog) in &mut dialogs {
-        dialog.centre = camera.translation.truncate();
-        transform.translation.x = camera.translation.x;
-        transform.translation.y = camera.translation.y;
+        dialog.centre = at.translation().truncate();
+        transform.translation = centre.extend(transform.translation.z);
+        transform.scale = Vec3::new(scale, scale, 1.0);
     }
 }
 
@@ -425,15 +448,20 @@ fn keep_dialog_centred(
 ///
 /// port: SCENARIO.CPP Do_Win (`y = ... TacLeptonHeight/2 - 32`)
 fn keep_banner_centred(
-    cameras: Query<&Transform, (With<MapCamera>, Without<Banner>)>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    cameras: Query<(&Camera, &GlobalTransform), With<MapCamera>>,
     mut banners: Query<&mut Transform, With<Banner>>,
 ) {
-    let Ok(camera) = cameras.single() else {
+    let Ok((camera, at)) = cameras.single() else {
+        return;
+    };
+    let Some((centre, scale)) = view_centre(&window, camera, at) else {
         return;
     };
     for mut transform in &mut banners {
-        transform.translation.x = camera.translation.x;
         // World y points up.
-        transform.translation.y = camera.translation.y + 32.0;
+        let top = centre + Vec2::new(0.0, 32.0 * scale);
+        transform.translation = top.extend(transform.translation.z);
+        transform.scale = Vec3::new(scale, scale, 1.0);
     }
 }

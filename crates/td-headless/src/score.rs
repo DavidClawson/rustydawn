@@ -416,7 +416,18 @@ pub fn options(
         td_assets::theme::Song::Theme(td_assets::theme::AOI),
     );
     if extras {
-        controls.extras = Some(td_assets::controls::Extras::default());
+        let map = game.world.scenario.rules;
+        controls.extras = Some(td_assets::controls::Extras {
+            by_map: [
+                false,
+                map.fog_of_war(),
+                map.is_night(),
+                map.suppression,
+                map.aircraft_sight,
+                map.new_units,
+            ],
+            ..Default::default()
+        });
     }
     let choice = game_options(&ui, &art, &mut controls, saves, &mission, &mut host);
     let what = match choice {

@@ -71,7 +71,10 @@ pub(crate) fn extras_look(extras: &Extras) -> Lighting {
 }
 
 /// The Extras dialog's choices, from the game as it is.
-pub(crate) fn current_extras(rules: &Rules, look: Lighting) -> Extras {
+/// (The map's own rules are shown as that, unless they're also `chosen`.)
+pub(crate) fn current_extras(world: &World, chosen: &Rules, look: Lighting) -> Extras {
+    let map = world.scenario.rules;
+    let rules = world.rules.chosen_of(map, *chosen);
     Extras {
         look: match look {
             Lighting::Off => 0,
@@ -87,6 +90,14 @@ pub(crate) fn current_extras(rules: &Rules, look: Lighting) -> Extras {
         suppression: rules.suppression,
         aircraft_sight: rules.aircraft_sight,
         new_units: rules.new_units,
+        by_map: [
+            false,
+            map.fog_of_war(),
+            map.is_night(),
+            map.suppression,
+            map.aircraft_sight,
+            map.new_units,
+        ],
     }
 }
 
@@ -118,7 +129,7 @@ fn apply_extras(
     if let Some(mut game) = game {
         game.pending
             .retain(|c| !matches!(c, td_sim::command::Command::Rules(_)));
-        if game.world.rules != wanted {
+        if game.world.rules != wanted.with(game.world.scenario.rules) {
             info!(
                 "the rules change: {}",
                 td_sim::command::Command::Rules(wanted)

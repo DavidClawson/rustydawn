@@ -189,6 +189,8 @@ struct Loaded {
     /// The playable area's size in pixels.
     map_size: (u32, u32),
     game: live::Game,
+    /// The rules the player chose (the map's own are in its world too).
+    rules: td_sim::fog::Rules,
     cursors: cursor::CursorPlugin,
     ending: ending::EndingArt,
     sound: sound::SoundData,
@@ -287,6 +289,7 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
     Ok(Loaded {
         map_size,
         game,
+        rules,
         cursors,
         ending,
         sound,
@@ -422,6 +425,7 @@ fn main() -> Result<()> {
     let Loaded {
         map_size,
         game,
+        rules,
         cursors,
         ending,
         mut sound,
@@ -432,8 +436,7 @@ fn main() -> Result<()> {
     let mut music = music::Music::new(&sound.data);
     let s = prefs.settings;
     music.set_options(s.score_volume, s.repeat, s.shuffle);
-    // The rules the missions are played with, and the look to start with.
-    let rules = game.world.rules;
+    // The look to start with.
     let look = cli
         .lighting
         .unwrap_or_else(|| fog::extras_look(&prefs.extras));
@@ -548,7 +551,9 @@ fn main() -> Result<()> {
     if let Some(path) = cli.record.clone() {
         app.insert_resource(live::Recorder::new(path));
     }
-    if !recording {
+    if recording {
+        app.add_systems(PreUpdate, ignore_input.after(bevy::input::InputSystems));
+    } else {
         app.add_plugins(window_state::WindowStatePlugin { kept });
     }
     if let Some(path) = cli.screenshot.clone() {
@@ -568,6 +573,24 @@ fn main() -> Result<()> {
     }
     app.run();
     Ok(())
+}
+
+/// Keeps whoever is at the computer out of a recording: no mouse, wheel or
+/// keys (closing the window still works).
+fn ignore_input(
+    mut windows: Query<&mut Window>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut wheel: ResMut<Messages<bevy::input::mouse::MouseWheel>>,
+) {
+    for mut window in &mut windows {
+        if window.cursor_position().is_some() {
+            window.set_cursor_position(None);
+        }
+    }
+    mouse.reset_all();
+    keys.reset_all();
+    wheel.clear();
 }
 
 /// Waits for the window to be on screen (frame counts alone aren't enough: the

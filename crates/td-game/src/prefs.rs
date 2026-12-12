@@ -211,6 +211,7 @@ mod tests {
                 suppression: true,
                 aircraft_sight: true,
                 new_units: true,
+                ..Extras::default()
             },
         ] {
             assert_eq!(read_extras(&write_extras(&extras)), extras);

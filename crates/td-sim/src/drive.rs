@@ -1013,15 +1013,15 @@ impl World {
     pub(crate) fn tarcom_ai(&mut self, id: usize) {
         let object = ObjectRef::Unit(id);
         let class = self.units[id].class();
+        // Not in the original.
+        if class.has_coax() && self.coax_ai(id) {
+            return;
+        }
         if class.primary != WEAPON_NONE {
             let tar_com = self.units[id].tar_com;
             let mut which = 0;
             let mut ok = self.can_fire(object, tar_com, 0);
-            // (Not in the original: the Abrams's machine gun goes first
-            // against soldiers.)
-            let coax =
-                class.has_coax() && matches!(tar_com, Some(Target::Object(ObjectRef::Infantry(_))));
-            if (coax || ok != FireError::Ok) && self.can_fire(object, tar_com, 1) == FireError::Ok {
+            if ok != FireError::Ok && self.can_fire(object, tar_com, 1) == FireError::Ok {
                 ok = FireError::Ok;
                 which = 1;
             }

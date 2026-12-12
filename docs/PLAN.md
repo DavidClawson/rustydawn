@@ -2385,9 +2385,13 @@ are parked in `docs/IDEAS.md` until one is taken up.
     GDI's, from mission 9. Its main gun does 45 every 60 ticks from 5
     cells (the medium's 30 every 50 from 4¾).
   - Its .50 beside the main gun is for soldiers in reach (4 cells), with
-    its own rate of fire. EA's units use a second weapon only when the
-    first can't fire, and reload at the first's rate (TARCOM.CPP
-    TarComClass::AI, TechnoClass::Rearm_Delay); theirs still do.
+    its own rate of fire and loading (td-sim `coax`): the turret swings
+    onto them while the main gun reloads, and back for the next shell.
+    With only soldiers about, the main gun holds its fire while they're in
+    that reach. EA's units use a second weapon only when the first can't
+    fire (TARCOM.CPP TarComClass::AI); theirs still do.
+  - Drawn at 0.88 of the size its art was made at (td-assets `expansion`,
+    `Pack::size`): as made, its hull is as long as the mammoth's.
   - The art is laid out as the Remaster's (td-assets `expansion`). For the
     classic art it's shrunk to 48x48 when loaded, into the theater's
     palette: the house's colour in the 16 the game remaps, the shadow in
@@ -2396,6 +2400,44 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - Checked: with the option off, the test maps match the original as
     before.
   - Next: the MRAP, with troops in and out of its back doors.
+- **Night Watch, a first mission (2026-12-11):** `missions/NIGHTWATCH.INI`,
+  made by an editor script.
+  - A map's own options: `[Rustydawn] Rules=night new-units` (a command
+    log's words; `Rules::of_map`). They're on whatever the player chose,
+    the Extras dialog says so beside them, and they aren't kept as the
+    player's choice. On the editor's Mission page.
+  - Found by playing it in the real game too: `Suspend_Teams` is for two
+    minutes (TEAM.CPP, `TICKS_PER_MINUTE*2`); it was one here.
+    `FORDS.INI`, the same map by day with medium tanks for the Abrams, is
+    now a test map, the same for 9,000 ticks.
+  - A computer house also makes teams by itself from what it has, of any
+    type with room (`MaxAllowed`) that isn't Autocreate, and breaks up those
+    of priority under 20 when its base is attacked. So a team only for
+    reinforcements has `MaxAllowed` 0.
+  - In the fog, the player's units that fire at where a target was last
+    seen now leave that for an enemy they can see in reach.
+  - The briefing, the replay question and the win or lose banner are on the
+    sidebar's layer, so the night doesn't darken them. Recordings
+    (`--frames`, `--screenshot`) take no mouse or keys.
+  - Checked: a crude scripted player who sends everyone at Nod's base in
+    the first two minutes loses; with the Abrams there, it wins.
+- **Jams at a ford (2026-12-11),** found by giving random orders on
+  `FORDS.INI` in both games. Twelve such logs now have the same objects for
+  7,000 ticks; one is kept as `FORDS.CMD`.
+  - A computer's vehicle, or any harvester, about to turn into a cell where
+    a friend stands asks it to move while still driving up (DRIVE.CPP
+    While_Moving, MOVE_TEMP). Here it asked only once stopped.
+  - A soldier or vehicle the player gives orders leaves its team (EVENT.CPP
+    MEGAMISSION). Here reinforcements sent elsewhere could turn back to
+    where their team was going.
+  - To a soldier, a friend's vehicle still rolling into its last cell is
+    moving, not parked (INFANTRY.CPP Can_Enter_Cell, IsDriving).
+  - A harvester clicked onto a refinery of the player's goes home to it
+    (UNIT.CPP What_Action, RADIO_CAN_LOAD).
+  - The original's own: with parked friends on one ford, units take the
+    long way round by the other.
+  - Left: in three of the logs the count of sound-only random numbers is
+    one behind after a soldier is ordered off. No object differs.
 - **Missions start at their home waypoint (2026-12-11):** td-game started
   each one looking at the middle of the map. The original puts its view's
   top-left corner at waypoint 26 (DISPLAY.CPP Read_INI), kept on the map;

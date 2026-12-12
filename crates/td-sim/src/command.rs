@@ -696,15 +696,8 @@ pub struct CommandLog {
 fn parse_rules<'a>(words: impl Iterator<Item = &'a str>) -> Result<crate::fog::Rules, String> {
     let mut rules = crate::fog::Rules::default();
     for word in words {
-        match word {
-            "fog" => rules.fog = true,
-            "night" => rules.night = true,
-            "night-vision" => rules.night_vision = true,
-            "suppression" => rules.suppression = true,
-            "aircraft-sight" => rules.aircraft_sight = true,
-            "new-units" => rules.new_units = true,
-            "none" => {}
-            _ => return Err(format!("unknown rule {word}")),
+        if word != "none" && !rules.turn_on(word) {
+            return Err(format!("unknown rule {word}"));
         }
     }
     Ok(rules)
@@ -966,6 +959,13 @@ mod tests {
         assert!(log.rules.fog && !log.rules.is_night());
         let changes: Vec<String> = log.entries.iter().map(|(_, c)| c.to_string()).collect();
         assert_eq!(changes, ["rules night-vision", "rules none"]);
+        let mut world = orders_map();
+        world.command(log.entries[0].1);
+        assert!(world.rules.night_vision && world.rules.fog_of_war());
+        world.command(log.entries[1].1);
+        assert!(!world.rules.fog_of_war());
+    }
+
     /// Reinforcements arrive as a team with somewhere to go. One given
     /// orders does as it's told instead.
     #[test]
@@ -996,13 +996,6 @@ mod tests {
         assert_eq!(world.units[0].foot.team, None);
         assert_eq!(world.units[1].foot.team, Some(team));
         assert_eq!(world.units[0].nav_com, Some(Target::Cell(1428)));
-    }
-
-        let mut world = orders_map();
-        world.command(log.entries[0].1);
-        assert!(world.rules.night_vision && world.rules.fog_of_war());
-        world.command(log.entries[1].1);
-        assert!(!world.rules.fog_of_war());
     }
 
     #[test]

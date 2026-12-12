@@ -71,6 +71,9 @@ pub struct Flash {
     pub until: u32,
 }
 
+/// How often, in ticks, one doing that looks for an enemy it can see.
+const LOOK_AGAIN: u32 = 10;
+
 /// How many shots go at where a target was last seen.
 pub const BLIND_SHOTS: u8 = 3;
 
@@ -119,7 +122,62 @@ pub struct Rules {
 /// How far aircraft see, in cells, with [`Rules::aircraft_sight`].
 pub const AIRCRAFT_SIGHT: u8 = 3;
 
+/// The INI section and key where a map says what it's always played with,
+/// as a command log's words: `[Rustydawn] Rules=night`. The original
+/// passes over both.
+pub const MAP_RULES: (&str, &str) = ("Rustydawn", "Rules");
+
 impl Rules {
+    /// Turns on the rule a word is for; false if there's none.
+    pub fn turn_on(&mut self, word: &str) -> bool {
+        match word {
+            "fog" => self.fog = true,
+            "night" => self.night = true,
+            "night-vision" => self.night_vision = true,
+            "suppression" => self.suppression = true,
+            "aircraft-sight" => self.aircraft_sight = true,
+            "new-units" => self.new_units = true,
+            _ => return false,
+        }
+        true
+    }
+
+    /// The rules a map is always played with.
+    pub fn of_map(ini: &td_formats::Profile) -> Self {
+        let mut rules = Self::default();
+        let line = ini
+            .string(MAP_RULES.0, MAP_RULES.1, 127)
+            .unwrap_or_default();
+        for word in line.to_ascii_lowercase().split([' ', ',']) {
+            rules.turn_on(word);
+        }
+        rules
+    }
+
+    /// These, and those the map always has.
+    pub fn with(self, map: Rules) -> Self {
+        self.combined(map, |a, b| a || b)
+    }
+
+    /// What the player chose, of these rules: the map's own (`map`) only if
+    /// they're among `chosen`.
+    pub fn chosen_of(self, map: Rules, chosen: Rules) -> Self {
+        let maps_only = map.combined(chosen, |map, chosen| map && !chosen);
+        self.combined(maps_only, |on, not| on && !not)
+    }
+
+    /// Each rule worked out from this one's setting and another's.
+    pub fn combined(self, other: Rules, f: impl Fn(bool, bool) -> bool) -> Self {
+        Self {
+            fog: f(self.fog, other.fog),
+            night: f(self.night, other.night),
+            night_vision: f(self.night_vision, other.night_vision),
+            suppression: f(self.suppression, other.suppression),
+            aircraft_sight: f(self.aircraft_sight, other.aircraft_sight),
+            new_units: f(self.new_units, other.new_units),
+        }
+    }
+
     /// What the player's side sees is worked out: fog of war, or night.
     pub fn fog_of_war(&self) -> bool {
         self.fog || self.is_night()
@@ -260,10 +318,11 @@ impl World {
             && matches!(target, Target::Object(o) if !self.in_plain_sight(o))
     }
 
-    /// The game goes on (or starts) under these rules. Without fog, what
-    /// was worked out for it is let go. New units go on the sidebar, or off
-    /// it (but for one being built).
+    /// The game goes on (or starts) under these rules, and the map's own.
+    /// Without fog, what was worked out for it is let go. New units go on
+    /// the sidebar, or off it (but for one being built).
     pub fn set_rules(&mut self, rules: Rules) {
+        let rules = rules.with(self.scenario.rules);
         let new_units = std::mem::replace(&mut self.rules, rules).new_units;
         if new_units != rules.new_units {
             self.offer_new_units();
@@ -289,7 +348,18 @@ impl World {
             if on_it && fire.left == 0 {
                 self.assign_target(fire.shooter, None);
             } else if on_it {
-                self.blind.push(fire);
+                // An enemy in sight and in reach comes first.
+                let seen = if self.frame.is_multiple_of(LOOK_AGAIN) {
+                    self.greatest_threat(fire.shooter, crate::combat::THREAT_RANGE)
+                } else {
+                    None
+                };
+                match seen {
+                    Some(Target::Object(o)) if self.in_plain_sight(o) => {
+                        self.assign_target(fire.shooter, seen);
+                    }
+                    _ => self.blind.push(fire),
+                }
             }
         }
         let player = self.scenario.player;
@@ -751,5 +821,26 @@ mod tests {
         assert!(world.flashes.is_empty() && world.glimpsed.is_empty());
         let (tank, turret) = (ObjectRef::Unit(0), ObjectRef::Building(0));
         assert!(!world.fog_spoils_aim(tank, Target::Object(turret)));
+    }
+
+    #[test]
+    fn a_map_can_have_its_own_rules() {
+        let ini = Profile::new(b"[Rustydawn]\r\nRules=Night, new-units sideways\r\n");
+        let mut world = World::for_scenario("NIGHT", &ini, Theater::Temperate);
+        assert!(world.rules.night && world.rules.new_units && !world.rules.fog);
+        // Whatever is chosen, and shown apart from it.
+        let mut chosen = Rules {
+            suppression: true,
+            ..Rules::default()
+        };
+        world.set_rules(chosen);
+        assert!(world.rules.night && world.rules.suppression);
+        let map = world.scenario.rules;
+        assert_eq!(world.rules.chosen_of(map, chosen), chosen);
+        chosen.night = true;
+        assert_eq!(world.rules.chosen_of(map, chosen), chosen);
+        // EA's maps have none.
+        let world = World::for_scenario("SCG01EA", &Profile::new(b""), Theater::Temperate);
+        assert_eq!(world.rules, Rules::default());
     }
 }

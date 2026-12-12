@@ -293,7 +293,7 @@ impl World {
             logic: Vec::new(),
             selection: Vec::new(),
             flares: Vec::new(),
-            rules: crate::fog::Rules::default(),
+            rules: scenario.rules,
             sight: crate::fog::Sight::default(),
             flashes: Vec::new(),
             blind: Vec::new(),

@@ -11,6 +11,52 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: Night Watch, a first mission
+
+![By night, a Humvee's flare lights a river ford as Nod's soldiers and vehicles cross into GDI's riflemen; then at the village crossroads, under a second flare, two Abrams and their soldiers meet Nod's light tanks and a buggy](devlog/2026-12-11-night-watch.gif)
+
+rustydawn has its first mission of its own. `td-game
+missions/NIGHTWATCH.INI` gives GDI a village by a river, at night, with a
+few soldiers and a Humvee. Nod comes over both fords. Somewhere to the
+west, two Abrams are on the road.
+
+The Abrams is the first unit the original never had. Its art was modelled in
+code and rendered in Blender, its guns' sounds are public domain
+recordings, and all of it comes with rustydawn. The classic art isn't left
+out: the pictures are shrunk to 1995's size and colours as the game
+loads. Between the medium tank and the mammoth in size, strength and
+price, it's an option (`--new-units`) that puts it on GDI's sidebar from
+mission 9.
+
+Beside its main gun is a .50 for soldiers. In the original a second
+gun fires only when the first can't, so it would hardly have been used,
+and in the first fights the Abrams sat among Nod's riflemen while it
+shelled a tank. Now the turret swings onto them while the main gun
+reloads, and back for the next shell.
+
+The mission was made with the map editor, which has learned triggers,
+teams and the mission's own settings: the patrols, the attacks, the Abrams'
+arrival, and how it's won and lost. A map can also say it's always played
+at night.
+
+It paid for itself before it was finished. Played by the original game's
+code as well, the same map came out differently after a minute: when a
+base is attacked, the original breaks up its least important teams for two
+minutes, and here it was one. That's fixed, and the map, by day and
+without the Abrams, is now one of the test maps.
+
+The fords were good for more. Crowd one with soldiers and vehicles of both
+sides, hand out random orders, and compare with the original: that found
+three more differences. Reinforcements sent somewhere new could turn back to
+where they had first been going. A computer vehicle waited until it had
+stopped before asking a friend to clear the way. Soldiers took a vehicle that
+was still rolling for a parked one, and went around. All are fixed. Units that
+give up on a blocked ford and set off for the other one, though, are the
+original's own idea.
+
+Still to come: at night the Abrams sees no further than any other tank, and
+misses much of what it fires at. Thermal sights are next.
+
 ## 2026-12-11: A tank battle, made in the editor
 
 ![In the map editor a road, trees, sandbags and a church go down, then GDI's tanks on the left and Nod's on the right; then the battle by night: two Humvees' flares light the ground as the two sides meet on the road, firing, burning and blowing up](devlog/2026-12-11-tank-battle.gif)

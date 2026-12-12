@@ -9,6 +9,7 @@
 use anyhow::{Context, Result, ensure};
 use td_data::{AIRCRAFT, BUILDINGS, BuildingType, INFANTRY, UNITS};
 use td_formats::atoi;
+use td_sim::fog::MAP_RULES;
 use td_sim::house::House;
 use td_sim::team::{MAX_TEAM_CLASSCOUNT, MemberType, TeamMission, TeamMissionStep, TeamType};
 use td_sim::trigger::{
@@ -70,6 +71,8 @@ enum Field {
     Level,
     Money(House),
     Edge(House),
+    /// An option the map always has, by its word.
+    Rule(&'static str),
     Briefing,
 }
 
@@ -127,6 +130,9 @@ const EDGES: [&str; 4] = ["North", "East", "South", "West"];
 
 /// How many orders a team has room for (C++ `MAX_TEAM_MISSIONS`).
 const MOST_ORDERS: usize = 20;
+
+/// The options a map can always have (see td-sim's `MAP_RULES`).
+const RULES: [(&str, &str); 2] = [("night", "At night"), ("new-units", "New units")];
 
 /// What fits in the original's briefing (C++ `BriefingText`), and how much
 /// of it goes on a line of the INI.
@@ -695,6 +701,20 @@ impl Form {
                 doc.begin_step();
                 return Ok(doc.set_team(&name, &team));
             }
+            Field::Rule(word) => {
+                let mut words = map_rules(doc);
+                match words.iter().position(|w| w == word) {
+                    Some(i) => {
+                        words.remove(i);
+                    }
+                    None => words.push(word.to_string()),
+                }
+                let (section, key) = MAP_RULES;
+                let line = [(key.to_string(), words.join(" "))];
+                let lines = if words.is_empty() { &[][..] } else { &line[..] };
+                doc.begin_step();
+                return Ok(doc.change_ini(|ini| ini.set_entries(section, lines)));
+            }
             Field::Event
             | Field::Action
             | Field::Side
@@ -1129,6 +1149,15 @@ fn briefing(doc: &MapDoc) -> String {
     lines.join(" ")
 }
 
+/// The words for the options the map always has.
+fn map_rules(doc: &MapDoc) -> Vec<String> {
+    let line = doc.ini().get(MAP_RULES.0, MAP_RULES.1).unwrap_or("");
+    line.split([' ', ','])
+        .filter(|w| !w.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
 fn mission_page(doc: &MapDoc) -> Vec<Row> {
     let basic = |key: &str, other: &str| doc.ini().get("Basic", key).unwrap_or(other).to_string();
     let mut rows = vec![
@@ -1154,6 +1183,15 @@ fn mission_page(doc: &MapDoc) -> Vec<Row> {
             Field::Edge(house),
             76,
         ));
+    }
+    let on = map_rules(doc);
+    for (word, label) in RULES {
+        let yes = if on.iter().any(|w| w == word) {
+            "Yes"
+        } else {
+            "No"
+        };
+        rows.push(value_at(label, yes, Field::Rule(word), 76));
     }
     let text = briefing(doc);
     rows.push(note("Briefing:"));
@@ -1301,5 +1339,13 @@ mod tests {
         form.act(&mut doc, Field::Money(House::Good)).unwrap();
         assert!(typed(&mut form, &mut doc, "4000").unwrap());
         assert_eq!(doc.ini().get("GoodGuy", "Credits"), Some("40"));
+        let rules = |doc: &MapDoc| doc.ini().get("Rustydawn", "Rules").map(str::to_string);
+        form.act(&mut doc, Field::Rule("night")).unwrap();
+        form.act(&mut doc, Field::Rule("new-units")).unwrap();
+        assert_eq!(rules(&doc).as_deref(), Some("night new-units"));
+        form.act(&mut doc, Field::Rule("night")).unwrap();
+        assert_eq!(rules(&doc).as_deref(), Some("new-units"));
+        form.act(&mut doc, Field::Rule("new-units")).unwrap();
+        assert_eq!(rules(&doc), None);
     }
 }
