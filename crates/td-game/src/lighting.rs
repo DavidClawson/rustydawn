@@ -355,7 +355,9 @@ pub fn gather(world: &World, map_size: Vec2, seconds: f32, fraction: f32) -> Vec
         }
     }
 
-    // The bases' lights, which flicker and fail when the power runs short.
+    // The bases' lights, which flicker and fail when the power runs short:
+    // a glow round each building, and a lamp at its front.
+    let mut lamps = Vec::new();
     for (id, building) in world.buildings.iter() {
         let class = building.class();
         if building.is_in_limbo || building.strength <= 0 || class.is_wall {
@@ -367,20 +369,27 @@ pub fn gather(world: &World, map_size: Vec2, seconds: f32, fraction: f32) -> Vec
         }
         let h = building.house as usize;
         let civilian = class.name.starts_with('V');
-        // Only some of the villagers are up.
-        if civilian && (id * 7919) % 3 != 0 {
+        // Some of the villagers are asleep.
+        if civilian && (id * 7919) % 4 == 3 {
             continue;
         }
-        let mut strength = if civilian { 0.35 } else { 0.5 };
+        let mut strength = if civilian { 0.45 } else { 0.6 };
         if world.drain[h] > world.power[h] {
             let step = (seconds * 6.0).floor();
             let noise = ((step * 12.9898 + id as f32 * 78.233).sin() * 43758.547).fract();
             strength *= if noise.abs() > 0.45 { 0.45 } else { 0.08 };
         }
         let size = f32::from(class.width.max(class.height));
-        let reach = if civilian { 1.6 } else { size * 0.8 + 0.6 };
-        let color = Vec3::new(1.0, 0.86, 0.62);
+        let reach = if civilian { 1.9 } else { size * 0.8 + 0.9 };
+        let color = Vec3::new(1.0, 0.82, 0.54);
         lights.push(Light::new(at(coord), reach * cell_size, color, strength));
+        let front = Vec2::new(0.0, -0.3 * f32::from(class.height) * cell_size);
+        lamps.push(Light::new(
+            at(coord) + front,
+            0.9 * cell_size,
+            Vec3::new(1.0, 0.74, 0.4),
+            strength * 1.5,
+        ));
     }
 
     // Tiberium's glow, a light for each patch of 3×3 cells.
@@ -456,6 +465,8 @@ pub fn gather(world: &World, map_size: Vec2, seconds: f32, fraction: f32) -> Vec
         lights.push(Light::new(ground, radius, colour, strength));
         lights.push(Light::new(sky, 0.7 * cell_size, colour, 2.5 * popping));
     }
+    // Last, so that they're the first to go when there are too many.
+    lights.append(&mut lamps);
     lights
 }
 

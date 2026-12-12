@@ -69,17 +69,19 @@ const NEW_WEAPONS: [WeaponType; 2] = [
     WeaponType {
         name: "ABRAMS_GUN",
         fires: 2,
-        attack: 45,
+        attack: 60,
         rof: 60,
         range: 0x0500,
         sound: "ABRAMS_GUN",
         anim: 34,
     },
+    // Each shot is a burst, about a second of it, so like the guard tower's
+    // it also catches whoever is beside the one it's aimed at.
     WeaponType {
         name: "COAX_50",
-        fires: 1,
-        attack: 25,
-        rof: 20,
+        fires: 16,
+        attack: 40,
+        rof: 15,
         range: 0x0400,
         sound: "FIFTY",
         anim: 50,
