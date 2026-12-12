@@ -395,6 +395,41 @@ mod tests {
     }
 
     #[test]
+    fn a_new_helipad_s_orca_can_be_clicked_and_sent_undamaged() {
+        // As a mission loads: the units first, whose sight opens the pad
+        // while it is being put down.
+        let ini = Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[UNITS]\r\n0=GoodGuy,JEEP,256,1434,0,Guard,None\r\n\
+              [STRUCTURES]\r\n0=GoodGuy,FIX,256,1300,0,None\r\n1=GoodGuy,HPAD,256,1306,0,None\r\n",
+        );
+        let mut world = World::for_scenario("SCG05EA", &ini, Theater::Temperate);
+        world.sight_from(House::Good, MIDDLE, 8, false);
+        crate::unit::read_ini(&ini, &mut world);
+        world.scenario_init += 1;
+        crate::building::read_ini(&ini, &mut world);
+        world.scenario_init -= 1;
+        world.fill_in_data();
+        ticks(&mut world, 30);
+        let orca = ObjectRef::Aircraft(0);
+        let at = world.center_coord_of(orca);
+        // The pad has covered it, as in the original.
+        assert!(
+            !world
+                .occupiers(crate::coord::coord_cell(at))
+                .any(|o| o == orca)
+        );
+        let click = world.left_click(at, false);
+        assert_eq!(click.orders.last(), Some(&Command::Select(orca)));
+        world.tick(&click.orders);
+        assert_eq!(world.hover(cell_coord(MIDDLE), false), Cursor::Enter);
+        let click = world.left_click(cell_coord(MIDDLE), false);
+        world.tick(&click.orders);
+        ticks(&mut world, 600);
+        assert_eq!(world.radio_of(orca), Some(BAY));
+        assert_eq!(world.aircraft[0].cell(), MIDDLE);
+    }
+
+    #[test]
     fn a_busy_bay_is_selected_instead_and_the_player_s_customer_stays() {
         let units = "0=GoodGuy,JEEP,200,1493,0,Guard,None\r\n\
                      1=GoodGuy,MTNK,128,1490,0,Guard,None\r\n";

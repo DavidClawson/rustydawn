@@ -391,6 +391,13 @@ impl World {
     /// within three quarters of a cell. Nothing if the nearest is further
     /// than that.
     ///
+    /// Not in the original: aircraft on the ground are looked at with those
+    /// in the air, not only through the cells. A helipad there from the
+    /// start brings its helicopter while it is still being put into its
+    /// cells, and its last cells then drop the helicopter from the list: it
+    /// couldn't be clicked until it had flown once. (The simulation keeps
+    /// the original's lists.)
+    ///
     /// port: MAP.CPP MapClass::Close_Object
     pub fn close_object(&self, coord: Coordinate) -> Option<ObjectRef> {
         const OFFSETS: [i32; 9] = [0, -1, 1, -64, 64, 63, 65, -63, -65];
@@ -425,7 +432,10 @@ impl World {
         }
         for (id, aircraft) in self.aircraft.iter() {
             let object = ObjectRef::Aircraft(id);
-            if !self.top_layer.contains(&object) || self.is_cloaked(object, player) {
+            let flying = self.top_layer.contains(&object);
+            let landed =
+                !aircraft.is_in_limbo && aircraft.is_on_ground_layer() && self.player_knows(object);
+            if !(flying || landed) || self.is_cloaked(object, player) {
                 continue;
             }
             let lift = pixel_to_lepton(aircraft.altitude) as u16;
