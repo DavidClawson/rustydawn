@@ -155,6 +155,7 @@ impl Editor {
             .unwrap_or_default();
         let world = doc.view(&name, &art, 1)?;
         let game = Game {
+            battle: None,
             initial: world.clone(),
             world,
             base_palette: art.palette.clone(),

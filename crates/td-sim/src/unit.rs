@@ -291,6 +291,10 @@ impl World {
         if class.name == "BOAT" && warhead == WARHEAD_LASER {
             *damage = i32::from(self.units[id].strength) * 3;
         }
+        // Not in the original.
+        if let Some(shooter) = source {
+            *damage = *damage * self.armour_percent(object, shooter, warhead) / 100;
+        }
         let player = self.scenario.player;
         let select = self.selection.contains(&object) && self.units[id].house == player;
         let res = self.foot_take_damage(object, damage, distance, warhead, source);

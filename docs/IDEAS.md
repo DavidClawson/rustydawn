@@ -176,17 +176,29 @@ patrols, better pathfinding, AI fixes.
   - Then learning: tuning the rules' numbers by playing thousands of games,
     before anything like a neural network.
 - The original's computer stays the default.
-- **Started** (2026-12-12): `crates/td-brains` has seven commanders, who get a
-  report of what their side knows and give orders as a player would; attack-move
-  is in the simulation (`td_sim::march`; no key in td-game yet); and
-  `td-headless brains` plays a tournament. First findings, 32 battles of each
-  on open ground:
-  - By the 1995 rules, staying together wins (60 points in a hundred), and the
-    original computer's order, everyone hunting alone, comes last (37).
-  - Standing and letting them come does well at night (56).
-  - Going round the side loses everywhere by day (36 to 41): it splits the
-    force, and the rules give nothing for a shot from the side or behind.
+- **Started** (2026-12-12): `crates/td-brains`, `td-headless brains` and
+  `td-game --battle` (see `PLAN.md`). Points in a hundred on open ground, 32
+  battles of each, both sides with the same force, give or take 1 to 2:
+  - 1995 rules: staying together is best (57); the original computer's order,
+    everyone hunting alone, is far behind (36).
+  - Long Guns by day: all within 47 to 53.
+  - Long Guns, night and suppression: letting them come (58) and drawing back
+    the badly hurt (56) beat going forward (42 to 48). Hunt's 58 isn't fair:
+    the computer's hunters know where the enemy is.
+  - Going round the side loses a little everywhere, with side armour too (47):
+    tanks keep turning to whoever they fight, and only 12 in 100 hits on them
+    come from the side or behind (6 without flankers). Arriving at the same
+    moment as the attack in front is the next thing to try.
   - An Abrams beats everything at its price, whoever commands.
+- **How near to fight.** On an attack-move, closing in until 75 in 100 shots
+  hit is no better than stopping at first reach (Hunt gains 3 to 5 points on
+  the rest): the first shots, from a standstill, are worth more than better
+  aim. But it's one rule for everyone. Better: each works out where it does
+  well against this enemy: a rifleman close to a rocket soldier who's loading,
+  a tank out of a rifle's reach.
+- **Moving in formation:** a group ordered to go keeps together, at the pace
+  of the slowest, tanks in front or wherever they're told. The brains'
+  "Together" does it already, by short bounds; a player's order could too.
 - **Realistic tank gunnery,** tried by changing one number in Long Guns: with
   85 hits in a hundred at full reach instead of 35, battles of armour get
   longer, not shorter (78 to 127 seconds), as tanks stop further out, where a

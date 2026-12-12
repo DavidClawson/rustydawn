@@ -180,6 +180,10 @@ pub struct World {
     /// Flares in the air: an extra, see [`crate::flare`].
     #[serde(default)]
     pub flares: Vec<crate::flare::Flare>,
+    /// Whoever is at the screen only watches, and is shown everything. It
+    /// changes nothing for the sides (see [`crate::fog`]).
+    #[serde(default)]
+    pub is_watched: bool,
     /// The options beyond the original's (see [`crate::fog`]).
     #[serde(default)]
     pub rules: crate::fog::Rules,
@@ -304,6 +308,7 @@ impl World {
             logic: Vec::new(),
             selection: Vec::new(),
             flares: Vec::new(),
+            is_watched: false,
             rules: scenario.rules,
             sight: crate::fog::Sight::default(),
             flashes: Vec::new(),

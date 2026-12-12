@@ -13,6 +13,8 @@
 //! playing doctrines against each other: `td-headless brains`.
 #![deny(clippy::float_arithmetic)]
 
+pub mod battle;
+
 use td_sim::house::House;
 use td_sim::layer::ObjectRef;
 use td_sim::report::{Entry, Order, Own, Report};
@@ -48,7 +50,8 @@ pub struct Doctrine {
     /// Where each stops short of a known enemy, in percent of its weapon's
     /// reach. 0: right up to it.
     pub standoff: i32,
-    /// How many in a hundred go round the side, by cost, the fastest first.
+    /// How many in a hundred go round the side, by cost: vehicles that pierce
+    /// armour, the fastest first.
     pub flankers: i32,
     /// How far to the side they go.
     pub wide: i32,
@@ -177,6 +180,15 @@ impl Brain {
             looked: 0,
             is_searching: false,
         }
+    }
+
+    pub fn doctrine(&self) -> &Doctrine {
+        &self.doctrine
+    }
+
+    /// What each of its own was last told.
+    pub fn orders(&self) -> impl Iterator<Item = (ObjectRef, Order)> + '_ {
+        self.told.iter().map(|t| (t.object, t.order))
     }
 
     /// Thinks, if it's time, and gives its orders.
@@ -380,7 +392,10 @@ fn places(doctrine: &Doctrine, report: &Report, ahead: &Way) -> Vec<Place> {
         })
         .collect();
     let all: i32 = report.own.iter().map(|o| o.entry.cost).sum();
-    let mut fastest: Vec<usize> = (0..places.len()).collect();
+    let fit = |e: &Entry| e.pierces && !e.is_soldier();
+    let mut fastest: Vec<usize> = (0..places.len())
+        .filter(|&i| fit(&report.own[i].entry))
+        .collect();
     fastest.sort_by_key(|&i| (-report.own[i].entry.speed, i));
     let mut left = all * doctrine.flankers / 100;
     // All round the same side, which is the one most of them are on.
@@ -477,6 +492,7 @@ mod tests {
             y,
             health: 100,
             reach: 5 * 256,
+            pierces: name != "JEEP",
             cost: 500,
             speed: if soldier { 8 } else { 18 },
         }
@@ -546,8 +562,8 @@ mod tests {
 
     #[test]
     fn flankers_go_wide_without_stopping() {
-        let mut fast = entry(1, "JEEP", 10, 32);
-        fast.speed = 30;
+        let mut fast = entry(1, "BIKE", 10, 32);
+        fast.speed = 40;
         let own = [entry(0, "MTNK", 10, 30), entry(2, "MTNK", 10, 28), fast];
         let mut brain = Brain::new(named("Flank").unwrap(), (50, 30));
         let orders = brain.think(&report(&own, &[], 0));

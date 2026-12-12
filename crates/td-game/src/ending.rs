@@ -237,7 +237,7 @@ fn start_banner(
 }
 
 /// A picture of palette indices as an image, colour 0 see-through.
-fn picture(palette: &Palette, width: usize, height: usize, pixels: &[u8]) -> Image {
+pub(crate) fn picture(palette: &Palette, width: usize, height: usize, pixels: &[u8]) -> Image {
     Image::new(
         Extent3d {
             width: width as u32,

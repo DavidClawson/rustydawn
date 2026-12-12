@@ -430,6 +430,7 @@ pub fn options(
                 map.new_units,
                 map.sees_far(),
                 map.long_guns,
+                map.side_armour,
                 false,
             ],
             ..Default::default()

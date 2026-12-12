@@ -101,6 +101,8 @@ Everyone also picks their targets better, by who does the most harm and how soon
 rocket or shell that doesn't destroy a vehicle may still stop it: it stays
 there smoking, its gun still working, and whoever it carried gets out, until an
 engineer is sent to it. Selected, it has a red and white striped box. It brings the long sight with it.
+`--side-armour` makes tanks weaker from the side, and weakest from behind, to
+shells and rockets. A tank that stands and fights turns to face its enemy.
 `--new-units` adds units the original never had, with art and sounds of their
 own (in [`expansion/`](expansion/README.md)). GDI has the Abrams, from
 mission 9, with a machine gun beside its main gun for soldiers; and, from
@@ -121,6 +123,11 @@ either way.
 `td-headless bench` fights thousands of battles without graphics, the
 computer against itself, and prints which units are worth their price (with
 `--long-guns` or `--night` too, and `--help` for the rest).
+`td-headless brains` does the same for the computer's commanders: each fights
+every other, with the same forces, and it prints who wins. `td-game --battle
+Armour --brains Together,Flank` shows such a battle, with lines to where each
+commander sends its units (`B` hides them); with `--brains me,Flank` you lead
+GDI's side.
 [`missions/`](missions/README.md) has new missions: `td-game
 missions/NIGHTWATCH.INI`, and `missions/PROVING.INI` to try things out on.
 These and the night look can also be switched in the game: Options, then

@@ -3,7 +3,9 @@
 //!
 //! First, who commands best: every brain against every other, both with the
 //! same force (each of the standard battles' in turn), on the same maps with
-//! the same random numbers. So the points come from the orders alone.
+//! the same random numbers, and both ways round: as the two sides of a battle
+//! don't start in quite the same places, each gets the other's too. So the
+//! points come from the orders alone.
 //!
 //! Then, who commands what best: the standard battles of one force against
 //! another, every brain on the one side against every brain on the other,
@@ -19,7 +21,9 @@ use td_assets::scenario_map::TheaterArt;
 use td_brains::Doctrine;
 use td_sim::fog::Rules;
 
-use crate::bench::{Battle, Order, Outcome, WAYS, fight_all, matches, mean, score};
+use td_brains::battle::{Order, WAYS, matches};
+
+use crate::bench::{Battle, Outcome, fight_all, mean, score};
 
 pub struct Options<'a> {
     pub names: &'a [String],
@@ -29,10 +33,17 @@ pub struct Options<'a> {
     pub csv: Option<&'a Path>,
 }
 
-/// Of a hundred, how many: give or take this many, 19 times in 20.
-fn luck(points: f64, n: usize) -> f64 {
-    let p = points / 100.0;
-    196.0 * (p * (1.0 - p) / n.max(1) as f64).sqrt()
+/// Give or take how many points, 19 times in 20, going by how much they
+/// differ from one layout to the next: `points` has them for each force, by
+/// layout. (Battles on the same layout go alike, so they don't count as
+/// many.)
+fn luck(points: &[Vec<f64>]) -> f64 {
+    let error = |of: &Vec<f64>| {
+        let (n, m) = (of.len() as f64, mean(of.iter().copied()));
+        let spread = of.iter().map(|p| (p - m).powi(2)).sum::<f64>() / (n - 1.0).max(1.0);
+        spread / n
+    };
+    1.96 * points.iter().map(error).sum::<f64>().sqrt() / points.len().max(1) as f64
 }
 
 pub fn run(data: &mut GameData, options: &Options) -> Result<()> {
@@ -69,7 +80,7 @@ pub fn run(data: &mut GameData, options: &Options) -> Result<()> {
     };
     for (i, force) in alike.iter().enumerate() {
         for a in 0..n {
-            for b in a + 1..n {
+            for b in (0..n).filter(|&b| b != a) {
                 let name = format!("mirror {i}; {} v {}", brains[a].name, brains[b].name);
                 let forces = [(*force).clone(), (*force).clone()];
                 battles.push(battle(name, forces, &brains[a], &brains[b]));
@@ -88,10 +99,18 @@ pub fn run(data: &mut GameData, options: &Options) -> Result<()> {
     let results = fight_all(&battles, times, options.rules, &art)?;
     // What each gets against each, with the same force.
     let mut table = vec![vec![Vec::new(); n]; n];
-    let pairs = (0..n).flat_map(|a| (a + 1..n).map(move |b| (a, b)));
-    for (outcomes, (a, b)) in results[..mirrors].iter().zip(pairs.cycle()) {
+    // And each, by force and layout.
+    let layouts = times / WAYS;
+    let mut by_layout = vec![vec![vec![Vec::new(); layouts]; alike.len()]; n];
+    let pairs = (0..n).flat_map(|a| (0..n).filter(move |&b| b != a).map(move |b| (a, b)));
+    for (i, (outcomes, (a, b))) in results[..mirrors].iter().zip(pairs.cycle()).enumerate() {
         table[a][b].push(score(outcomes));
         table[b][a].push(100.0 - score(outcomes));
+        for (layout, outcomes) in outcomes.chunks(WAYS).enumerate() {
+            let points = score(outcomes);
+            by_layout[a][i / (n * (n - 1))][layout].push(points);
+            by_layout[b][i / (n * (n - 1))][layout].push(100.0 - points);
+        }
     }
     let against = |a: usize, b: usize| mean(table[a][b].iter().copied());
     // GDI's points, with GDI led by `a` and Nod by `b`.
@@ -113,14 +132,18 @@ pub fn run(data: &mut GameData, options: &Options) -> Result<()> {
         .map(|a| (mean((0..n).filter(|&b| b != a).map(|b| against(a, b))), a))
         .collect();
     board.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let played = (n - 1) * alike.len() * times;
     println!("\nPoints in a hundred battles against the others, both with the same force:\n");
     for (place, &(points, a)) in board.iter().enumerate() {
         println!(
             "{}. {:9} {points:5.1} +-{:.1}  {}",
             place + 1,
             brains[a].name,
-            luck(points, played),
+            luck(
+                &by_layout[a]
+                    .iter()
+                    .map(|force| force.iter().map(|p| mean(p.iter().copied())).collect())
+                    .collect::<Vec<_>>()
+            ),
             brains[a].about
         );
     }

@@ -238,6 +238,9 @@ enum Command {
         /// Fight with long guns (and long sight).
         #[arg(long)]
         long_guns: bool,
+        /// Fight with side armour.
+        #[arg(long)]
+        side_armour: bool,
         /// Fight with suppression.
         #[arg(long)]
         suppression: bool,
@@ -264,6 +267,9 @@ enum Command {
         /// Fight with long guns (and long sight).
         #[arg(long)]
         long_guns: bool,
+        /// Fight with side armour.
+        #[arg(long)]
+        side_armour: bool,
         /// Fight with suppression.
         #[arg(long)]
         suppression: bool,
@@ -360,6 +366,10 @@ enum Command {
         /// and hit harder close up (`rules long-guns`).
         #[arg(long)]
         long_guns: bool,
+        /// Play with side armour: tanks are weaker from the side and from
+        /// behind (`rules side-armour`).
+        #[arg(long)]
+        side_armour: bool,
     },
 }
 
@@ -559,6 +569,7 @@ fn main() -> Result<()> {
             night,
             long_sight,
             long_guns,
+            side_armour,
             suppression,
             csv,
         } => {
@@ -578,6 +589,7 @@ fn main() -> Result<()> {
                         night,
                         long_sight,
                         long_guns,
+                        side_armour,
                         suppression,
                         ..Default::default()
                     },
@@ -591,6 +603,7 @@ fn main() -> Result<()> {
             apart,
             night,
             long_guns,
+            side_armour,
             suppression,
             csv,
         } => {
@@ -604,6 +617,7 @@ fn main() -> Result<()> {
                     rules: td_sim::fog::Rules {
                         night,
                         long_guns,
+                        side_armour,
                         suppression,
                         ..Default::default()
                     },
@@ -637,6 +651,7 @@ fn main() -> Result<()> {
             new_units,
             long_sight,
             long_guns,
+            side_armour,
         } => {
             let mut data = open_data(cli.data)?;
             // A campaign name, or a path to a scenario's .INI file.
@@ -663,6 +678,7 @@ fn main() -> Result<()> {
             log.rules.new_units |= new_units;
             log.rules.long_sight |= long_sight;
             log.rules.long_guns |= long_guns;
+            log.rules.side_armour |= side_armour;
             run::run(
                 &mut data,
                 &scenario,

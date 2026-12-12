@@ -2789,3 +2789,25 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - Smoke or fire that has let go keeps its offset as its coordinate until
     its next turn. Night lighting looked that up as a cell and crashed;
     it and the fog's check now take such a place as not on the map.
+- **Brains (2026-12-12):** commanders for the computer (the `td-brains`
+  crate). A brain gets a `Report` of what its side knows (td-sim `report`),
+  once a second, and gives orders as a player would; it never gets at the
+  world. Each is a `Doctrine`, a few numbers. No campaign uses them yet.
+  - Attack-move (td-sim `march`) is for them so far: stop for what's in
+    reach, fight it, go on. Nothing runs unless it's ordered.
+  - `td-headless brains`: every one against every other with the same force,
+    both ways round (the two sides of a layout aren't quite the same, and at
+    first the one listed first always had the same side, worth up to 5
+    points); then the standard forces, every brain on either side. The margin
+    is by layout, as battles on one layout go alike.
+  - `td-game --battle NAME --brains A,B` shows battle `--battle-number N`.
+    Checked: 4 battles, by day and at night, end with the same winner and in
+    the same second as the league's. `World::is_watched` shows both sides, and
+    changes nothing for them.
+- **Side armour (2026-12-12):** `--side-armour`, the Extras dialog, or a
+  map's `Rules=side-armour` (td-sim `armour`), on both sides. AP warheads do
+  150% to steel vehicles from the side and 200% from behind, a third of the
+  circle each; the choice of targets counts it. A standing tank with a turret
+  turns its hull to its target.
+  - Checked against the DLL with every extra off: 3 test maps and SCG05EA, for
+    600 ticks.

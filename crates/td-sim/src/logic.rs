@@ -1047,6 +1047,7 @@ impl World {
         let object = ObjectRef::Unit(id);
         // Not in the original.
         self.stuck_ai(id);
+        self.face_the_enemy(id);
         if !self.units[id].foot.is_driving && self.units[id].door.is_closed() {
             self.commence(object);
         }

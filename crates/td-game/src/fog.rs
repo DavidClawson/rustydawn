@@ -60,6 +60,7 @@ pub(crate) fn extras_rules(extras: &Extras) -> Rules {
         new_units: extras.new_units,
         long_sight: extras.long_sight,
         long_guns: extras.long_guns,
+        side_armour: extras.side_armour,
     }
 }
 
@@ -95,6 +96,7 @@ pub(crate) fn current_extras(world: &World, chosen: &Rules, look: Lighting) -> E
         new_units: rules.new_units,
         long_sight: rules.long_sight,
         long_guns: rules.long_guns,
+        side_armour: rules.side_armour,
         music: td_assets::jukebox::Playlist::Classic,
         has_tunes: false,
         by_map: [
@@ -106,6 +108,7 @@ pub(crate) fn current_extras(world: &World, chosen: &Rules, look: Lighting) -> E
             map.new_units,
             map.sees_far(),
             map.long_guns,
+            map.side_armour,
             false,
         ],
     }
@@ -200,7 +203,7 @@ impl FogMemory {
                 continue;
             }
             let corner = coord_cell(building.coord);
-            if world.sees_object(ObjectRef::Building(b)) {
+            if world.shows(ObjectRef::Building(b)) {
                 self.buildings.insert(
                     b,
                     Remembered {
@@ -296,7 +299,7 @@ fn draw_fog(
     for y in 0..h as i32 {
         for x in 0..w as i32 {
             let cell = ((b.y + y) * 64 + b.x + x) as CellNumber;
-            let alpha = if world.sees(cell) { 0 } else { dark };
+            let alpha = if world.shows_cell(cell) { 0 } else { dark };
             rgba.extend_from_slice(&[0, 0, 0, alpha]);
         }
     }

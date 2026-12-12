@@ -97,7 +97,9 @@ impl World {
     fn effect(&self, object: ObjectRef, weapon: &WeaponType, target: ObjectRef) -> (i64, i64, i64) {
         let (attack, hits) = self.expected(object, weapon, target, self.away(object, target));
         let armor = self.max_strength_and_armor(target).1;
-        let mut damage = modify_damage(attack, weapon.bullet().warhead, armor, 0);
+        let warhead = weapon.bullet().warhead;
+        let attack = attack * self.armour_percent(target, object, warhead) / 100;
+        let mut damage = modify_damage(attack, warhead, armor, 0);
         if matches!(target, ObjectRef::Infantry(i) if self.infantry[i].is_prone) {
             damage /= 2;
         }

@@ -74,7 +74,7 @@ fn start_view(home: i32, b: &MapBounds) -> [f32; 2] {
 }
 
 /// The first mission's view, as the game opens.
-fn look_home(game: Res<Game>, mut cameras: Query<&mut Transform, With<MapCamera>>) {
+pub(crate) fn look_home(game: Res<Game>, mut cameras: Query<&mut Transform, With<MapCamera>>) {
     let [x, y] = start_view(game.world.waypoints[WAYPT_HOME], &game.world.bounds);
     for mut transform in &mut cameras {
         transform.translation.x = x;
@@ -298,6 +298,7 @@ fn advance(
         window.title = format!("rustydawn: {}", mission.name);
     }
     game.initial = initial;
+    game.battle = None;
     game.scenario = mission.name.clone();
     game.carry = carry;
     game.world = mission.world;

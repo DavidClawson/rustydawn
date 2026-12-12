@@ -20,6 +20,7 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use clap::Parser;
 use td_assets::GameData;
 
+mod battle;
 mod campaign;
 mod cursor;
 mod editor;
@@ -55,6 +56,23 @@ struct Cli {
     /// Scenario to play, e.g. SCG01EA (GDI mission 1) or SCB05EA, or a path to
     /// a scenario .INI file. Without one, the game starts at its title.
     scenario: Option<String>,
+    /// Show a battle between two brains, the computer's commanders, as
+    /// `td-headless brains` fights them: which of the standard battles, e.g.
+    /// Armour or "Combined arms". It shows both sides, whatever they see of
+    /// each other, and where each was sent (`B` hides that).
+    #[arg(long, conflicts_with_all = ["scenario", "edit", "load", "commands", "record"])]
+    battle: Option<String>,
+    /// With `--battle`: who leads GDI's side and who Nod's, e.g.
+    /// `Together,Flank`. With `me` for GDI's, that side is yours.
+    #[arg(long, requires = "battle", default_value = "Together,Flank")]
+    brains: String,
+    /// With `--battle`: which of them, from 0: each has its own places and
+    /// luck.
+    #[arg(long, requires = "battle", default_value_t = 0)]
+    battle_number: usize,
+    /// With `--battle`: cells between the two sides at the start.
+    #[arg(long, requires = "battle", default_value_t = 30, value_parser = clap::value_parser!(i32).range(2..=44))]
+    apart: i32,
     /// The game's classic data folder: `.../CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN`.
     /// Found in the usual Steam libraries if not given.
     #[arg(long, env = "RUSTYDAWN_TD_DATA")]
@@ -171,6 +189,11 @@ struct Cli {
     /// stop, and everyone shoots at the worst threat first. They bring long sight with them.
     #[arg(long)]
     long_guns: bool,
+    /// Side armour, which the original never had, for both sides: shells and
+    /// rockets do half as much again to a tank from the side, and twice as
+    /// much from behind; a tank that stands and fights turns to face it.
+    #[arg(long)]
+    side_armour: bool,
     /// The music: the 1995 game's (classic), or the Remastered Collection's
     /// recordings and bonus tracks in random order, read from its install;
     /// all has Red Alert's too. Without it, as last chosen in the Options
@@ -247,6 +270,21 @@ struct Loaded {
     front: Option<front::FrontArt>,
 }
 
+/// The rules the options ask for.
+fn flag_rules(cli: &Cli) -> td_sim::fog::Rules {
+    td_sim::fog::Rules {
+        fog: cli.fog,
+        night: cli.night,
+        night_vision: cli.night_vision,
+        suppression: cli.suppression,
+        aircraft_sight: cli.aircraft_sight,
+        new_units: cli.new_units,
+        long_sight: cli.long_sight,
+        long_guns: cli.long_guns,
+        side_armour: cli.side_armour,
+    }
+}
+
 fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
     let dir = td_assets::locate_data(cli.data.as_deref())?;
     let mut data = anyhow::Context::with_context(GameData::open(&dir), || {
@@ -254,7 +292,24 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
     })?;
     // A campaign name, or a path to a scenario's .INI file. At the front of
     // the game, GDI's first stands in until a side is chosen.
-    let named = cli.scenario.as_deref().unwrap_or("SCG01EA");
+    let flags = flag_rules(cli);
+    let setup = match &cli.battle {
+        Some(name) => {
+            let chosen = if flags == td_sim::fog::Rules::default() {
+                fog::extras_rules(&prefs.extras)
+            } else {
+                flags
+            };
+            let which = (cli.battle_number, cli.apart);
+            Some(battle::Setup::new(name, &cli.brains, which, chosen)?)
+        }
+        None => None,
+    };
+    let file = setup.as_ref().map(battle::Setup::write).transpose()?;
+    let named = match &file {
+        Some(file) => file.as_str(),
+        None => cli.scenario.as_deref().unwrap_or("SCG01EA"),
+    };
     let scenario = if named.to_ascii_uppercase().ends_with(".INI") {
         named.to_string()
     } else {
@@ -262,10 +317,21 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
     };
     let front = match cli.scenario {
         Some(_) => None,
+        None if cli.battle.is_some() => None,
         None => Some(front::FrontArt::load(&mut data)?),
     };
     let ui = td_assets::ui::UiArt::load(&mut data)?;
-    let mission = campaign::load_mission(&mut data, &ui.strings, &scenario, cli.seed, 0)?;
+    let mission = campaign::load_mission(
+        &mut data,
+        &ui.strings,
+        &scenario,
+        setup.as_ref().map_or(cli.seed, battle::Setup::seed),
+        0,
+    );
+    if let Some(file) = &file {
+        let _ = std::fs::remove_file(file);
+    }
+    let mission = mission?;
     let (mut map, mut art) = (mission.world, mission.art);
     // The theater's palette, with the visual controls' settings.
     let base_palette = art.palette.clone();
@@ -282,16 +348,6 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
     // The rules: a command log's (played with fog, it's played with fog
     // again), with the flags'; or the flags'; or, with neither, those last
     // chosen in the Options menu's Extras.
-    let flags = td_sim::fog::Rules {
-        fog: cli.fog,
-        night: cli.night,
-        night_vision: cli.night_vision,
-        suppression: cli.suppression,
-        aircraft_sight: cli.aircraft_sight,
-        new_units: cli.new_units,
-        long_sight: cli.long_sight,
-        long_guns: cli.long_guns,
-    };
     let rules = match &log {
         Some(log) => td_sim::fog::Rules {
             fog: flags.fog || log.rules.fog,
@@ -302,11 +358,13 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
             new_units: flags.new_units || log.rules.new_units,
             long_sight: flags.long_sight || log.rules.long_sight,
             long_guns: flags.long_guns || log.rules.long_guns,
+            side_armour: flags.side_armour || log.rules.side_armour,
         },
         None if flags != td_sim::fog::Rules::default() => flags,
         None => fog::extras_rules(&prefs.extras),
     };
     map.set_rules(rules);
+    let battle = setup.map(|s| s.start(&mut map));
     let mouse = data.read("MOUSE.SHP")?;
     let cursors = cursor::CursorPlugin {
         shapes: td_formats::shape_block::parse_shape_block(&mouse)?,
@@ -320,6 +378,7 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
     let sidebar = sidebar::Sidebar::new(&map, mission.sidebar_art, mission.radar_art, trans);
     let map_size = mission.size;
     let game = live::Game {
+        battle,
         initial: map.clone(),
         scenario: scenario.clone(),
         carry: 0,
@@ -563,7 +622,7 @@ fn run(mut cli: Cli, boxes: bool) -> Result<()> {
         ending::Ending::Advance
     } else if front_art.is_some() {
         front::start(&mut queue, &sound.data)
-    } else if cli.no_briefing {
+    } else if cli.no_briefing || game.battle.is_some() {
         music.queue_opening();
         ending::Ending::Playing
     } else {
@@ -580,6 +639,7 @@ fn run(mut cli: Cli, boxes: bool) -> Result<()> {
         remastered_sidebar(&cli, &mut sidebar, &ending.ui.strings)?;
     }
     let title = match &cli.scenario {
+        _ if game.battle.is_some() => format!("rustydawn: {}", cli.brains.replace(',', " v ")),
         Some(name) => format!("rustydawn: {}", name.to_ascii_uppercase()),
         None => "rustydawn".to_string(),
     };
@@ -656,6 +716,7 @@ fn run(mut cli: Cli, boxes: bool) -> Result<()> {
     .insert_resource(options_art)
     .insert_resource(prefs)
     .add_plugins(flares::FlaresPlugin)
+    .add_plugins(battle::BattlePlugin)
     .add_plugins(shadows::ShadowsPlugin)
     .add_plugins(fog::FogPlugin(rules))
     .add_plugins(lighting::LightingPlugin(lighting::LightingSettings {

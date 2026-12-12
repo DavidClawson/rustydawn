@@ -67,6 +67,8 @@ pub struct Game {
     pub dirty: bool,
     /// The world as loaded, to start again from.
     pub initial: World,
+    /// The battle being shown, if it's one between brains.
+    pub battle: Option<crate::battle::Battle>,
     /// The mission's objective, for the briefing box.
     pub briefing: String,
     /// The mission's movies.
@@ -83,6 +85,9 @@ impl Game {
         self.looked_at = None;
         self.ticks = 0;
         self.dirty = true;
+        if let Some(battle) = &mut self.battle {
+            battle.restart();
+        }
     }
 
     /// The point under a pixel of the map picture.
@@ -243,7 +248,14 @@ fn tick(
         }
         recorder.write(game.ticks, &commands);
     }
+    let game = &mut *game;
+    if let Some(battle) = &mut game.battle {
+        battle.before_tick(&mut game.world, &mut commands);
+    }
     game.world.tick(&commands);
+    if let Some(battle) = &mut game.battle {
+        battle.after_tick(&game.world);
+    }
     // Until it's gone, or out of sight, or the player selects their own.
     if !game.world.selection.is_empty() {
         game.looked_at = None;

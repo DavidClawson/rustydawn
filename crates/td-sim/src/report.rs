@@ -24,6 +24,8 @@ pub struct Entry {
     pub health: i32,
     /// How far its weapons reach, in leptons (256 a cell); 0 if it has none.
     pub reach: i32,
+    /// Its weapon pierces armour: a shell or a rocket.
+    pub pierces: bool,
     /// What it costs.
     pub cost: i32,
     /// How fast it is (255 the fastest).
@@ -151,11 +153,9 @@ impl World {
             _ => unreachable!("reports have soldiers and vehicles only"),
         };
         let (primary, secondary) = self.weapons_of(object);
-        let reach = [primary, secondary]
-            .into_iter()
-            .filter_map(td_data::WeaponType::get)
-            .map(|w| self.reach_of(object, w))
-            .max();
+        let weapons = [primary, secondary].map(td_data::WeaponType::get);
+        let weapons = || weapons.into_iter().flatten();
+        let reach = weapons().map(|w| self.reach_of(object, w)).max();
         Entry {
             object,
             name,
@@ -163,6 +163,7 @@ impl World {
             y: cell / 64,
             health: i32::from(self.strength_of(object)) * 100 / full.max(1),
             reach: reach.unwrap_or(0),
+            pierces: weapons().any(|w| w.bullet().warhead == crate::combat::WARHEAD_AP),
             cost,
             speed,
         }

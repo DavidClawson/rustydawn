@@ -162,6 +162,10 @@ pub struct Rules {
     /// sight with them.
     #[serde(default)]
     pub long_guns: bool,
+    /// Side armour, for both sides: tanks are weaker from the side and from
+    /// behind (see [`crate::armour`]).
+    #[serde(default)]
+    pub side_armour: bool,
 }
 
 /// How far aircraft see, in cells, with [`Rules::aircraft_sight`].
@@ -184,6 +188,7 @@ impl Rules {
             "new-units" => self.new_units = true,
             "long-sight" => self.long_sight = true,
             "long-guns" => self.long_guns = true,
+            "side-armour" => self.side_armour = true,
             _ => return false,
         }
         true
@@ -224,6 +229,7 @@ impl Rules {
             new_units: f(self.new_units, other.new_units),
             long_sight: f(self.long_sight, other.long_sight),
             long_guns: f(self.long_guns, other.long_guns),
+            side_armour: f(self.side_armour, other.side_armour),
         }
     }
 
@@ -268,6 +274,9 @@ impl Rules {
         }
         if self.long_guns {
             words.push("long-guns");
+        }
+        if self.side_armour {
+            words.push("side-armour");
         }
         words
     }
@@ -359,6 +368,31 @@ impl World {
                 self.buildings[i].fog_seen || self.sees_object(object)
             }
             _ => self.sees_object(object),
+        }
+    }
+
+    /// The cell is shown on the screen: the player's side sees it, or
+    /// somebody only watches.
+    pub fn shows_cell(&self, cell: CellNumber) -> bool {
+        self.is_watched || self.sees(cell)
+    }
+
+    /// The object is shown as it is now.
+    pub fn shows(&self, object: ObjectRef) -> bool {
+        self.is_watched || self.sees_object(object)
+    }
+
+    /// The object is on the screen, perhaps as it was last seen.
+    pub fn shows_or_remembers(&self, object: ObjectRef) -> bool {
+        self.is_watched || self.player_knows(object)
+    }
+
+    /// The player has the whole map, if not what's on it.
+    pub fn map_ground(&mut self) {
+        let player = self.scenario.player.bit();
+        for cell in &mut self.cells {
+            cell.mapped |= player;
+            cell.visible |= player;
         }
     }
 

@@ -244,6 +244,26 @@ impl Text<'_> {
     }
 }
 
+/// Not in the original: a line of text in a dark box, each part in its own
+/// colour (white, or a house's as on the radar).
+pub fn banner(ui: &UiArt, parts: &[(&str, Option<td_sim::house::House>)]) -> Canvas {
+    let text = |house: Option<td_sim::house::House>| {
+        let shade = house.map_or(crate::show::WHITE, |h| crate::radar::house_colors(h).0);
+        green_text(&ui.grad6, Some(shade))
+    };
+    let widths = parts.iter().map(|(s, _)| text(None).width(s.as_bytes()));
+    let (width, height) = (widths.sum::<i32>() + 12, text(None).line_height() + 8);
+    let mut canvas = Canvas::new(width, height, (0, 0));
+    canvas.fill(0, 0, width - 1, height - 1, crate::show::BLACK);
+    let mut x = 6;
+    for &(s, house) in parts {
+        let text = text(house);
+        canvas.print(&text, s.as_bytes(), x, 4);
+        x += text.width(s.as_bytes());
+    }
+    canvas
+}
+
 /// CC_GREEN, the colour of dialog text.
 const CC_GREEN: usize = 3;
 

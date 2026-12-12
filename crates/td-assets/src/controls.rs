@@ -802,6 +802,8 @@ pub struct Extras {
     pub long_sight: bool,
     /// Long guns, which bring long sight.
     pub long_guns: bool,
+    /// Side armour.
+    pub side_armour: bool,
     /// Which music plays.
     pub music: Playlist,
     /// The Remaster's music is there to choose (as found, not a choice).
@@ -812,7 +814,11 @@ pub struct Extras {
 }
 
 /// The Extras dialog's rows, then its button.
-const EXTRA_ROWS: usize = 9;
+const EXTRA_ROWS: usize = 10;
+
+/// From one row to the next, in the original's pixels: as close as they go
+/// and still fit the screen.
+const EXTRA_PITCH: i32 = 11;
 
 /// The dialog's text for an extra's row: what it is, then how it is set.
 fn extra_label(extras: &Extras, row: usize) -> Vec<u8> {
@@ -852,6 +858,7 @@ fn extra_label(extras: &Extras, row: usize) -> Vec<u8> {
             },
         ),
         7 => ("Long Guns", if extras.long_guns { "On" } else { "Off" }),
+        8 => ("Side Armour", if extras.side_armour { "On" } else { "Off" }),
         _ => (
             "Music",
             match extras.music {
@@ -905,6 +912,10 @@ const EXTRA_HELP: [[&str; 2]; EXTRA_ROWS] = [
         "range, and hit hardest close up.",
     ],
     [
+        "Shells and rockets do more to a tank from",
+        "the side, and twice as much from behind.",
+    ],
+    [
         "The Remaster's music and bonus tracks, in",
         "random order; or those and Red Alert's.",
     ],
@@ -921,7 +932,8 @@ fn step_extra(extras: &mut Extras, row: usize, back: bool) {
         5 => extras.new_units = !extras.new_units,
         6 => extras.long_sight = !extras.long_sight,
         7 => extras.long_guns = !extras.long_guns,
-        8 => {
+        8 => extras.side_armour = !extras.side_armour,
+        9 => {
             if extras.has_tunes {
                 extras.music = Playlist::EACH[usize::from(cycle(extras.music as u8))];
             }
@@ -946,18 +958,21 @@ pub fn extras_dialog(look: &Look, controls: &mut Controls, host: &mut dyn Host) 
         return;
     };
     let ui = look.ui;
-    let (w, h) = (232 * FACTOR, (73 + 13 * EXTRA_ROWS as i32) * FACTOR);
+    let (w, h) = (
+        232 * FACTOR,
+        (73 + EXTRA_PITCH * EXTRA_ROWS as i32) * FACTOR,
+    );
     let (x, y) = ((SCREEN.0 - w) / 2, (SCREEN.1 - h) / 2);
     let margin = 5 * FACTOR;
     let row = |i: usize| {
         (
             x + 20 * FACTOR,
-            y + 26 * FACTOR + 13 * FACTOR * i as i32,
+            y + 26 * FACTOR + EXTRA_PITCH * FACTOR * i as i32,
             w - 40 * FACTOR,
             9 * FACTOR,
         )
     };
-    let help_y = y + 26 * FACTOR + 13 * FACTOR * EXTRA_ROWS as i32 + 2 * FACTOR;
+    let help_y = y + 26 * FACTOR + EXTRA_PITCH * FACTOR * EXTRA_ROWS as i32 + 2 * FACTOR;
     let ok_label = ui.strings.get(TXT_OPTIONS_MENU);
     let (ok_w, ok_h) = fitted(&gradient(look), ok_label);
     let ok = (
@@ -1074,14 +1089,14 @@ mod extras_tests {
     #[test]
     fn the_remaster_s_music_only_where_it_is() {
         let mut extras = Extras::default();
-        step_extra(&mut extras, 8, false);
+        step_extra(&mut extras, 9, false);
         assert_eq!(extras.music, Playlist::Classic);
-        assert_eq!(extra_label(&extras, 8), b"Music: Classic (No Remaster)");
+        assert_eq!(extra_label(&extras, 9), b"Music: Classic (No Remaster)");
         extras.has_tunes = true;
         for list in [Playlist::Remastered, Playlist::All, Playlist::Classic] {
-            step_extra(&mut extras, 8, false);
+            step_extra(&mut extras, 9, false);
             assert_eq!(extras.music, list);
         }
-        assert_eq!(extra_label(&extras, 8), b"Music: Classic");
+        assert_eq!(extra_label(&extras, 9), b"Music: Classic");
     }
 }

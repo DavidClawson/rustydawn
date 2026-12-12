@@ -679,7 +679,7 @@ pub fn scene(map: &World, art: &TheaterArt, looked_at: Option<ObjectRef>) -> Vec
         // Not in the original: with fog of war, only what the player can
         // see, and the buildings they've seen (which td-game draws as they
         // were last seen).
-        if !map.player_knows(object) {
+        if !map.shows_or_remembers(object) {
             continue;
         }
         let mut push = |draw| items.push(Item { object, draw });

@@ -108,7 +108,7 @@ fn standing(world: &World, object: ObjectRef) -> bool {
         ObjectRef::Terrain(i) => world.terrains.get(i).is_some(),
         ObjectRef::Unit(i) => world.units.get(i).is_some(),
         ObjectRef::Infantry(i) => world.infantry.get(i).is_some(),
-        ObjectRef::Building(i) => world.buildings.get(i).is_some() && world.sees_object(object),
+        ObjectRef::Building(i) => world.buildings.get(i).is_some() && world.shows(object),
         _ => false,
     }
 }

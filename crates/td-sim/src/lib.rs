@@ -10,6 +10,7 @@
 
 pub mod aircraft;
 pub mod anim;
+pub mod armour;
 pub mod base;
 pub mod building;
 pub mod bullet;

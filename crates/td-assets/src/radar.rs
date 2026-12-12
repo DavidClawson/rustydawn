@@ -810,7 +810,7 @@ fn render_terrain(
 pub(crate) fn dot_of(world: &World, object: ObjectRef) -> Option<House> {
     let house = world.owner_of(object)?;
     // Not in the original: with fog of war, nothing the player can't see.
-    if !world.player_knows(object) {
+    if !world.shows_or_remembers(object) {
         return None;
     }
     match object {

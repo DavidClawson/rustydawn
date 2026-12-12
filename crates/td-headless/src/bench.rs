@@ -1,15 +1,8 @@
 //! `td-headless bench`: benchmark battles, to see whether units are worth
 //! what they cost, and what a rule changes.
 //!
-//! Both sides are the computer's: the player is a bystander, a house with
-//! nothing on the map. (In a campaign the computer goes only for what the
-//! player has or has come across, so here the player has come across
-//! Both sides are the computer's: the player is a bystander, a house with
-//! nothing on the map. (In a campaign the computer goes only for what the
-//! player has or has come across, so here the player has come across
-//! everything: else the two sides would ignore each other.) At night, or in
-//! fog, only the player's side and everyone else have a sight of their own,
-//! so there GDI is the player's, with the same orders.
+//! Both sides are the computer's, or at night GDI the player's, with the
+//! same orders (see `td_brains::battle`).
 //!
 //! Each layout is fought four ways, so that nothing but the forces decides
 //! it: either force in the west or in the east, and listed first or second
@@ -18,7 +11,6 @@
 //! time it's run.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,15 +18,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::{Context, Result, bail};
 use td_assets::GameData;
 use td_assets::scenario_map::TheaterArt;
-use td_brains::{Brain, Doctrine};
+use td_brains::Doctrine;
+use td_brains::battle::{self, Commanders, Fighter, Force, Order, Roster, WAYS, Way, matches};
 use td_data::{INFANTRY, UNITS};
 use td_formats::Profile;
 use td_sim::fog::Rules;
-use td_sim::house::House;
 use td_sim::world::World;
-
-/// The ways one layout is fought.
-pub(crate) const WAYS: usize = 4;
 
 /// Ticks in a second, at the original's usual speed.
 const SECOND: u32 = 15;
@@ -70,15 +59,6 @@ const FIGHTERS: [(&str, &str); 20] = [
     ("MSAM", "MLRS"),
 ];
 
-pub(crate) type Force = Vec<(&'static str, usize)>;
-
-/// What a side does.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Order {
-    Attack,
-    Hold,
-}
-
 pub(crate) struct Battle {
     pub name: String,
     pub forces: [Force; 2],
@@ -87,57 +67,6 @@ pub(crate) struct Battle {
     pub brains: [Option<Doctrine>; 2],
     /// Cells between the two front lines.
     pub apart: i32,
-}
-
-/// The standard forces, GDI's and Nod's, of about the same cost.
-pub(crate) fn matches() -> Vec<(&'static str, [Force; 2])> {
-    type Units = &'static [(&'static str, usize)];
-    let battles: [(&str, Units, Units); 8] = [
-        (
-            "Armour",
-            &[("MTNK", 4), ("JEEP", 2)],
-            &[("LTNK", 5), ("BGGY", 3)],
-        ),
-        (
-            "Combined arms",
-            &[("MTNK", 2), ("JEEP", 1), ("E1", 6), ("E3", 3)],
-            &[("LTNK", 3), ("BIKE", 1), ("E1", 6), ("E3", 2)],
-        ),
-        (
-            "Infantry",
-            &[("E1", 12), ("E2", 6)],
-            &[("E1", 10), ("E3", 2), ("E4", 3)],
-        ),
-        (
-            "Heavy",
-            &[("HTNK", 2), ("MSAM", 1)],
-            &[("LTNK", 3), ("STNK", 2), ("BGGY", 1)],
-        ),
-        (
-            "Abrams",
-            &[("ABRAMS", 2), ("E1", 6)],
-            &[("LTNK", 4), ("E3", 2)],
-        ),
-        (
-            "Artillery",
-            &[("MSAM", 2), ("E1", 8)],
-            &[("ARTY", 3), ("E1", 10)],
-        ),
-        (
-            "Raiders",
-            &[("JEEP", 4), ("APC", 2)],
-            &[("BGGY", 3), ("BIKE", 4)],
-        ),
-        (
-            "Trucks",
-            &[("MRAPMG", 1), ("MRAPGL", 1), ("E1", 5)],
-            &[("BGGY", 2), ("E1", 7), ("E3", 3)],
-        ),
-    ];
-    battles
-        .into_iter()
-        .map(|(name, gdi, nod)| (name, [gdi.to_vec(), nod.to_vec()]))
-        .collect()
 }
 
 /// Standard battles of mixed forces.
@@ -196,10 +125,6 @@ fn fighter_named(name: &str) -> Result<&'static str> {
         })
 }
 
-fn is_soldier(name: &str) -> bool {
-    INFANTRY.iter().any(|i| i.name == name)
-}
-
 fn force_cost(force: &Force) -> u32 {
     force.iter().map(|&(n, count)| cost(n) * count as u32).sum()
 }
@@ -233,49 +158,6 @@ fn even(a: &str, b: &str, budget: u32) -> (usize, usize) {
     best
 }
 
-/// Small and repeatable: which slot each thing gets.
-struct Dice(u64);
-
-impl Dice {
-    fn roll(&mut self, sides: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(0x5851_F42D_4C95_7F2D)
-            .wrapping_add(0x1405_7B7E_F767_814F);
-        ((self.0 >> 33) as usize) % sides.max(1)
-    }
-
-    fn shuffle<T>(&mut self, items: &mut [T]) {
-        for i in (1..items.len()).rev() {
-            items.swap(i, self.roll(i + 1));
-        }
-    }
-}
-
-/// Where a force's things stand: how far behind the front line, which row,
-/// and for a soldier which spot in the cell.
-fn layout(force: &Force, dice: &mut Dice) -> Vec<(&'static str, i32, i32, usize)> {
-    // Each slot is a vehicle or up to four soldiers.
-    let mut slots: Vec<Vec<&'static str>> = Vec::new();
-    for &(name, count) in force {
-        let size = if is_soldier(name) { 4 } else { 1 };
-        let all = vec![name; count];
-        slots.extend(all.chunks(size).map(<[_]>::to_vec));
-    }
-    dice.shuffle(&mut slots);
-    let rows = 10.min(slots.len().max(1));
-    let top = 32 - rows as i32 + dice.roll(3) as i32 - 1;
-    let mut out = Vec::new();
-    for (i, slot) in slots.iter().enumerate() {
-        let back = 2 * (i / rows) as i32 + dice.roll(2) as i32;
-        let row = top + 2 * (i % rows) as i32;
-        for (spot, &name) in slot.iter().enumerate() {
-            out.push((name, back, row, spot + 1));
-        }
-    }
-    out
-}
-
 /// How a battle went, as force 0 and force 1 (whoever they fought as).
 #[derive(Clone, Copy)]
 pub(crate) struct Outcome {
@@ -286,191 +168,51 @@ pub(crate) struct Outcome {
     way: Way,
 }
 
-/// Which way it was fought.
-#[derive(Clone, Copy)]
-struct Way {
-    /// The force that fights as GDI, the one in the west, and the one
-    /// listed first.
-    gdi: usize,
-    west: usize,
-    first: usize,
-}
-
-impl Way {
-    fn new(k: usize) -> Self {
-        Self {
-            west: k & 1,
-            first: k >> 1 & 1,
-            gdi: k >> 2 & 1,
-        }
-    }
-}
-
-/// The battle's map.
-fn map(battle: &Battle, way: Way, dark: bool, dice: &mut Dice) -> String {
-    let places = [0, 1].map(|f| layout(&battle.forces[f], dice));
-    let (mut units, mut infantry) = (String::new(), String::new());
-    let mut counts = [0, 0];
-    for f in [way.first, 1 - way.first] {
-        let house = if f == way.gdi { "GoodGuy" } else { "BadGuy" };
-        let order = match battle.orders[f] {
-            Order::Attack => "Hunt",
-            Order::Hold => "Guard",
-        };
-        for &(name, back, row, spot) in &places[f] {
-            let (x, facing) = if f == way.west {
-                (32 - battle.apart / 2 - back, 64)
-            } else {
-                (32 + battle.apart / 2 + back, 192)
-            };
-            let cell = row * 64 + x;
-            if is_soldier(name) {
-                let i = counts[1];
-                counts[1] += 1;
-                let _ = write!(
-                    infantry,
-                    "{i:03}={house},{name},256,{cell},{spot},{order},{facing},None\r\n"
-                );
-            } else {
-                let i = counts[0];
-                counts[0] += 1;
-                let _ = write!(
-                    units,
-                    "{i:03}={house},{name},256,{cell},{facing},{order},None\r\n"
-                );
-            }
-        }
-    }
-    let player = if dark { "GoodGuy" } else { "Neutral" };
-    format!(
-        "[Basic]\r\nPlayer={player}\r\n[Map]\r\nTheater=TEMPERATE\r\nX=2\r\nY=2\r\n\
-         Width=60\r\nHeight=60\r\n[GoodGuy]\r\nAllies=GoodGuy\r\n[BadGuy]\r\n\
-         Allies=BadGuy\r\n[Neutral]\r\nAllies=Neutral\r\n[UNITS]\r\n{units}[INFANTRY]\r\n{infantry}"
-    )
-}
-
-/// One thing that came to fight (the crews of wrecks don't count, though
-/// they fight on): its slot, its worth whole, and its force.
-struct Fighter {
-    soldier: bool,
-    id: usize,
-    worth: f64,
-    full: f64,
-    force: usize,
-}
-
-impl Fighter {
-    fn strength(&self, world: &World) -> f64 {
-        let strength = if self.soldier {
-            world.infantry.get(self.id).map(|i| i.strength)
-        } else {
-            world.units.get(self.id).map(|u| u.strength)
-        };
-        strength.map_or(0.0, |s| f64::from(s).max(0.0))
-    }
-}
-
-/// The player has come across everything there is, so it's all a target.
-fn discover_all(world: &mut World) {
-    let player = world.scenario.player.bit();
-    for id in world.units.ids().to_vec() {
-        world.units[id].discovered |= player;
-    }
-    for id in world.infantry.ids().to_vec() {
-        world.infantry[id].discovered |= player;
-    }
-}
-
 fn fight(battle: &Battle, k: usize, rules: Rules, art: &TheaterArt) -> Result<Outcome> {
     let way = Way::new(k);
-    let layout = (k / WAYS) as u64;
-    let ini = map(
-        battle,
+    let ini = battle::map(
+        &battle.forces,
+        battle.orders,
+        battle.apart,
         way,
-        rules.fog_of_war(),
-        &mut Dice(layout * 7919 + 1),
+        battle::bystander(rules),
+        k,
     );
     let mut world = World::load(
         "BENCH",
         &Profile::new(ini.as_bytes()),
         None,
         art,
-        layout as u32 + 1,
+        battle::seed(k),
         true,
     )
     .context("loading a benchmark's map")?;
     world.set_rules(rules);
-    let force = |house: House| {
-        if house == House::Good {
-            way.gdi
-        } else {
-            1 - way.gdi
-        }
-    };
-    let fighter = |soldier, id, house, name: &str| {
-        let (_, full) = figures(name).expect("fighters are in the data");
-        Fighter {
-            soldier,
-            id,
-            worth: f64::from(cost(name)),
-            full: f64::from(full),
-            force: force(house),
-        }
-    };
-    let mut alive: Vec<Fighter> = Vec::new();
-    for (id, u) in world.units.iter() {
-        alive.push(fighter(false, id, u.house, u.class().name));
-    }
-    for (id, i) in world.infantry.iter() {
-        alive.push(fighter(true, id, i.house, i.class().name));
-    }
-    let came = [0, 1].map(|f| alive.iter().filter(|a| a.force == f).count());
+    let mut roster = Roster::new(&world, way);
+    let came = roster.left();
     let meant = [0, 1].map(|f| battle.forces[f].iter().map(|b| b.1).sum::<usize>());
     if came != meant {
         bail!("{}: {came:?} of {meant:?} came to fight", battle.name);
     }
-    // Each commander knows which end of the map the enemy starts at.
-    let mut brains: Vec<(House, Brain)> = Vec::new();
-    for f in [way.first, 1 - way.first] {
-        if let Some(doctrine) = battle.brains[f] {
-            let house = if f == way.gdi {
-                House::Good
-            } else {
-                House::Bad
-            };
-            let side = if f == way.west { 1 } else { -1 };
-            let goal = (32 + side * battle.apart / 2, 32);
-            brains.push((house, Brain::new(doctrine, goal)));
-        }
-    }
+    let mut commanders = Commanders::new(battle.brains, way, battle.apart);
+    commanders.start(&mut world);
     let mut ticks = 0;
-    let standing = |alive: &[Fighter]| [0, 1].map(|f| alive.iter().any(|a| a.force == f));
-    while ticks < LIMIT && standing(&alive) == [true, true] {
-        // (Each tick: crews climb out of wrecks.)
-        discover_all(&mut world);
-        for (house, brain) in &mut brains {
-            brain.command(&mut world, *house);
-        }
+    while ticks < LIMIT && roster.left().iter().all(|&n| n > 0) {
+        commanders.before_tick(&mut world);
         world.tick(&[]);
         world.take_sounds();
         ticks += 1;
-        // Every tick, before a slot can be someone else's.
-        alive.retain(|a| a.strength(&world) > 0.0);
+        roster.after_tick(&world);
     }
     let left = [0, 1].map(|f| {
-        let worth: f64 = alive
-            .iter()
-            .filter(|a| a.force == f)
-            .map(|a| a.worth * a.strength(&world) / a.full)
-            .sum();
+        let worth = |a: &Fighter| {
+            f64::from(cost(a.name)) * f64::from(a.strength(&world)) / f64::from(a.full)
+        };
+        let worth: f64 = roster.0.iter().filter(|a| a.force == f).map(worth).sum();
         100.0 * worth / f64::from(force_cost(&battle.forces[f])).max(1.0)
     });
     Ok(Outcome {
-        winner: match standing(&alive) {
-            [true, false] => Some(0),
-            [false, true] => Some(1),
-            _ => None,
-        },
+        winner: roster.winner(),
         seconds: ticks / SECOND,
         left,
         way,
@@ -812,21 +554,6 @@ mod tests {
                 let off = f64::from(ca.abs_diff(cb)) / f64::from(ca.max(cb));
                 assert!(off < 0.08, "{na} {} v {nb} {}", a.0, b.0);
             }
-        }
-    }
-
-    #[test]
-    fn each_way_is_another_map() {
-        let battle = &mixed()[1];
-        let one = map(battle, Way::new(0), false, &mut Dice(1));
-        assert_eq!(one, map(battle, Way::new(0), false, &mut Dice(1)));
-        let all: std::collections::BTreeSet<_> = (0..2 * WAYS)
-            .map(|k| map(battle, Way::new(k), false, &mut Dice(1)))
-            .collect();
-        assert_eq!(all.len(), 2 * WAYS);
-        for side in [|w: Way| w.gdi, |w: Way| w.west, |w: Way| w.first] {
-            let turns: usize = (0..2 * WAYS).map(|k| side(Way::new(k))).sum();
-            assert_eq!(turns, WAYS);
         }
     }
 

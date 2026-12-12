@@ -5223,6 +5223,7 @@ dependencies = [
 name = "td-brains"
 version = "0.1.0"
 dependencies = [
+ "td-data",
  "td-sim",
 ]
 
@@ -5250,6 +5251,7 @@ dependencies = [
  "clap",
  "rfd",
  "td-assets",
+ "td-brains",
  "td-data",
  "td-formats",
  "td-sim",
