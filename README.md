@@ -105,7 +105,7 @@ either way.
 computer against itself, and prints which units are worth their price (with
 `--long-guns` or `--night` too, and `--help` for the rest).
 [`missions/`](missions/README.md) has new missions: `td-game
-missions/NIGHTWATCH.INI`.
+missions/NIGHTWATCH.INI`, and `missions/PROVING.INI` to try things out on.
 These and the night look can also be switched in the game: Options, then
 Extras. The choices are kept for next time.
 `--art remastered` draws the map in the Remastered Collection's HD art, read

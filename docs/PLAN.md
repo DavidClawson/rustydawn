@@ -2530,6 +2530,8 @@ are parked in `docs/IDEAS.md` until one is taken up.
     are the answer with Long Guns: both trucks and five riflemen win 86 in 100
     against two buggies and 16 riflemen, and 3 in 100 with three rocket
     soldiers for nine of the riflemen.
+  - `missions/PROVING.INI` is a place to try them: a GDI base that can build
+    everything, and Nod waiting at the four edges.
   - Checked: a game saved in the middle of a fight, with Long Guns, goes on
     the same as the one that wasn't. Without them on the map, 16 campaign runs
     play out as before, 8 more with Long Guns too, and 72 of 73 test maps
