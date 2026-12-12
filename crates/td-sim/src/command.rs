@@ -97,6 +97,9 @@ pub enum Command {
     /// Not in the original: a selected drone team sends its drone to look at
     /// the cell (see [`crate::drone`]).
     Drone(CellNumber),
+    /// Not in the original: the selected rocket soldiers watch the cell with
+    /// their thermal sights (see [`World::watch`]): `watch CELL`.
+    Watch(CellNumber),
     /// Force fire (Ctrl and a left click) on a cell: `fire CELL`.
     Fire(CellNumber),
     /// Force fire on an object, anyone's: `fire KIND ID`.
@@ -152,6 +155,7 @@ impl World {
             }
             Command::Flare(cell) => self.fire_flare(cell),
             Command::Drone(cell) => self.send_drone(cell),
+            Command::Watch(cell) => self.watch(cell),
             Command::Rules(rules) => self.set_rules(rules),
             Command::ClearSelection => {
                 // Unselected, each spills less: its overlap is marked again.
@@ -496,6 +500,12 @@ impl World {
                 if matches!(whom, ObjectRef::Infantry(_) | ObjectRef::Unit(_)) {
                     self.leave_team(whom);
                 }
+                // Not in the original: nor does he watch where he was told.
+                if let ObjectRef::Infantry(i) = whom
+                    && destination.is_some()
+                {
+                    self.infantry[i].rocketeer.watch = None;
+                }
                 self.assign_mission(whom, mission);
                 // What it is ordered to: the target, or else the destination.
                 let refinery = match target.or(destination) {
@@ -532,6 +542,7 @@ impl World {
                 self.assign_destination(whom, None);
                 self.assign_target(whom, None);
                 if let ObjectRef::Infantry(i) = whom {
+                    self.infantry[i].rocketeer.watch = None;
                     self.recall_drone(i);
                 }
                 self.enter_idle_mode(whom);
@@ -850,7 +861,7 @@ impl CommandLog {
                 "guard" => Command::Guard,
                 "stop" => Command::Stop,
                 "scatter" => Command::Scatter,
-                "move" | "flare" | "drone" => {
+                "move" | "flare" | "drone" | "watch" => {
                     let cell = words
                         .next()
                         .and_then(|w| w.parse::<CellNumber>().ok())
@@ -860,6 +871,8 @@ impl CommandLog {
                         Command::Flare(cell)
                     } else if verb == "drone" {
                         Command::Drone(cell)
+                    } else if verb == "watch" {
+                        Command::Watch(cell)
                     } else {
                         Command::Move(cell)
                     }
@@ -911,6 +924,7 @@ impl fmt::Display for Command {
             Command::Move(cell) => write!(f, "move {cell}"),
             Command::Flare(cell) => write!(f, "flare {cell}"),
             Command::Drone(cell) => write!(f, "drone {cell}"),
+            Command::Watch(cell) => write!(f, "watch {cell}"),
             Command::Fire(cell) => write!(f, "fire {cell}"),
             Command::Rules(rules) => {
                 let words = rules.words();

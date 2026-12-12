@@ -2508,18 +2508,34 @@ are parked in `docs/IDEAS.md` until one is taken up.
     stop to fight what they meet first, and win 15 in 100, not 26.
   - With the option off, 17 games play out as before, and 72 of 73 test maps
     match the DLL for 1,000 ticks.
+- **Rocket soldiers look all round (2026-12-12),** with Long Guns (td-sim
+  `rocket`), on both sides. Set up, with nobody about, they swept 45 degrees to
+  each side of the way they last walked, and saw nothing behind them.
+  - Now each looks slowly all round, once in 20 seconds. Those within four
+    cells share the circle: three are a third of the way round from each
+    other. After seeing an enemy, they watch that way for half a minute.
+  - `F` and a click (`watch CELL` in a command log) has the selected ones watch
+    one way, 45 degrees to each side, from where they are or are going. A click
+    on one, or Stop, or sending him somewhere, undoes it.
+  - The Abrams still sweeps to each side of its hull.
 - **Spotter drone (2026-12-12),** with New Units, for either side (td-sim
   `drone`): an answer to rocket soldiers hidden in the dark.
   - The drone team is two soldiers but one to the game: $400, from mission 5,
     strength 50, unarmed, sees 2 cells. One throws the drone, the other flies
     it.
   - `F` aims it, as for flares (with both selected, `F` goes from one to the
-    other); `drone CELL` in a command log. The drone can also be selected and
-    sent with a click. It goes up to 14 cells from the team and sees 5 cells
-    round it, day or night; at night, as a round patch of thermal sight.
-  - Its battery lasts 60 seconds. It then comes home, takes 10 seconds for
-    another and goes back by itself. Walking, or Stop, brings it home. If the
-    team dies, it falls.
+    other); `drone CELL` in a command log. It goes up to 14 cells from the
+    team and sees 5 cells round it, day or night; at night, as a round patch
+    of thermal sight.
+  - It can be flown by hand. Sent up by a team selected alone, it becomes the
+    selection, and each click flies it; a click on its team brings it home.
+  - Its battery lasts 75 seconds. With 15 left beyond the straight way home it
+    turns back by itself (its bars blink, its circle is red). Clicks still fly
+    it, round an enemy, say; three seconds after the last it goes straight
+    home. If the battery runs out first, it falls.
+  - A fresh battery takes 10 seconds. Then it goes back where it was sent by
+    itself, but after being flown by hand it waits: the straight way may not
+    be safe. Walking, or Stop, brings it home. If the team dies, it falls.
   - Soldiers' and vehicles' rockets can't hit it. Rifles and machine guns can,
     and shoot at it when there's nobody else to shoot at; so can SAM sites and
     advanced guard towers. Another takes 60 seconds to make.

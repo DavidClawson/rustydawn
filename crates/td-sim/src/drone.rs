@@ -5,8 +5,14 @@
 //! - told where ([`World::send_drone`]), they stop, throw it up, and kneel to
 //!   fly it. It goes out to [`REACH`] and hovers there, seeing
 //!   [`SIGHT`] cells round it in any light;
-//! - its battery lasts [`BATTERY`] ticks. Then it comes home for another
-//!   ([`SWAP`]) and goes back to its place;
+//! - it can be flown about by hand: selected, it goes where the player
+//!   clicks (sent up by a team selected alone, it's selected by itself), and
+//!   home with a click on its team;
+//! - its battery lasts [`BATTERY`] ticks. With only enough left to get home
+//!   on, and [`RESERVE`], it comes home by itself, the straight way, unless
+//!   the player flies it round; if the battery runs out on the way, it falls;
+//! - with a fresh battery ([`SWAP`]) it goes back to where it was sent, or if
+//!   it was flown by hand, waits to be sent again;
 //! - walking, they can't fly it: it comes home to them. If they die, it
 //!   falls;
 //! - it's too small for rockets and missiles, but for those of buildings
@@ -37,8 +43,10 @@ const SECOND: u32 = TICKS_PER_SECOND as u32;
 pub const REACH: i32 = 14 * 256;
 /// How far round it sees, in cells, day or night.
 pub const SIGHT: u8 = 5;
-/// How long a battery lasts, with a little left to get home on.
-pub const BATTERY: u32 = 60 * SECOND;
+/// How long a battery lasts.
+pub const BATTERY: u32 = 75 * SECOND;
+/// What's left of that, beyond the straight way home, when it turns back.
+pub const RESERVE: u32 = 15 * SECOND;
 /// How long a fresh battery takes.
 pub const SWAP: u32 = 10 * SECOND;
 /// How long another drone takes.
@@ -53,6 +61,11 @@ const HANDS: i32 = 8;
 const CATCH: i32 = 0x50;
 /// From how far off it starts down.
 const DESCEND: i32 = 0x180;
+/// Near enough to be there.
+const THERE: i32 = 0x18;
+/// How long, turning back, it waits where the player flew it for another
+/// click.
+const LINGER: u32 = 3 * SECOND;
 
 /// A drone team's state.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -92,8 +105,14 @@ pub struct Drone {
     pub team: usize,
     /// Where it's to hover.
     pub post: Coordinate,
-    /// The frame its battery is low.
-    pub low: u32,
+    /// The frame its battery runs out.
+    pub empty: u32,
+    /// The player has flown it by hand since it went up.
+    pub by_hand: bool,
+    /// Its battery is low: it has had to turn back.
+    pub is_low: bool,
+    /// With the battery low: until when it still does as it's told.
+    pub steered: u32,
 }
 
 impl World {
@@ -118,6 +137,37 @@ impl World {
             .then_some(team)
     }
 
+    /// Whether the drone's battery is low.
+    pub fn drone_is_low(&self, id: usize) -> bool {
+        let drone = self.aircraft.get(id).and_then(|a| a.drone.as_ref());
+        drone.is_some_and(|d| d.is_low)
+    }
+
+    /// Whether there's only enough left in its battery for the straight way
+    /// home, and a little over.
+    fn must_turn_back(&self, id: usize, team: usize) -> bool {
+        let Some(drone) = &self.aircraft[id].drone else {
+            return false;
+        };
+        let away = distance(self.aircraft[id].coord, self.infantry[team].coord);
+        // It slows down at the end, and comes down to their hands.
+        let trip = away as u32 / 24 + SECOND;
+        drone.empty.saturating_sub(self.frame) <= trip + RESERVE
+    }
+
+    /// The player's selected drone teams, and those of selected drones.
+    pub fn selected_drone_teams(&self) -> impl Iterator<Item = usize> + '_ {
+        let player = self.scenario.player;
+        self.selection
+            .iter()
+            .filter_map(|&o| match o {
+                ObjectRef::Infantry(i) if self.is_drone_team(o) => Some(i),
+                ObjectRef::Aircraft(i) => self.team_of_drone(i),
+                _ => None,
+            })
+            .filter(move |&i| self.infantry[i].house == player && self.infantry[i].strength > 0)
+    }
+
     /// The selected team that would send its drone to the cell: the nearest
     /// in reach with one ready, or else with one up, or else the one that has
     /// one ready soonest.
@@ -126,14 +176,7 @@ impl World {
         if !self.bounds.contains(i32::from(cell)) {
             return None;
         }
-        let player = self.scenario.player;
-        self.selection
-            .iter()
-            .filter(|&&o| self.is_drone_team(o) && self.owner_of(o) == Some(player))
-            .filter_map(|&o| match o {
-                ObjectRef::Infantry(i) if self.infantry[i].strength > 0 => Some(i),
-                _ => None,
-            })
+        self.selected_drone_teams()
             .map(|i| (distance(self.infantry[i].coord, to), i))
             .filter(|&(away, _)| away <= REACH)
             .min_by_key(|&(away, i)| {
@@ -165,6 +208,29 @@ impl World {
             && let Some(drone) = self.aircraft.get_mut(drone).and_then(|a| a.drone.as_mut())
         {
             drone.post = cell_coord(cell);
+            drone.by_hand = false;
+        }
+    }
+
+    /// The player flies the drone itself: to the cell, or home.
+    fn fly_drone(&mut self, id: usize, team: usize, cell: CellNumber) {
+        let home = self.infantry[team].coord;
+        if cell == coord_cell(home) {
+            self.recall_drone(team);
+            if let Some(drone) = &mut self.aircraft[id].drone {
+                drone.steered = 0;
+            }
+            return;
+        }
+        let is_low = self.drone_is_low(id);
+        let cell = self.in_drones_reach(home, cell);
+        self.order_drone(team, cell);
+        let frame = self.frame;
+        if let Some(drone) = &mut self.aircraft[id].drone {
+            drone.by_hand = true;
+            if is_low {
+                drone.steered = frame + LINGER;
+            }
         }
     }
 
@@ -222,7 +288,10 @@ impl World {
         drone.drone = Some(Drone {
             team,
             post: cell_coord(post),
-            low: self.frame + BATTERY,
+            empty: self.frame + BATTERY,
+            by_hand: false,
+            is_low: false,
+            steered: 0,
         });
         // (With no room for another aircraft, they try again.)
         let Ok(id) = self.aircraft.alloc(drone) else {
@@ -235,6 +304,11 @@ impl World {
         self.logic.push(object);
         self.revealed(object, house);
         self.look(object, false);
+        // The next clicks fly it, rather than walk the team off.
+        if self.selection == [ObjectRef::Infantry(team)] {
+            self.selection = vec![object];
+            self.mark_overlap_down(ObjectRef::Infantry(team));
+        }
     }
 
     /// A drone's turn, in place of an aircraft's.
@@ -245,27 +319,51 @@ impl World {
             return;
         };
         let frame = self.frame;
-        let (home, can_fly, wanted) = {
+        if self.aircraft[id]
+            .drone
+            .as_ref()
+            .is_some_and(|d| frame >= d.empty)
+        {
+            self.drone_falls(id);
+            return;
+        }
+        let (home, can_fly) = {
             let s = &self.infantry[team];
             let can_fly = s.foot.is_down && !s.foot.is_driving && s.nav_com.is_none();
-            (s.coord, can_fly, s.pilot.post.is_some())
+            (s.coord, can_fly)
         };
         // The player's own orders to it.
         if let Some(to) = self.aircraft[id].nav_com.take()
             && can_fly
         {
-            let cell = self.in_drones_reach(home, coord_cell(self.target_coord(to)));
-            self.order_drone(team, cell);
+            self.fly_drone(id, team, coord_cell(self.target_coord(to)));
         }
+        let must_turn_back = self.must_turn_back(id, team);
+        let wanted = self.infantry[team].pilot.post.is_some();
         let was = self.aircraft[id].cell();
         let a = &mut self.aircraft[id];
-        let drone = a.drone.as_ref().expect("it's a drone");
-        let is_homing = !can_fly || !wanted || frame >= drone.low;
+        let drone = a.drone.as_mut().expect("it's a drone");
+        // (Once low, it stays so: on the way home there's always about
+        // enough left to get there.)
+        drone.is_low |= must_turn_back;
+        let is_low = drone.is_low;
+        let obeys = frame < drone.steered;
+        if obeys && distance(a.coord, drone.post) > THERE {
+            drone.steered = frame + LINGER;
+        }
+        let is_homing = !can_fly || !wanted || (is_low && !obeys);
+        let by_hand = drone.by_hand;
         let to = if is_homing { home } else { drone.post };
         let away = distance(a.coord, to);
         if is_homing && away <= CATCH && a.altitude <= HANDS {
-            self.infantry[team].pilot.drone = None;
-            self.infantry[team].pilot.ready = frame + SWAP;
+            let pilot = &mut self.infantry[team].pilot;
+            pilot.drone = None;
+            pilot.ready = frame + SWAP;
+            // (The player may have flown it round something, and the
+            // straight way back there isn't safe.)
+            if by_hand {
+                pilot.post = None;
+            }
             self.delete_aircraft(id);
             return;
         }
@@ -278,7 +376,7 @@ impl World {
         a.altitude += (level - a.altitude).signum();
         // It flies any way it likes, whichever way it points; hovering, it
         // looks about.
-        let speed = if away > 0x18 {
+        let speed = if away > THERE {
             let dir = direction(a.coord, to);
             a.facing.set(dir);
             a.body_facing.desired = dir;
@@ -334,7 +432,7 @@ impl World {
         if let Some(team) = self.team_of_drone(id)
             && self.infantry[team].pilot.post.is_some()
         {
-            self.order_drone(team, cell);
+            self.fly_drone(id, team, cell);
         }
     }
 
@@ -500,23 +598,116 @@ mod tests {
     fn its_battery_is_changed_and_it_goes_back() {
         let mut world = field("", Rules::default());
         send(&mut world, HOME + 6);
-        run(&mut world, BATTERY);
+        while world.infantry[0].pilot.drone.is_some() {
+            world.tick(&[]);
+        }
         assert!(world.aircraft.ids().is_empty(), "it's home");
         assert!(world.frame < world.infantry[0].pilot.ready);
         run(&mut world, SWAP + 100);
         let drone = world.infantry[0].pilot.drone.expect("it's up again");
         assert_eq!(world.aircraft[drone].cell(), HOME + 6);
         // Told to stop, they bring it home, and that's that.
-        world.tick(&[Command::Stop]);
+        world.tick(&[
+            Command::ClearSelection,
+            Command::Select(TEAM),
+            Command::Stop,
+        ]);
         run(&mut world, 300);
         assert!(world.aircraft.ids().is_empty());
+    }
+
+    /// Its team is let go, and it's sent somewhere by clicks of its own.
+    fn fly(world: &mut World, drone: usize, cell: CellNumber) {
+        world.tick(&[
+            Command::ClearSelection,
+            Command::Select(ObjectRef::Aircraft(drone)),
+            Command::Move(cell),
+        ]);
+    }
+
+    #[test]
+    fn thrown_up_it_is_the_one_selected() {
+        let mut world = field("", Rules::default());
+        let drone = send(&mut world, HOME + 6);
+        assert_eq!(world.selection, [ObjectRef::Aircraft(drone)]);
+        // The next click flies it; the team stays.
+        world.tick(&[Command::Move(HOME + 6 * 64)]);
+        run(&mut world, 200);
+        assert_eq!(world.aircraft[drone].cell(), HOME + 6 * 64);
+        assert_eq!(world.infantry[0].cell(), HOME);
+        // A click on the team brings it home, and it stays there.
+        let team = world.center_coord_of(TEAM);
+        let orders = world.left_click(team, false).orders;
+        world.tick(&orders);
+        run(&mut world, 200 + SWAP + 50);
+        assert!(world.aircraft.ids().is_empty());
+        assert_eq!(world.infantry[0].cell(), HOME);
+    }
+
+    #[test]
+    fn it_turns_back_in_time_from_as_far_as_it_goes() {
+        let mut world = field("", Rules::default());
+        let drone = send(&mut world, HOME + 14);
+        assert_eq!(world.aircraft[drone].cell(), HOME + 14);
+        let empty = world.aircraft[drone].drone.as_ref().unwrap().empty;
+        while world.infantry[0].pilot.drone.is_some() {
+            world.tick(&[]);
+        }
+        assert!(world.infantry[0].pilot.post.is_some(), "it didn't fall");
+        let left = empty - world.frame;
+        assert!((RESERVE - 45..RESERVE + 45).contains(&left), "{left}");
+    }
+
+    #[test]
+    fn low_it_can_still_be_flown_round() {
+        let mut world = field("", Rules::default());
+        let drone = send(&mut world, HOME + 10);
+        while !world.drone_is_low(drone) {
+            world.tick(&[]);
+        }
+        run(&mut world, 20);
+        assert!(world.aircraft[drone].cell() < HOME + 10, "on its way");
+        // Whenever the click comes.
+        for later in 0..10 {
+            let mut world = world.clone();
+            run(&mut world, later);
+            fly(&mut world, drone, HOME + 8 + 5 * 64);
+            run(&mut world, 60);
+            assert_eq!(world.aircraft[drone].cell(), HOME + 8 + 5 * 64, "{later}");
+        }
+        // Round by the south, then left alone.
+        fly(&mut world, drone, HOME + 8 + 5 * 64);
+        run(&mut world, 60);
+        run(&mut world, 250);
+        assert!(world.aircraft.ids().is_empty(), "home by itself");
+        assert!(world.infantry[0].pilot.ready <= world.frame + SWAP);
+        // Flown by hand, it isn't sent back the straight way.
+        run(&mut world, SWAP + 50);
+        assert!(world.aircraft.ids().is_empty());
+    }
+
+    #[test]
+    fn kept_out_too_long_it_falls() {
+        let mut world = field("", Rules::default());
+        let drone = send(&mut world, HOME + 12);
+        while world.infantry[0].pilot.drone.is_some() {
+            let away = if world.frame % 100 < 50 { 12 } else { 13 };
+            fly(&mut world, drone, HOME + away);
+            assert!(world.frame < 2 * BATTERY);
+        }
+        // A new one to make, not a battery to change.
+        assert!(world.infantry[0].pilot.ready > world.frame + SWAP);
     }
 
     #[test]
     fn it_comes_home_when_they_walk() {
         let mut world = field("", Rules::default());
         send(&mut world, HOME + 6);
-        world.tick(&[Command::Move(HOME + 5 * 64)]);
+        world.tick(&[
+            Command::ClearSelection,
+            Command::Select(TEAM),
+            Command::Move(HOME + 5 * 64),
+        ]);
         run(&mut world, 400);
         assert_eq!(world.infantry[0].cell(), HOME + 5 * 64);
         assert!(world.aircraft.ids().is_empty());

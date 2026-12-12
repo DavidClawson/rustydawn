@@ -519,6 +519,22 @@ impl World {
     /// (OBJECT), AIRCRAFT.CPP AircraftClass::What_Action (OBJECT), BUILDING.CPP
     /// BuildingClass::What_Action (OBJECT)
     pub(crate) fn what_action_object(&mut self, me: ObjectRef, object: ObjectRef) -> Action {
+        // Not in the original: a drone goes home to its team, and over
+        // anything that isn't the player's.
+        if let ObjectRef::Aircraft(i) = me
+            && let Some(team) = self.team_of_drone(i)
+        {
+            let cell = coord_cell(self.center_coord_of(object));
+            return if object == ObjectRef::Infantry(team) {
+                Action::Enter
+            } else if self.owner_of(object) == Some(self.scenario.player) {
+                Action::Select
+            } else if self.drone_may_go(i, cell) {
+                Action::Move
+            } else {
+                Action::NoMove
+            };
+        }
         let action = self.techno_what_action(me, object);
         match me {
             ObjectRef::Unit(i) => {

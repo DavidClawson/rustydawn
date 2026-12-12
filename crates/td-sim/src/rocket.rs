@@ -7,18 +7,22 @@
 //! - standing still for [`SETTLE`] ticks he lies down and sets up: he
 //!   reaches twelve cells, hits armour three times as hard as in 1995, and
 //!   guides the rocket in, however the target moves ([`AIMED_ROCKET`]). With
-//!   the fog or at night he has a thermal sight, as the Abrams has, which
-//!   sweeps until there's an enemy to keep it on. Any walk, and he has to
-//!   set up again;
+//!   the fog or at night he has a thermal sight, as the Abrams has, which he
+//!   keeps on an enemy if there's one about. With none he looks slowly all
+//!   round ([`ROUND`]), those near each other each a part of the circle on;
+//!   after a fight, for a while ([`WARY`]), only that way. The player can
+//!   have him watch one way instead ([`World::watch`]). Any walk, and he has
+//!   to set up again;
 //! - enemy shots landing near him shake him for [`SHAKEN`] ticks: he can't
 //!   begin to set up, and set up, he misses as if he weren't;
 //! - on soldiers close by he uses a sidearm ([`SIDEARM`]), also while the
 //!   next rocket is loaded. A rifleman still beats him.
 
-use crate::coord::{Coordinate, direction, distance};
+use crate::coord::{Coordinate, cell_coord, direction, distance};
 use crate::dir::Dir;
 use crate::infantry::FEAR_ANXIOUS;
 use crate::layer::ObjectRef;
+use crate::map::CellNumber;
 use crate::target::Target;
 use crate::world::World;
 use td_data::{AIMED_ROCKET, DO_GET_UP, DO_LIE_DOWN, SIDEARM, SNAP_ROCKET, WeaponType};
@@ -41,6 +45,15 @@ const HITS_ON_SOLDIERS: i32 = 25;
 /// Ticks after a rocket until he has his sidearm in hand.
 const DRAW: i32 = 15;
 
+/// How long he takes to look all round: twenty seconds.
+const ROUND: u32 = 20 * crate::logic::TICKS_PER_SECOND as u32;
+
+/// How long he goes on watching where he last saw an enemy: half a minute.
+const WARY: u32 = 30 * crate::logic::TICKS_PER_SECOND as u32;
+
+/// How near each other they share the looking out: four cells.
+const TOGETHER: i32 = 4 * 256;
+
 /// How far his sight turns in a tick.
 const TURN: i32 = 4;
 
@@ -55,9 +68,15 @@ pub struct Rocketeer {
     pub loaded: u32,
     /// The frame he's steady again.
     pub steady: u32,
-    /// Which way his sight points, and the middle of its sweep.
+    /// Which way his sight points, and where he last saw an enemy.
     pub aim: Dir,
     pub front: Dir,
+    /// Until when he watches that way.
+    #[serde(default)]
+    pub wary: u32,
+    /// The place the player told him to watch, if any.
+    #[serde(default)]
+    pub watch: Option<CellNumber>,
 }
 
 impl World {
@@ -70,6 +89,67 @@ impl World {
     /// He has the launcher set up.
     pub(crate) fn is_set_up(&self, object: ObjectRef) -> bool {
         matches!(object, ObjectRef::Infantry(i) if self.infantry[i].rocketeer.is_set_up)
+    }
+
+    /// The player can tell the object which way to watch: a rocket soldier
+    /// of theirs, where he'd use his thermal sight.
+    pub fn can_watch(&self, object: ObjectRef) -> bool {
+        self.rules.fog_of_war()
+            && self.is_rocketeer(object)
+            && self.owner_of(object) == Some(self.scenario.player)
+    }
+
+    /// The player has the selected rocket soldiers watch the cell, from
+    /// where they are or are going. One told to watch his own cell looks all
+    /// round again.
+    pub(crate) fn watch(&mut self, cell: CellNumber) {
+        let mut answered = false;
+        for object in self.selection.clone() {
+            if !self.can_watch(object) {
+                continue;
+            }
+            let ObjectRef::Infantry(i) = object else {
+                continue;
+            };
+            let soldier = &mut self.infantry[i];
+            soldier.rocketeer.watch = (soldier.cell() != cell).then_some(cell);
+            soldier.rocketeer.wary = 0;
+            if !answered {
+                self.respond(object, crate::sound::Reply::Move, false);
+                answered = true;
+            }
+        }
+    }
+
+    /// The middle of what the rocket soldier watches with nobody about, or
+    /// none if he looks all round.
+    pub fn watched_way(&self, id: usize) -> Option<Dir> {
+        let rocketeer = &self.infantry[id].rocketeer;
+        if let Some(cell) = rocketeer.watch {
+            let here = self.infantry[id].coord;
+            return Some(direction(here, cell_coord(cell)));
+        }
+        (self.frame < rocketeer.wary).then_some(rocketeer.front)
+    }
+
+    /// Where he looks on his way round: the same way round for all, but each
+    /// of those near each other as far on from the next.
+    pub(crate) fn look_round(&self, id: usize) -> Dir {
+        let me = &self.infantry[id];
+        let (mut before, mut all) = (0, 0);
+        for (i, other) in self.infantry.iter() {
+            let shares = i == id
+                || (other.house == me.house
+                    && other.rocketeer.is_set_up
+                    && other.strength > 0
+                    && self.watched_way(i).is_none()
+                    && distance(other.coord, me.coord) <= TOGETHER);
+            if shares {
+                all += 1;
+                before += u32::from(i < id);
+            }
+        }
+        (self.frame % ROUND * 256 / ROUND + before * 256 / all) as Dir
     }
 
     /// What a rocket soldier would fire at his target now.
@@ -210,14 +290,22 @@ impl World {
             soldier.rocketeer.front = soldier.facing;
             self.look(object, false);
         }
-        // His sight follows his target, or whoever is about, or sweeps.
+        // His sight follows his target, or whoever is about, or looks round.
         let target = self.infantry[id]
             .tar_com
             .filter(|&t| self.target_legal(Some(t)));
-        let desired = match target {
-            Some(t) => {
-                let dir = direction(self.center_coord_of(object), self.target_coord(t));
-                self.infantry[id].rocketeer.front = dir;
+        let enemy = match target {
+            Some(t) => Some(direction(
+                self.center_coord_of(object),
+                self.target_coord(t),
+            )),
+            None => self.seen_in_beams_reach(object),
+        };
+        let desired = match enemy {
+            Some(dir) => {
+                let rocketeer = &mut self.infantry[id].rocketeer;
+                rocketeer.front = dir;
+                rocketeer.wary = frame + WARY;
                 dir
             }
             None => match self.scan(object) {
@@ -301,6 +389,81 @@ mod tests {
         world.assign_destination(ObjectRef::Infantry(0), Some(Target::Cell(1360)));
         world.tick(&[]);
         assert!(!world.infantry[0].rocketeer.is_set_up && !world.infantry[0].is_prone);
+    }
+
+    /// Rocket soldiers with nobody about, at night, all set up.
+    fn lookouts(cells: &[CellNumber]) -> World {
+        let soldiers: String = cells
+            .iter()
+            .enumerate()
+            .map(|(i, cell)| format!("{i}=GoodGuy,E3,256,{cell},0,Guard,0,None\r\n"))
+            .collect();
+        let ini = format!("[Basic]\r\nPlayer=GoodGuy\r\n[INFANTRY]\r\n{soldiers}");
+        let ini = Profile::new(ini.as_bytes());
+        let mut world = World::for_scenario("ROCKETS", &ini, Theater::Temperate);
+        crate::infantry::read_ini(&ini, &mut world);
+        world.fill_in_data();
+        world.set_rules(Rules {
+            long_guns: true,
+            night: true,
+            ..Rules::default()
+        });
+        for _ in 0..SETTLE + 80 {
+            world.tick(&[]);
+        }
+        assert!(world.infantry.values().all(|s| s.rocketeer.is_set_up));
+        world
+    }
+
+    /// Which of 16 ways soldier `id` looks in so many ticks.
+    fn ways(world: &mut World, id: usize, ticks: u32) -> std::collections::BTreeSet<u8> {
+        (0..ticks)
+            .map(|_| {
+                world.tick(&[]);
+                world.infantry[id].rocketeer.aim / 16
+            })
+            .collect()
+    }
+
+    #[test]
+    fn with_nobody_about_he_looks_all_round() {
+        let mut world = lookouts(&[1300]);
+        assert_eq!(ways(&mut world, 0, ROUND).len(), 16);
+        // Three together are a third of the way round from each other.
+        let mut world = lookouts(&[1300, 1301, 1364]);
+        for _ in 0..ROUND {
+            world.tick(&[]);
+            let aim = |i: usize| world.infantry[i].rocketeer.aim;
+            let apart = aim(1).wrapping_sub(aim(0));
+            assert!((80..=91).contains(&apart), "{apart}");
+        }
+    }
+
+    #[test]
+    fn told_where_to_watch_he_watches_there() {
+        use crate::command::Command;
+        let mut world = lookouts(&[1300]);
+        let me = ObjectRef::Infantry(0);
+        // East, 45 degrees to each side.
+        world.tick(&[Command::Select(me), Command::Watch(1310)]);
+        ways(&mut world, 0, 60);
+        let aims = ways(&mut world, 0, 2 * ROUND);
+        assert!(aims.iter().all(|a| (1..=6).contains(a)), "{aims:?}");
+        // Sent somewhere else, he forgets it.
+        world.tick(&[Command::Move(1300 + 64)]);
+        world.tick(&[]);
+        assert_eq!(world.infantry[0].rocketeer.watch, None);
+        // Told on the way, he does it there; and stops when told to stop.
+        world.tick(&[Command::Watch(1310)]);
+        for _ in 0..200 {
+            world.tick(&[]);
+        }
+        assert_eq!(world.infantry[0].cell(), 1364);
+        assert!(world.infantry[0].rocketeer.is_set_up);
+        assert_eq!(world.infantry[0].rocketeer.watch, Some(1310));
+        world.tick(&[Command::Stop]);
+        world.tick(&[]);
+        assert_eq!(world.infantry[0].rocketeer.watch, None);
     }
 
     #[test]

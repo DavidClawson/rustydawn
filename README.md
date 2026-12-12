@@ -95,7 +95,8 @@ computer fires only at what it can see.
 both sides. Guns miss more at a distance and do up to twice the damage close
 up. A rocket soldier who stands still for three seconds lies down and sets up:
 he reaches furthest of all, sees by thermal sight at night, and is the answer
-to tanks, as long as nobody is shooting at him. Everyone also picks their
+to tanks, as long as nobody is shooting at him. At night he looks slowly all
+round; select him, press `F` and click to have him watch one way instead. Everyone also picks their
 targets better, by who does the most harm and how soon they can be stopped. A
 rocket or shell that doesn't destroy a vehicle may still stop it: it stays
 there smoking, its gun still working, and whoever it carried gets out, until an
@@ -108,8 +109,10 @@ and out at the back, and fire flares. One has a .50 machine gun, for light
 vehicles and soldiers; the other a grenade launcher, for soldiers close
 together. Either side has, from mission 5, a drone team: two unarmed soldiers
 with a small drone that shows you the ground below it, by day or night, up to
-14 cells away. Select them, press `F` and click where it should go. Walking
-brings it home; rifles and machine guns can shoot it down. The map editor has
+14 cells away. Select them, press `F` and click where it should go; after
+that, each click flies it, and a click on its team brings it home. It turns
+back by itself when its battery is low, the straight way unless you fly it
+round. Walking brings it home too; rifles and machine guns can shoot it down. The map editor has
 them too, and a map made with them has them either way.
 `td-headless bench` fights thousands of battles without graphics, the
 computer against itself, and prints which units are worth their price (with

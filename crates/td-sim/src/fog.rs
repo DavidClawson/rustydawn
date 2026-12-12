@@ -118,7 +118,7 @@ pub const LONG_REACH: u8 = 4;
 pub const BEAM_CELLS: i32 = 14;
 
 /// The same for a rocket soldier's: as far as he reaches.
-const ROCKET_BEAM_CELLS: i32 = 12;
+pub const ROCKET_BEAM_CELLS: i32 = 12;
 
 /// Half the beam's width at a distance, in 256ths of it: the sine of 10
 /// degrees.
@@ -672,16 +672,32 @@ impl World {
     }
 
     /// Where an idle vehicle with a thermal sight turns its turret (and a
-    /// rocket soldier his sight): to the
-    /// nearest enemy soldier or vehicle its side sees, in the beam's reach;
-    /// with none, from side to side.
+    /// rocket soldier his sight): to the nearest enemy soldier or vehicle its
+    /// side sees, in the beam's reach; with none, from side to side (or a
+    /// rocket soldier all round, if nothing has him watch one way).
     pub(crate) fn scan(&self, me: ObjectRef) -> Option<Dir> {
-        let (_, cells) = self.beam(me)?;
+        self.beam(me)?;
+        if let Some(dir) = self.seen_in_beams_reach(me) {
+            return Some(dir);
+        }
         let (front, number) = match me {
             ObjectRef::Unit(i) => (self.units[i].facing.current, i),
-            ObjectRef::Infantry(i) => (self.infantry[i].rocketeer.front, i),
+            ObjectRef::Infantry(i) => match self.watched_way(i) {
+                Some(front) => (front, i),
+                None => return Some(self.look_round(i)),
+            },
             _ => return None,
         };
+        // Each starts somewhere else in its sweep.
+        let at = (self.frame as i32 + number as i32 * 97).rem_euclid(SWEEP_TICKS);
+        let side = (at - SWEEP_TICKS / 2).abs() * 4 * SWEEP / SWEEP_TICKS - SWEEP;
+        Some((i32::from(front) + side) as Dir)
+    }
+
+    /// Which way the nearest enemy soldier or vehicle is that the object's
+    /// side sees, in reach of its thermal sight.
+    pub(crate) fn seen_in_beams_reach(&self, me: ObjectRef) -> Option<Dir> {
+        let (_, cells) = self.beam(me)?;
         let (house, here) = (self.owner_of(me)?, self.center_coord_of(me));
         let sight = if house == self.scenario.player {
             &self.sight
@@ -698,21 +714,15 @@ impl World {
             .iter()
             .filter(|(_, s)| s.strength > 0)
             .map(|(i, s)| (ObjectRef::Infantry(i), s.house));
-        let found = movers
+        movers
             .chain(soldiers)
             .filter(|&(_, h)| h != House::Neutral && !self.is_ally(house, Some(h)))
             .map(|(o, _)| self.center_coord_of(o))
             .filter(|&at| sight.has(coord_cell(at)))
             .map(|at| (distance(here, at), at))
             .filter(|&(away, _)| away <= cells * 256)
-            .min();
-        if let Some((_, at)) = found {
-            return Some(direction(here, at));
-        }
-        // Each starts somewhere else in its sweep.
-        let at = (self.frame as i32 + number as i32 * 97).rem_euclid(SWEEP_TICKS);
-        let side = (at - SWEEP_TICKS / 2).abs() * 4 * SWEEP / SWEEP_TICKS - SWEEP;
-        Some((i32::from(front) + side) as Dir)
+            .min()
+            .map(|(_, at)| direction(here, at))
     }
 
     /// What the beams of `of`'s side see that nothing else of theirs

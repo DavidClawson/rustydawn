@@ -11,7 +11,10 @@
 //! right click, Escape or `F` again stops.
 //!
 //! A drone team's drone is aimed the same way, day or night (see td-sim's
-//! `drone`). With both kinds selected, `F` goes from the drone to the flare.
+//! `drone`), and so is where rocket soldiers with thermal sights watch (see
+//! td-sim's `rocket`): a click on one of them has him look all round again.
+//! With more than one kind selected, `F` goes from the drone to the flare to
+//! the watch.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
@@ -19,7 +22,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PrimaryWindow;
 use td_assets::scenario_map::CELL_PIXELS;
 use td_sim::command::Command;
-use td_sim::coord::{coord_x, coord_y, move_delta};
+use td_sim::coord::{Coordinate, coord_x, coord_y, move_delta};
 use td_sim::flare::{FLARE_APEX, FLARE_HANG, FLARE_RANGE, FLARE_RELOAD, FLARE_RISE, Flare};
 use td_sim::layer::ObjectRef;
 use td_sim::map::CellNumber;
@@ -32,21 +35,32 @@ use crate::map_camera::{MapCamera, MapSize, MapView};
 use crate::render::world_at;
 use crate::sidebar::Sidebar;
 
-/// Aiming a flare, or a drone.
+/// Something `F` aims.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Aimed {
+    Drone,
+    #[default]
+    Flare,
+    /// Where rocket soldiers watch.
+    Watch,
+}
+
+/// Aiming a flare, a drone, or where to watch.
 #[derive(Resource, Default)]
 pub struct FlareAim {
     pub active: bool,
-    /// It's a drone.
-    pub drone: bool,
+    pub what: Aimed,
+    /// The cell under the cursor.
+    over: Option<CellNumber>,
 }
 
 impl FlareAim {
     /// Whether one of the selected can send what's being aimed to the cell.
     pub fn can_reach(&self, world: &World, cell: CellNumber) -> bool {
-        if self.drone {
-            world.drone_sender(cell).is_some()
-        } else {
-            world.flare_launcher(cell).is_some()
+        match self.what {
+            Aimed::Drone => world.drone_sender(cell).is_some(),
+            Aimed::Flare => world.flare_launcher(cell).is_some(),
+            Aimed::Watch => world.bounds.contains(i32::from(cell)),
         }
     }
 }
@@ -122,14 +136,12 @@ fn launchers(world: &World) -> impl Iterator<Item = ObjectRef> + '_ {
         .filter(move |&o| world.can_flare(o) && world.owner_of(o) == Some(player))
 }
 
-/// The player's selected drone teams.
-fn drone_teams(world: &World) -> impl Iterator<Item = ObjectRef> + '_ {
-    let player = world.scenario.player;
-    world
-        .selection
-        .iter()
-        .copied()
-        .filter(move |&o| world.is_drone_team(o) && world.owner_of(o) == Some(player))
+/// The selected rocket soldiers who can be told where to watch.
+fn lookouts(world: &World) -> impl Iterator<Item = usize> + '_ {
+    world.selection.iter().filter_map(|&o| match o {
+        ObjectRef::Infantry(i) if world.can_watch(o) => Some(i),
+        _ => None,
+    })
 }
 
 /// The cell under the cursor, if it is over the map.
@@ -157,30 +169,30 @@ fn aim(
 ) {
     let playing = ending.is_playing() && game.world.game_over.is_none();
     let night = lighting.mode != Lighting::Off || game.world.rules.is_night();
-    let flares = playing && night && launchers(&game.world).next().is_some();
-    let drones = playing && drone_teams(&game.world).next().is_some();
-    if !flares && !drones {
+    let mut can = Vec::new();
+    if playing && game.world.selected_drone_teams().next().is_some() {
+        can.push(Aimed::Drone);
+    }
+    if playing && night && launchers(&game.world).next().is_some() {
+        can.push(Aimed::Flare);
+    }
+    if playing && lookouts(&game.world).next().is_some() {
+        can.push(Aimed::Watch);
+    }
+    if can.is_empty() {
         aim.active = false;
         if playing && keys.just_pressed(KeyCode::KeyF) && !night {
             info!("flares are for the night: press L first");
         }
         return;
     }
-    if aim.active && !(if aim.drone { drones } else { flares }) {
-        aim.active = false;
-    }
+    let now = can.iter().position(|&c| aim.active && c == aim.what);
+    aim.active = now.is_some();
     if keys.just_pressed(KeyCode::KeyF) {
-        *aim = match (aim.active, aim.drone) {
-            (false, _) => FlareAim {
-                active: true,
-                drone: drones,
-            },
-            (true, true) => FlareAim {
-                active: flares,
-                drone: false,
-            },
-            (true, false) => FlareAim::default(),
-        };
+        // The next kind, or after the last, none.
+        let next = can.get(now.map_or(0, |n| n + 1));
+        aim.active = next.is_some();
+        aim.what = next.copied().unwrap_or_default();
         return;
     }
     if !aim.active {
@@ -190,24 +202,19 @@ fn aim(
         aim.active = false;
         return;
     }
-    if !mouse.just_pressed(MouseButton::Left)
-        || !map_view.over(&window)
-        || sidebar.placing.is_some()
-    {
-        return;
-    }
     let (camera, transform) = *camera;
-    let Some(pixel) =
-        cursor_world(&window, camera, transform).and_then(|w| map_pixel(w, map_size.0))
-    else {
+    aim.over = cursor_world(&window, camera, transform)
+        .and_then(|w| map_pixel(w, map_size.0))
+        .filter(|_| map_view.over(&window) && sidebar.placing.is_none())
+        .map(|pixel| cell_at(&game.world, pixel));
+    let Some(cell) = aim.over.filter(|_| mouse.just_pressed(MouseButton::Left)) else {
         return;
     };
-    let cell = cell_at(&game.world, pixel);
     if aim.can_reach(&game.world, cell) {
-        game.pending.push(if aim.drone {
-            Command::Drone(cell)
-        } else {
-            Command::Flare(cell)
+        game.pending.push(match aim.what {
+            Aimed::Drone => Command::Drone(cell),
+            Aimed::Flare => Command::Flare(cell),
+            Aimed::Watch => Command::Watch(cell),
         });
         if !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
             aim.active = false;
@@ -218,40 +225,89 @@ fn aim(
 /// While aiming, a faint circle round each launcher: how far its flare
 /// reaches, white when ready, red while it reloads, with a small clock on
 /// the unit showing how far it has reloaded. A drone team's the same; and
-/// with a drone selected, the circle it can't leave.
+/// with a drone selected, the circle it can't leave, red once its battery is
+/// low. For rocket soldiers, what they'd watch, or what they've been told to.
 fn draw_reach(aim: Res<FlareAim>, game: Res<Game>, map_size: Res<MapSize>, mut gizmos: Gizmos) {
     let world = &game.world;
+    let place = |coord: Coordinate| {
+        let pixel = Vec2::new(
+            f32::from(coord_x(coord)) * PIXELS,
+            f32::from(coord_y(coord)) * PIXELS,
+        );
+        world_at(pixel, &world.bounds, map_size.0)
+    };
     let mut circles = Vec::new();
-    if aim.active && aim.drone {
-        circles.extend(drone_teams(world).map(|o| {
-            let left = match o {
-                ObjectRef::Infantry(i) => world.infantry[i].pilot.ready,
-                _ => 0,
-            };
-            (o, td_sim::drone::REACH, left, td_sim::drone::REBUILD)
+    if aim.active && aim.what == Aimed::Drone {
+        circles.extend(world.selected_drone_teams().map(|i| {
+            let ready = world.infantry[i].pilot.ready;
+            let team = ObjectRef::Infantry(i);
+            (team, td_sim::drone::REACH, ready, td_sim::drone::REBUILD)
         }));
-    } else if aim.active {
+    } else if aim.active && aim.what == Aimed::Flare {
         circles.extend(launchers(world).map(|o| {
             let left = world.frame + world.flare_reload_left(o);
             (o, FLARE_RANGE, left, FLARE_RELOAD)
         }));
     } else {
-        circles.extend(world.selection.iter().filter_map(|&o| match o {
-            ObjectRef::Aircraft(i) => {
-                let team = ObjectRef::Infantry(world.team_of_drone(i)?);
-                Some((team, td_sim::drone::REACH, 0, 1))
+        for &o in &world.selection {
+            if let ObjectRef::Aircraft(i) = o
+                && let Some(team) = world.team_of_drone(i)
+            {
+                let colour = if world.drone_is_low(i) {
+                    Color::srgba(1.0, 0.3, 0.25, 0.6)
+                } else {
+                    Color::srgba(1.0, 1.0, 1.0, 0.55)
+                };
+                let at = place(world.center_coord_of(ObjectRef::Infantry(team)));
+                gizmos
+                    .circle_2d(
+                        Isometry2d::from_translation(at),
+                        td_sim::drone::REACH as f32 * PIXELS,
+                        colour,
+                    )
+                    .resolution(96);
             }
-            _ => None,
-        }));
+        }
+        // The eighth of a turn to each side that they sweep.
+        for i in lookouts(world) {
+            let at = place(world.center_coord_of(ObjectRef::Infantry(i)));
+            let way = if aim.active {
+                let Some(cell) = aim.over else { continue };
+                let to = place(td_sim::coord::cell_coord(cell)) - at;
+                if to.length() < CELL_PIXELS as f32 / 2.0 {
+                    continue;
+                }
+                to.normalize()
+            } else if world.infantry[i].rocketeer.watch.is_some()
+                && let Some(dir) = world.watched_way(i)
+            {
+                let angle = f32::from(dir) / 256.0 * std::f32::consts::TAU;
+                Vec2::new(angle.sin(), angle.cos())
+            } else {
+                continue;
+            };
+            let colour = Color::srgba(0.7, 1.0, 0.8, if aim.active { 0.6 } else { 0.3 });
+            let reach = td_sim::fog::ROCKET_BEAM_CELLS as f32 * CELL_PIXELS as f32;
+            let eighth = std::f32::consts::FRAC_PI_4;
+            let edge = |turn: f32| Rot2::radians(turn) * way * reach;
+            gizmos.line_2d(at + edge(eighth) * 0.06, at + edge(eighth), colour);
+            gizmos.line_2d(at + edge(-eighth) * 0.06, at + edge(-eighth), colour);
+            // An arc runs anticlockwise from the top: start it at the right
+            // edge.
+            let start = Vec2::Y.angle_to(way) - eighth;
+            gizmos
+                .arc_2d(
+                    Isometry2d::new(at, Rot2::radians(start)),
+                    2.0 * eighth,
+                    reach,
+                    colour,
+                )
+                .resolution(32);
+        }
     }
     for (object, range, ready, reload) in circles {
         let radius = range as f32 * PIXELS;
-        let coord = world.center_coord_of(object);
-        let pixel = Vec2::new(
-            f32::from(coord_x(coord)) * PIXELS,
-            f32::from(coord_y(coord)) * PIXELS,
-        );
-        let at = Isometry2d::from_translation(world_at(pixel, &world.bounds, map_size.0));
+        let at = Isometry2d::from_translation(place(world.center_coord_of(object)));
         let left = ready.saturating_sub(world.frame);
         if left == 0 {
             gizmos

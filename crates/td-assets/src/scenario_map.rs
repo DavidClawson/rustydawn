@@ -1040,9 +1040,12 @@ fn pips(map: &World, object: ObjectRef) -> Vec<u16> {
         // Not in the original: a drone's battery, and how far its team has
         // got with the next one.
         ObjectRef::Aircraft(i) if map.aircraft[i].drone.is_some() => {
-            let low = map.aircraft[i].drone.as_ref().map_or(0, |d| d.low);
-            let left = low.saturating_sub(map.frame);
-            ((left * 5).div_ceil(td_sim::drone::BATTERY), 5)
+            let empty = map.aircraft[i].drone.as_ref().map_or(0, |d| d.empty);
+            let left = empty.saturating_sub(map.frame);
+            // Turning back, it blinks.
+            let shows = !map.drone_is_low(i) || map.frame % 8 < 5;
+            let count = (left * 5).div_ceil(td_sim::drone::BATTERY);
+            (if shows { count } else { 0 }, 5)
         }
         ObjectRef::Infantry(i) if map.infantry[i].class().is_drone_team() => {
             let pilot = &map.infantry[i].pilot;
