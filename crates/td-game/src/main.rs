@@ -42,6 +42,7 @@ mod shadows;
 mod sidebar;
 mod sound;
 mod start;
+mod video;
 mod window_state;
 
 #[derive(Parser)]
@@ -175,6 +176,22 @@ struct Cli {
     /// With `--frames`: change the lighting at this tick, as `L` does.
     #[arg(long)]
     frames_switch: Option<u32>,
+    /// Record a video (.mp4) from `--frames-from` to `--frames-to`, then
+    /// quit: 1920x1080, 60 pictures a second, with the sound but not the
+    /// music. ffmpeg has to be installed.
+    #[arg(long, conflicts_with_all = ["frames", "edit"])]
+    video: Option<PathBuf>,
+    /// With `--video`: where the camera looks, as `TICK:X,Y` stops (cells)
+    /// with spaces between them; it glides from one to the next.
+    #[arg(long, requires = "video", default_value = "")]
+    video_path: String,
+}
+
+impl Cli {
+    /// The game is running by itself, to make pictures.
+    fn is_recording(&self) -> bool {
+        self.screenshot.is_some() || self.frames.is_some() || self.video.is_some()
+    }
 }
 
 fn parse_cell(text: &str) -> Result<(i32, i32), String> {
@@ -428,7 +445,7 @@ fn main() -> ExitCode {
         Err(e) => e.exit(),
     };
     // Recordings run by themselves: nothing waits for a click.
-    let boxes = start::is_clicked() && cli.screenshot.is_none() && cli.frames.is_none();
+    let boxes = start::is_clicked() && !cli.is_recording();
     match run(cli, boxes) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -504,7 +521,9 @@ fn run(mut cli: Cli, boxes: bool) -> Result<()> {
         None => "rustydawn".to_string(),
     };
     // Recordings open at the default size, whatever the player last left.
-    let recording = cli.screenshot.is_some() || cli.frames.is_some();
+    let recording = cli.is_recording();
+    let path =
+        video::parse_path(&cli.video_path).map_err(|e| anyhow::anyhow!("--video-path {e}"))?;
     let kept = (!recording).then(window_state::WindowState::load).flatten();
     let mut window = Window { title, ..default() };
     let mut cursor_options = bevy::window::CursorOptions::default();
@@ -517,6 +536,13 @@ fn run(mut cli: Cli, boxes: bool) -> Result<()> {
             // As F11 does: the mouse kept on the screen.
             cursor_options.grab_mode = bevy::window::CursorGrabMode::Confined;
         }
+    }
+    if cli.video.is_some() {
+        window.resolution = bevy::window::WindowResolution::new(video::WIDTH, video::HEIGHT)
+            .with_scale_factor_override(1.0);
+        window.resizable = false;
+        window.decorations = false;
+        window.present_mode = bevy::window::PresentMode::AutoNoVsync;
     }
     let mut app = App::new();
     app.add_plugins(
@@ -541,8 +567,10 @@ fn run(mut cli: Cli, boxes: bool) -> Result<()> {
     .add_plugins(front::FrontPlugin)
     .add_plugins(finale::FinalePlugin)
     .add_plugins(movie::MoviePlugin)
-    .add_plugins(music::MusicPlugin)
-    .add_plugins(sound::SoundPlugin)
+    .add_plugins(sound::SoundPlugin {
+        // A video's sound goes into its file instead.
+        aloud: cli.video.is_none(),
+    })
     .add_plugins(sidebar::SidebarPlugin)
     .insert_resource(sidebar)
     .insert_resource(sound)
@@ -579,6 +607,16 @@ fn run(mut cli: Cli, boxes: bool) -> Result<()> {
     if let Some(art) = front_art {
         app.insert_resource(art);
     }
+    match cli.video.clone() {
+        // A video has no music: the soundtrack isn't ours to post.
+        Some(file) => app.add_plugins(video::VideoPlugin {
+            file,
+            from: cli.frames_from,
+            to: cli.frames_to,
+            path,
+        }),
+        None => app.add_plugins(music::MusicPlugin),
+    };
     if let Some(path) = cli.record.clone() {
         app.insert_resource(live::Recorder::new(path));
     }

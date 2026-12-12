@@ -66,7 +66,10 @@ pub struct Samples(pub Vec<(&'static str, u8)>);
 #[derive(Resource, Clone)]
 pub(crate) struct SharedMixer(pub(crate) Arc<Mutex<Mixer>>);
 
-pub struct SoundPlugin;
+pub struct SoundPlugin {
+    /// Whether it goes to the speakers.
+    pub aloud: bool,
+}
 
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
@@ -74,8 +77,10 @@ impl Plugin for SoundPlugin {
             .insert_resource(SharedMixer(Arc::new(Mutex::new(Mixer::default()))))
             .init_resource::<UiSounds>()
             .init_resource::<Samples>()
-            .add_systems(Startup, start_stream)
             .add_systems(Update, (mute, hear).chain());
+        if self.aloud {
+            app.add_systems(Startup, start_stream);
+        }
     }
 }
 
