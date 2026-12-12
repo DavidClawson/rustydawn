@@ -11,6 +11,35 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: A map editor
+
+![The map editor: the sea is painted along the bottom of an empty map, then a beach, a crossroads, cliffs, bare ground and boulders, each piece picked in the panel on the right; a piece put down over the road is taken back with Undo](devlog/2026-12-11-editor.gif)
+
+rustydawn has the beginnings of a map editor. `td-game --edit MYMAP.INI`
+starts a new map, or opens one; `--from SCG01EA` starts from a copy of a
+mission. The terrain comes first: pick a piece in the panel and paint.
+The pieces are the original's own, the same shores, rivers, bridges,
+cliffs and roads its missions were built from, and they're put down the
+way EA's own map editor does it (its source was released with the
+Remastered Collection's). They don't join up by themselves; matching a
+shoreline is the mapmaker's job, as it was in 1995. The right button
+takes a single cell of a piece, for patching seams.
+
+Maps are saved in the original's format, so they aren't tied to
+rustydawn. An edited copy of GDI's first mission and two new maps (with a
+few units written in by hand) were run in the original game's code, and
+it played them the same as rustydawn did, tick for tick. The editor also leaves alone what it
+doesn't understand yet: every map in the game data that loads, 98 of
+them, comes back byte for byte when it's opened and written again.
+
+Opening a mission in it shows what the player never sees. Outside the
+playable part of GDI's beach landing there's more road, and a place for a
+base ringed with sandbags.
+
+A new map is empty for now, with nobody on it to play. Next come units,
+buildings, trees, Tiberium and walls, then the triggers and teams that
+make a map a mission.
+
 ## 2026-12-11: Soldiers climb aboard, and Orcas of your own
 
 ![Three GDI riflemen run to an APC and climb in, its pips under it filling one by one; then a rifleman and a grenadier board a transport helicopter, its pips filling too](devlog/2026-12-11-boarding.gif)

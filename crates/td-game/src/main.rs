@@ -76,7 +76,7 @@ struct Cli {
     /// left button paints, E erases, I picks up what's under the mouse, B
     /// and a drag sets the playable area; Ctrl+Z, Ctrl+Y and Ctrl+S undo,
     /// redo and save.
-    #[arg(long, conflicts_with_all = ["scenario", "load", "commands", "record", "frames"])]
+    #[arg(long, conflicts_with_all = ["scenario", "load", "commands", "record"])]
     edit: Option<PathBuf>,
     /// With `--edit`: start from a copy of this scenario, e.g. SCG01EA.
     #[arg(long, requires = "edit")]
@@ -151,7 +151,7 @@ struct Cli {
     banded_light: bool,
     /// Save a screenshot after each tick from `--frames-from` to
     /// `--frames-to` in this folder (as TICK.png), then quit: frames for
-    /// the dev log.
+    /// the dev log. With `--edit`, after each of `--edit-script`'s changes.
     #[arg(long)]
     frames: Option<PathBuf>,
     #[arg(long, default_value_t = 0)]
@@ -302,7 +302,14 @@ fn edit_map(cli: &Cli, file: PathBuf, prefs: prefs::Prefs) -> Result<()> {
         theater: cli.theater,
         script: cli.edit_script.clone(),
         data: cli.data.clone(),
+        frames: cli.frames.clone(),
+        look: cli.frames_look,
     };
+    if let Some(dir) = &cli.frames {
+        anyhow::Context::with_context(std::fs::create_dir_all(dir), || {
+            format!("making {}", dir.display())
+        })?;
+    }
     let (editor, game) = editor::Editor::open(&mut data, options)?;
     // The drawing asks the sidebar for the placement cursor; nothing is
     // ever placed with it here.
@@ -318,7 +325,7 @@ fn edit_map(cli: &Cli, file: PathBuf, prefs: prefs::Prefs) -> Result<()> {
     let sidebar = sidebar::Sidebar::new(&game.world, sidebar_art, radar_art, trans);
     let cell = td_assets::scenario_map::CELL_PIXELS as f32;
     let b = game.world.bounds;
-    let recording = cli.screenshot.is_some();
+    let recording = cli.screenshot.is_some() || cli.frames.is_some();
     let kept = (!recording).then(window_state::WindowState::load).flatten();
     let mut window = Window { title, ..default() };
     if let Some(kept) = &kept {

@@ -151,11 +151,30 @@ impl MapDoc {
         Ok(doc)
     }
 
-    /// Makes the changes in a script file. Returns how many did something.
-    pub fn run_script(&mut self, art: &impl TemplateArt, script: &Path) -> Result<usize> {
+    /// Reads a script file of changes to this map. Naming a terrain piece
+    /// the map's theater doesn't have is an error: it would do nothing.
+    pub fn read_script(&self, script: &Path) -> Result<Vec<Edit>> {
         let name = script.display();
         let text = fs::read_to_string(script).with_context(|| format!("reading {name}"))?;
         let edits = Edit::parse_script(&text).with_context(|| name.to_string())?;
+        let theater = self.theater();
+        for edit in &edits {
+            if let Edit::Stamp { template, .. } = edit
+                && let Some(t) = TemplateType::get(*template)
+            {
+                ensure!(
+                    t.theaters.contains(theater),
+                    "{name}: {} isn't in the {theater:?} theater",
+                    t.name
+                );
+            }
+        }
+        Ok(edits)
+    }
+
+    /// Makes the changes in a script file. Returns how many did something.
+    pub fn run_script(&mut self, art: &impl TemplateArt, script: &Path) -> Result<usize> {
+        let edits = self.read_script(script)?;
         Ok(edits.iter().filter(|edit| self.apply(art, edit)).count())
     }
 

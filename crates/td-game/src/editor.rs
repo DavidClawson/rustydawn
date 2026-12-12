@@ -17,9 +17,10 @@ use bevy::camera::{ClearColorConfig, Viewport};
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{PrimaryWindow, WindowCloseRequested};
 use td_assets::GameData;
-use td_assets::editor::{MapDoc, Stroke};
+use td_assets::editor::{Edit, MapDoc, Stroke};
 use td_assets::editor_panel::{self, Action, Brush, ERASER, Panel, brush_rgba};
 use td_assets::scenario_map::{CELL_PIXELS, TheaterArt};
 use td_assets::ui::{Canvas, UiArt};
@@ -46,6 +47,11 @@ pub struct Options {
     pub script: Option<PathBuf>,
     /// The game data's folder, if one was named, to play the map with.
     pub data: Option<PathBuf>,
+    /// Make the script's changes one at a time, with a picture of the
+    /// window after each in this folder, then quit.
+    pub frames: Option<PathBuf>,
+    /// The cell to start looking at, rather than the playable area's middle.
+    pub look: Option<(i32, i32)>,
 }
 
 /// The map being edited and the editor's state.
@@ -72,6 +78,20 @@ pub struct Editor {
     image: Handle<Image>,
     /// Closing with changes unsaved has been asked for once.
     warned: bool,
+    look: Option<(i32, i32)>,
+    recording: Option<Recording>,
+}
+
+/// Recording the editor for the dev log: the script's changes still to
+/// make, and the pictures.
+struct Recording {
+    dir: PathBuf,
+    edits: std::vec::IntoIter<Edit>,
+    saved: u32,
+    /// The picture being saved, which the next change waits for, and the
+    /// frames to go until it's taken: a change takes one to show.
+    waiting: Option<PathBuf>,
+    frames_left: u8,
 }
 
 impl Editor {
@@ -83,12 +103,27 @@ impl Editor {
             theater,
             script,
             data: data_dir,
+            frames,
+            look,
         } = options;
         let mut doc = MapDoc::start(data, &file, from.as_deref(), theater)?;
         let art = TheaterArt::load(data, doc.theater())?;
-        if let Some(script) = script {
-            doc.run_script(&art, &script)?;
+        let mut edits = match script {
+            Some(script) => doc.read_script(&script)?,
+            None => Vec::new(),
+        };
+        if frames.is_none() {
+            for edit in edits.drain(..) {
+                doc.apply(&art, &edit);
+            }
         }
+        let recording = frames.map(|dir| Recording {
+            dir,
+            edits: edits.into_iter(),
+            saved: 0,
+            waiting: None,
+            frames_left: 0,
+        });
         let name = file
             .file_stem()
             .map(|s| s.to_string_lossy().to_ascii_uppercase())
@@ -125,6 +160,8 @@ impl Editor {
             scale: 1.0,
             image: Handle::default(),
             warned: false,
+            look,
+            recording,
         };
         Ok((editor, game))
     }
@@ -251,8 +288,8 @@ impl Plugin for EditorPlugin {
             .add_systems(
                 Update,
                 (
-                    keys,
-                    mouse,
+                    (keys, mouse).run_if(|editor: Res<Editor>| editor.recording.is_none()),
+                    record,
                     reload,
                     crate::render::draw,
                     outlines,
@@ -333,10 +370,13 @@ fn look_at_the_playable_area(
     mut camera: Single<&mut Transform, With<MapCamera>>,
 ) {
     let b = editor.doc.bounds();
-    let middle = Vec2::new(
-        b.x as f32 + b.width as f32 / 2.0,
-        b.y as f32 + b.height as f32 / 2.0,
-    ) * CELL_PIXELS as f32;
+    let middle = match editor.look {
+        Some((x, y)) => Vec2::new(x as f32 + 0.5, y as f32 + 0.5),
+        None => Vec2::new(
+            b.x as f32 + b.width as f32 / 2.0,
+            b.y as f32 + b.height as f32 / 2.0,
+        ),
+    } * CELL_PIXELS as f32;
     let at = world_at(middle, &game.world.bounds, map_size.0);
     camera.translation.x = at.x;
     camera.translation.y = at.y;
@@ -481,6 +521,69 @@ fn mouse(
     } else if buttons.pressed(MouseButton::Left) && editor.stroke.is_some() {
         editor.paint(&game.art, cell);
     }
+}
+
+/// Makes the recording's next change, as if with the mouse, and has the
+/// window saved with it. The editor quits after the last.
+fn record(
+    mut commands: Commands,
+    mut editor: ResMut<Editor>,
+    game: Res<Game>,
+    time: Res<Time<Real>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let editor = &mut *editor;
+    let Some(recording) = &mut editor.recording else {
+        return;
+    };
+    if recording.frames_left > 0 {
+        recording.frames_left -= 1;
+        if recording.frames_left == 0
+            && let Some(path) = recording.waiting.clone()
+        {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(path));
+        }
+        return;
+    }
+    // (The window takes a moment to show.)
+    if time.elapsed_secs() < 1.5 || recording.waiting.as_ref().is_some_and(|p| !p.exists()) {
+        return;
+    }
+    let mut next = recording.edits.next();
+    // A step shows nothing, but it's what an undo goes back to.
+    while next == Some(Edit::Step) {
+        editor.doc.begin_step();
+        next = recording.edits.next();
+    }
+    let Some(edit) = next else {
+        info!("frames saved in {}", recording.dir.display());
+        exit.write(AppExit::Success);
+        return;
+    };
+    let path = recording.dir.join(format!("{:05}.png", recording.saved));
+    recording.saved += 1;
+    recording.waiting = Some(path);
+    recording.frames_left = 2;
+    match edit {
+        Edit::Stamp {
+            template,
+            icon,
+            x,
+            y,
+        } => {
+            editor.panel.pick(&game.art, Brush { template, icon });
+            editor.hover = Some((x, y));
+        }
+        Edit::Erase { x, y, .. } => {
+            editor.panel.brush = ERASER;
+            editor.hover = Some((x, y));
+        }
+        _ => editor.hover = None,
+    }
+    let changed = editor.doc.apply(&game.art, &edit);
+    editor.changed(changed);
 }
 
 /// Loads the map again from the document after it changes.

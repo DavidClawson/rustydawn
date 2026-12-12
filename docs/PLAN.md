@@ -2325,7 +2325,9 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - The panel (td-assets `editor_panel`) is drawn with the original's
     fonts, boxes and buttons.
   - `td-headless map edit FILE.INI --script EDITS` makes the same changes
-    without a window, for checks (td-assets `editor::Edit`).
+    without a window, for checks (td-assets `editor::Edit`). `td-game
+    --edit` takes one too (`--edit-script`), and with `--frames` saves a
+    picture after each change.
   - Checked: the 98 maps in the game data that load are written back byte
     for byte (`td-headless map check`); an edited SCG01EA and new
     temperate and winter maps, with units added by hand, play the same in

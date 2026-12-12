@@ -27,12 +27,13 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: Soldiers climb aboard, and Orcas of your own](docs/DEVLOG.md#2026-12-11-soldiers-climb-aboard-and-orcas-of-your-own)**
+**[2026-12-11: A map editor](docs/DEVLOG.md#2026-12-11-a-map-editor)**
 
-[![Three GDI riflemen run to an APC and climb in, its pips under it filling one by one; then a rifleman and a grenadier board a transport helicopter](docs/devlog/2026-12-11-boarding.gif)](docs/DEVLOG.md#2026-12-11-soldiers-climb-aboard-and-orcas-of-your-own)
+[![The map editor: the sea is painted along the bottom of an empty map, then a beach, a crossroads, cliffs, bare ground and boulders, each piece picked in the panel on the right; a piece put down over the road is taken back with Undo](docs/devlog/2026-12-11-editor.gif)](docs/DEVLOG.md#2026-12-11-a-map-editor)
 
-Soldiers board APCs and transport helicopters, and the helipad builds
-Orcas that attack, fly home and rearm. Earlier the same day: the
+`--edit` opens a map editor: the original's terrain pieces, painted onto
+new maps or copies of the missions and saved in the original's format.
+Earlier the same day: boarding transports and Orcas of your own, the
 Remastered art (`--art remastered`), a bigger screen, the hovercraft's
 passengers, suppression, force fire and what glows, Extras in the Options
 menu, shadows from flares, night rules, fog of war, flares, the night

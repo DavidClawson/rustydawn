@@ -1,0 +1,72 @@
+# For the map editor clip: a crossroads by the sea, on a new map. See README.md.
+bounds 12 10 30 24
+# The sea, and the beach above it.
+stamp W2 12 32
+stamp W2 14 32
+stamp W2 16 32
+stamp W2 18 32
+stamp W2 20 32
+stamp W2 22 32
+stamp W2 24 32
+stamp W2 26 32
+stamp W2 28 32
+stamp W2 30 32
+stamp W2 32 32
+stamp W2 34 32
+stamp W2 36 32
+stamp W2 38 32
+stamp W2 40 32
+stamp W2 12 30
+stamp W2 14 30
+stamp W2 16 30
+stamp W2 18 30
+stamp W2 20 30
+stamp W2 22 30
+stamp W2 24 30
+stamp W2 26 30
+stamp W2 28 30
+stamp W2 30 30
+stamp W2 32 30
+stamp W2 34 30
+stamp W2 36 30
+stamp W2 38 30
+stamp W2 40 30
+stamp SH1 12 27
+stamp SH6 15 27
+stamp SH5 18 27
+stamp SH2 21 27
+stamp SH6 24 27
+stamp SH1 27 27
+stamp SH5 30 27
+stamp SH6 33 27
+stamp SH1 36 27
+stamp SH6 39 27
+# The roads.
+stamp D19 24 20
+stamp D10 27 20
+stamp D09 31 20
+stamp D10 35 20
+stamp D12 39 20
+stamp D12 41 20
+stamp D10 20 20
+stamp D09 16 20
+stamp D10 12 20
+stamp D08 24 18
+stamp D05 24 14
+stamp D07 24 12
+stamp D08 24 10
+stamp D07 24 23
+stamp D08 24 25
+# Cliffs, bare ground, boulders and logs.
+stamp S03 30 15
+stamp S03 32 15
+stamp S03 34 15
+stamp P07 15 14
+stamp P08 33 24
+stamp B2 18 24
+stamp B3 36 12
+stamp P01 21 17
+# Too close to the road: take it back.
+step
+stamp P13 24 17
+undo
