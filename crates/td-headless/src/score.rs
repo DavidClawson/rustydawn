@@ -425,6 +425,7 @@ pub fn options(
                 map.suppression,
                 map.aircraft_sight,
                 map.new_units,
+                map.long_sight,
             ],
             ..Default::default()
         });

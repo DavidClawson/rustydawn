@@ -150,6 +150,11 @@ impl UnitType {
     pub fn has_coax(&self) -> bool {
         self.name == "ABRAMS"
     }
+
+    /// Sees as far by night as by day (with td-sim's `Rules::long_sight`).
+    pub fn has_thermal_sights(&self) -> bool {
+        self.name == "ABRAMS"
+    }
 }
 
 #[cfg(test)]

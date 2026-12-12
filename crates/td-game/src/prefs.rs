@@ -69,6 +69,7 @@ fn read_extras(text: &str) -> Extras {
             Some(("suppression", v)) => extras.suppression = v.trim() == "on",
             Some(("aircraft-sight", v)) => extras.aircraft_sight = v.trim() == "on",
             Some(("new-units", v)) => extras.new_units = v.trim() == "on",
+            Some(("long-sight", v)) => extras.long_sight = v.trim() == "on",
             _ => {}
         }
     }
@@ -85,12 +86,14 @@ fn write_extras(extras: &Extras) -> String {
     };
     format!(
         "# rustydawn's extras, as last chosen in the Options menu's Extras.\n\
-         look={look}\nfog={}\nnight={}\nsuppression={}\naircraft-sight={}\nnew-units={}\n",
+         look={look}\nfog={}\nnight={}\nsuppression={}\naircraft-sight={}\nnew-units={}\n\
+         long-sight={}\n",
         on_off(extras.fog),
         level(extras.night),
         on_off(extras.suppression),
         on_off(extras.aircraft_sight),
-        on_off(extras.new_units)
+        on_off(extras.new_units),
+        on_off(extras.long_sight)
     )
 }
 
@@ -211,6 +214,7 @@ mod tests {
                 suppression: true,
                 aircraft_sight: true,
                 new_units: true,
+                long_sight: true,
                 ..Extras::default()
             },
         ] {

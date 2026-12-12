@@ -47,10 +47,20 @@
 //! unless there's a flare up; but it can fire at the ground there (Ctrl
 //! and a click).
 //!
+//! [`Rules::long_sight`] is for today's screens. Everything on the ground,
+//! on both sides, sees twice as far as in the original, or [`LONG_REACH`]
+//! cells past its main weapon's reach (up to [`FOG_REACH`]) if that's
+//! further; mapping too. Thermal sights (the Abrams's) see as far by night
+//! as by day. And with the fog or at night, the computer's side is in the
+//! dark as well: it fires only at what it sees, whether by its own sight,
+//! a flare or the flash of a shot, and closes in until it does. It still knows
+//! where the player's buildings are, and where to go looking for the rest.
+//!
 //! With none of these on (the default), none of this runs, and the game is
 //! exactly the original's.
 
 use crate::coord::{Coordinate, coord_cell};
+use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::{CellNumber, MAP_CELL_TOTAL};
 use crate::shroud::{RADIUS_COUNT, RADIUS_OFFSET, cell_distance};
@@ -91,6 +101,10 @@ pub struct BlindFire {
 /// the fog (beyond its own sight).
 pub const FOG_REACH: u8 = 5;
 
+/// With [`Rules::long_sight`], how far past its weapon's reach, in cells, a
+/// thing sees at least.
+pub const LONG_REACH: u8 = 2;
+
 /// The options that change how the game plays, beyond the original's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Rules {
@@ -117,6 +131,9 @@ pub struct Rules {
     /// td-data's `expansion`). A map can have them either way.
     #[serde(default)]
     pub new_units: bool,
+    /// Long sight, for both sides: see the module's notes.
+    #[serde(default)]
+    pub long_sight: bool,
 }
 
 /// How far aircraft see, in cells, with [`Rules::aircraft_sight`].
@@ -137,6 +154,7 @@ impl Rules {
             "suppression" => self.suppression = true,
             "aircraft-sight" => self.aircraft_sight = true,
             "new-units" => self.new_units = true,
+            "long-sight" => self.long_sight = true,
             _ => return false,
         }
         true
@@ -175,6 +193,7 @@ impl Rules {
             suppression: f(self.suppression, other.suppression),
             aircraft_sight: f(self.aircraft_sight, other.aircraft_sight),
             new_units: f(self.new_units, other.new_units),
+            long_sight: f(self.long_sight, other.long_sight),
         }
     }
 
@@ -208,6 +227,9 @@ impl Rules {
         }
         if self.new_units {
             words.push("new-units");
+        }
+        if self.long_sight {
+            words.push("long-sight");
         }
         words
     }
@@ -303,11 +325,48 @@ impl World {
     }
 
     /// The fog spares the shot: the shooter isn't the player's, or what it
-    /// aims at is seen, or is a building seen before.
+    /// aims at is seen, or is a building seen before. With long sight, the
+    /// computer's side has to see what it aims at too.
     pub(crate) fn fog_allows(&self, shooter: ObjectRef, target: ObjectRef) -> bool {
-        !self.rules.fog_of_war()
-            || self.owner_of(shooter) != Some(self.scenario.player)
-            || self.player_knows(target)
+        if !self.rules.fog_of_war() {
+            true
+        } else if self.owner_of(shooter) == Some(self.scenario.player) {
+            self.player_knows(target)
+        } else {
+            !self.is_foe_in_the_dark(shooter) || self.foe_knows(target)
+        }
+    }
+
+    /// The object is of the computer's side, and has to see what it fires at.
+    pub(crate) fn is_foe_in_the_dark(&self, object: ObjectRef) -> bool {
+        self.rules.long_sight && self.rules.fog_of_war() && self.is_foe(object)
+    }
+
+    /// One of the computer's side (the villagers have none).
+    fn is_foe(&self, object: ObjectRef) -> bool {
+        self.owner_of(object)
+            .is_some_and(|h| h != self.scenario.player && h != House::Neutral)
+    }
+
+    /// The computer's side can pick the object out: by sight or by the flash
+    /// of its shot; a building it knows of.
+    pub(crate) fn foe_knows(&self, object: ObjectRef) -> bool {
+        match object {
+            ObjectRef::Unit(_) | ObjectRef::Infantry(_) | ObjectRef::Aircraft(_) => {
+                self.foe_sight.has(coord_cell(self.center_coord_of(object)))
+                    || self.foe_glimpsed.contains(&object)
+            }
+            _ => true,
+        }
+    }
+
+    /// How near one of the computer's side goes to something it can't see,
+    /// to fire at it: its weapon's range, or as far as it sees by itself.
+    pub(crate) fn range_in_the_dark(&self, object: ObjectRef, range: i32) -> i32 {
+        if matches!(object, ObjectRef::Aircraft(_)) || !self.is_foe_in_the_dark(object) {
+            return range;
+        }
+        range.min(i32::from(self.fog_sight(object).0) * 256)
     }
 
     /// The fog spoils the shot's aim: it's the player's side's, at
@@ -323,9 +382,20 @@ impl World {
     /// the sidebar, or off it (but for one being built).
     pub fn set_rules(&mut self, rules: Rules) {
         let rules = rules.with(self.scenario.rules);
-        let new_units = std::mem::replace(&mut self.rules, rules).new_units;
-        if new_units != rules.new_units {
+        let was = std::mem::replace(&mut self.rules, rules);
+        if was.new_units != rules.new_units {
             self.offer_new_units();
+        }
+        // Everyone looks again, now that they see further.
+        if rules.long_sight && !was.long_sight {
+            for object in self.lookers(|world, o| world.owner_of(o) == Some(world.scenario.player))
+            {
+                self.look(object, false);
+            }
+        }
+        if !rules.fog_of_war() || !rules.long_sight {
+            self.foe_sight = Sight::default();
+            self.foe_glimpsed.clear();
         }
         if !rules.fog_of_war() {
             self.sight = Sight::default();
@@ -410,9 +480,11 @@ impl World {
         }
     }
 
-    /// Notes a shot by the computer's side, which gives the shooter away.
+    /// Notes a shot by the computer's side, which gives the shooter away (as
+    /// the player's do, with long sight).
     pub(crate) fn note_flash(&mut self, shooter: ObjectRef) {
-        if !self.rules.fog_of_war() || self.owner_of(shooter) == Some(self.scenario.player) {
+        let players = self.owner_of(shooter) == Some(self.scenario.player);
+        if !self.rules.fog_of_war() || (players && !self.rules.long_sight) {
             return;
         }
         let until = self.frame + FLASH_TICKS;
@@ -429,7 +501,8 @@ impl World {
     /// a flare's light). By day: its sight, or as far as its main weapon
     /// reaches (up to [`FOG_REACH`]) if that's further, and at least its own
     /// and the next cells. At night, half that (three quarters with
-    /// goggles), except for buildings while their house has the power.
+    /// goggles), except for buildings while their house has the power, and
+    /// thermal sights.
     fn fog_sight(&self, object: ObjectRef) -> (u8, u8) {
         let sight = match object {
             ObjectRef::Unit(i) => self.units[i].class().sight_range,
@@ -442,11 +515,20 @@ impl World {
         let reach = self.weapon(object, 0).map_or(0, |w| {
             ((w.range + 255) / 256).clamp(0, i32::from(FOG_REACH)) as u8
         });
-        let day = sight.max(reach).clamp(1, 10);
+        let day = if self.rules.long_sight {
+            let past = if reach > 0 { reach + LONG_REACH } else { 0 };
+            (sight * 2).max(past)
+        } else {
+            sight.max(reach)
+        }
+        .clamp(1, 10);
         let lit = match object {
             ObjectRef::Building(i) => {
                 let h = self.buildings[i].house as usize;
                 self.power[h] >= self.drain[h]
+            }
+            ObjectRef::Unit(i) => {
+                self.rules.long_sight && self.units[i].class().has_thermal_sights()
             }
             _ => false,
         };
@@ -460,9 +542,54 @@ impl World {
         (now.max(1), day)
     }
 
+    /// How far an object maps the ground around it, whose sight in the
+    /// original is `original`: with long sight, as far as it sees.
+    pub(crate) fn mapping_sight(&self, object: ObjectRef, original: u8) -> u8 {
+        if self.rules.long_sight && original > 0 {
+            original.max(self.fog_sight(object).0)
+        } else {
+            original
+        }
+    }
+
+    /// Everything that looks around, of those `of` picks.
+    fn lookers(&self, of: impl Fn(&World, ObjectRef) -> bool) -> Vec<ObjectRef> {
+        self.layer
+            .iter()
+            .map(|entry| entry.object)
+            .chain(self.air_layer.iter().copied())
+            .chain(self.top_layer.iter().copied())
+            .filter(|&o| {
+                matches!(
+                    o,
+                    ObjectRef::Unit(_)
+                        | ObjectRef::Infantry(_)
+                        | ObjectRef::Building(_)
+                        | ObjectRef::Aircraft(_)
+                ) && of(self, o)
+            })
+            .collect()
+    }
+
+    /// Marks in `sight` what each of them sees: around itself, and by day's
+    /// reach what's `lit`.
+    fn see_around(&self, lookers: &[ObjectRef], lit: Option<&Sight>, sight: &mut Sight) {
+        for &object in lookers {
+            let (now, day) = self.fog_sight(object);
+            let cell = match object {
+                ObjectRef::Building(i) => coord_cell(self.buildings[i].center_coord()),
+                _ => coord_cell(self.center_coord_of(object)),
+            };
+            Self::sight_around(sight, cell, now, None);
+            if lit.is_some() && day > now {
+                Self::sight_around(sight, cell, day, lit);
+            }
+        }
+    }
+
     /// Marks every cell within `range` of `cell` as in sight (only those in
     /// `only`, if given).
-    fn sight_around(&mut self, cell: CellNumber, range: u8, only: Option<&Sight>) {
+    fn sight_around(sight: &mut Sight, cell: CellNumber, range: u8, only: Option<&Sight>) {
         let range = usize::from(range.min(10));
         let x = i32::from(cell & 0x3F);
         for &offset in &RADIUS_OFFSET[..RADIUS_COUNT[range]] {
@@ -477,7 +604,7 @@ impl World {
                 continue;
             }
             if only.is_none_or(|o| o.has(n)) {
-                self.sight.set(n);
+                sight.set(n);
             }
         }
     }
@@ -489,24 +616,13 @@ impl World {
         if !self.rules.fog_of_war() {
             return;
         }
-        self.sight.clear();
         let player = self.scenario.player;
-        let lookers: Vec<ObjectRef> = self
-            .layer
-            .iter()
-            .map(|entry| entry.object)
-            .chain(self.air_layer.iter().copied())
-            .chain(self.top_layer.iter().copied())
-            .filter(|&o| {
-                matches!(
-                    o,
-                    ObjectRef::Unit(_)
-                        | ObjectRef::Infantry(_)
-                        | ObjectRef::Building(_)
-                        | ObjectRef::Aircraft(_)
-                ) && self.owner_of(o) == Some(player)
-            })
-            .collect();
+        let lookers = self.lookers(|world, o| world.owner_of(o) == Some(player));
+        let foes = if self.rules.long_sight {
+            self.lookers(Self::is_foe)
+        } else {
+            Vec::new()
+        };
         // The ground the flares light (anyone's), seen by day.
         let mut lit = Sight::default();
         lit.clear();
@@ -527,16 +643,16 @@ impl World {
                 }
             }
         }
-        for &object in &lookers {
-            let (now, day) = self.fog_sight(object);
-            let cell = match object {
-                ObjectRef::Building(i) => coord_cell(self.buildings[i].center_coord()),
-                _ => coord_cell(self.center_coord_of(object)),
-            };
-            self.sight_around(cell, now, None);
-            if !flares.is_empty() && day > now {
-                self.sight_around(cell, day, Some(&lit));
-            }
+        let by_flare = (!flares.is_empty()).then_some(&lit);
+        let mut sight = std::mem::take(&mut self.sight);
+        sight.clear();
+        self.see_around(&lookers, by_flare, &mut sight);
+        self.sight = sight;
+        if self.rules.long_sight {
+            let mut sight = std::mem::take(&mut self.foe_sight);
+            sight.clear();
+            self.see_around(&foes, by_flare, &mut sight);
+            self.foe_sight = sight;
         }
         if !flares.is_empty() {
             for cell in 0..MAP_CELL_TOTAL as CellNumber {
@@ -548,20 +664,24 @@ impl World {
                 }
             }
         }
-        // Shots give their shooters away to the player's side nearby.
+        // Shots give their shooters away to the other side nearby.
         let frame = self.frame;
         self.flashes.retain(|f| f.until > frame);
         let flashes = std::mem::take(&mut self.flashes);
         self.glimpsed.clear();
+        self.foe_glimpsed.clear();
         for flash in &flashes {
             if !self.exists(flash.object) {
                 continue;
             }
             let at = self.center_coord_of(flash.object);
-            let near = lookers
+            let players = self.owner_of(flash.object) == Some(player);
+            let near = if players { &foes } else { &lookers }
                 .iter()
                 .any(|&o| crate::coord::distance(self.center_coord_of(o), at) <= FLASH_RANGE * 256);
-            if near && !self.in_plain_sight(flash.object) {
+            if near && players {
+                self.foe_glimpsed.push(flash.object);
+            } else if near && !self.in_plain_sight(flash.object) {
                 self.glimpsed.push(flash.object);
             }
         }
@@ -821,6 +941,67 @@ mod tests {
         assert!(world.flashes.is_empty() && world.glimpsed.is_empty());
         let (tank, turret) = (ObjectRef::Unit(0), ObjectRef::Building(0));
         assert!(!world.fog_spoils_aim(tank, Target::Object(turret)));
+    }
+
+    /// GDI's Abrams and, five cells east of it, Nod's light tank, at night
+    /// with long sight; no flare.
+    fn tanks_at_night() -> World {
+        let ini = b"[Basic]\r\nPlayer=GoodGuy\r\n[UNITS]\r\n\
+              0=GoodGuy,ABRAMS,256,1300,64,Sleep,None\r\n\
+              1=BadGuy,LTNK,256,1305,192,Sleep,None\r\n";
+        let mut world = explored(false, ini);
+        crate::unit::read_ini(&Profile::new(ini), &mut world);
+        world.set_rules(Rules {
+            night: true,
+            long_sight: true,
+            ..Rules::default()
+        });
+        world.refresh_sight();
+        world
+    }
+
+    #[test]
+    fn long_sight_is_twice_the_originals_or_past_the_weapons_reach() {
+        let mut world = standoff(true);
+        let rifleman = ObjectRef::Infantry(0);
+        assert_eq!(world.fog_sight(rifleman), (2, 2));
+        world.rules.long_sight = true;
+        assert_eq!(world.fog_sight(rifleman), (4, 4));
+        assert_eq!(world.mapping_sight(rifleman, 1), 4);
+        world.rules.night = true;
+        assert_eq!(world.fog_sight(rifleman), (2, 4));
+    }
+
+    #[test]
+    fn thermal_sights_see_by_night_as_by_day() {
+        let world = tanks_at_night();
+        let (abrams, light) = (ObjectRef::Unit(0), ObjectRef::Unit(1));
+        assert_eq!(world.fog_sight(abrams), (8, 8));
+        assert_eq!(world.fog_sight(light), (3, 6));
+        assert!(world.in_plain_sight(light), "the Abrams sees it");
+    }
+
+    #[test]
+    fn with_long_sight_the_computer_is_in_the_dark_too() {
+        let mut world = tanks_at_night();
+        let (abrams, light) = (ObjectRef::Unit(0), ObjectRef::Unit(1));
+        assert!(!world.foe_knows(abrams) && !world.fog_allows(light, abrams));
+        assert_eq!(world.weapon_range(light, 0), 3 * 256, "it has to close in");
+        // A shot gives the Abrams away, for a while.
+        world.note_flash(abrams);
+        world.refresh_sight();
+        assert!(world.fog_allows(light, abrams));
+        world.frame += FLASH_TICKS;
+        world.refresh_sight();
+        assert!(!world.fog_allows(light, abrams));
+        // Without long sight, it sees everything, as ever.
+        world.set_rules(Rules {
+            night: true,
+            ..Rules::default()
+        });
+        world.refresh_sight();
+        assert!(world.fog_allows(light, abrams));
+        assert_eq!(world.weapon_range(light, 0), 4 * 256);
     }
 
     #[test]

@@ -197,6 +197,13 @@ pub struct World {
     /// With fog of war: what the player's side sees now only by its flash.
     #[serde(default)]
     pub glimpsed: Vec<ObjectRef>,
+    /// With fog of war and long sight: what the computer's side sees now.
+    #[serde(default)]
+    pub foe_sight: crate::fog::Sight,
+    /// The player's things that the computer's side sees by the flash of
+    /// their shots.
+    #[serde(default)]
+    pub foe_glimpsed: Vec<ObjectRef>,
     /// Whether selecting an object plays a voice reply (C++ `AllowVoice`).
     pub allow_voice: bool,
     /// The player holds Ctrl (force fire) while a click, or the cursor, is
@@ -298,6 +305,8 @@ impl World {
             flashes: Vec::new(),
             blind: Vec::new(),
             glimpsed: Vec::new(),
+            foe_sight: Default::default(),
+            foe_glimpsed: Vec::new(),
             allow_voice: true,
             force_fire: false,
             sounds: Vec::new(),

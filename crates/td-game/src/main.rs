@@ -156,6 +156,11 @@ struct Cli {
     /// for GDI. (A map made with them has them either way.)
     #[arg(long)]
     new_units: bool,
+    /// Long sight, which the original never had: both sides see about twice
+    /// as far, the Abrams by night as well as by day; and in fog or at night
+    /// the computer's side fires only at what it can see.
+    #[arg(long)]
+    long_sight: bool,
     /// With `--lighting`: light in whole map pixels and a few steps, like
     /// the art, instead of smooth gradients (Shift+`L` while playing).
     #[arg(long)]
@@ -264,6 +269,7 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
         suppression: cli.suppression,
         aircraft_sight: cli.aircraft_sight,
         new_units: cli.new_units,
+        long_sight: cli.long_sight,
     };
     let rules = match &log {
         Some(log) => td_sim::fog::Rules {
@@ -273,6 +279,7 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
             suppression: flags.suppression || log.rules.suppression,
             aircraft_sight: flags.aircraft_sight || log.rules.aircraft_sight,
             new_units: flags.new_units || log.rules.new_units,
+            long_sight: flags.long_sight || log.rules.long_sight,
         },
         None if flags != td_sim::fog::Rules::default() => flags,
         None => fog::extras_rules(&prefs.extras),

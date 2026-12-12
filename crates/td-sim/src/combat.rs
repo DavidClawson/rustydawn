@@ -234,7 +234,24 @@ impl World {
     /// a campaign.
     ///
     /// port: TECHNO.CPP TechnoClass::Weapon_Range
+    ///
+    /// Not in the original: with long sight, one of the computer's side that
+    /// can't see in the dark as far as it fires goes by what it sees.
     pub(crate) fn weapon_range(&self, object: ObjectRef, which: i32) -> i32 {
+        self.range_in_the_dark(object, self.full_range(object, which))
+    }
+
+    /// The range to fire at something from: the weapon's own, if its side
+    /// sees the target.
+    fn range_to(&self, object: ObjectRef, target: ObjectRef, which: i32) -> i32 {
+        if self.is_foe_in_the_dark(object) && self.foe_knows(target) {
+            self.full_range(object, which)
+        } else {
+            self.weapon_range(object, which)
+        }
+    }
+
+    fn full_range(&self, object: ObjectRef, which: i32) -> i32 {
         let (primary, secondary) = self.weapons_of(object);
         let weapon = if which == 0 { primary } else { secondary };
         match WeaponType::get(weapon) {
@@ -522,7 +539,7 @@ impl World {
         if !self.is_locked(object) {
             return false;
         }
-        let range = self.weapon_range(object, which) + self.building_reach(target);
+        let range = self.range_to(object, target, which) + self.building_reach(target);
         let (center, reach) = self.fire_data(object, which);
         if (distance(center, self.center_coord_of(target)) - reach).max(0) <= range {
             return true;
@@ -552,7 +569,10 @@ impl World {
             return false;
         }
         let target = target.expect("legal targets exist");
-        let mut range = self.weapon_range(object, which);
+        let mut range = match target {
+            Target::Object(o) => self.range_to(object, o, which),
+            Target::Cell(_) => self.weapon_range(object, which),
+        };
         let building = matches!(target, Target::Object(ObjectRef::Building(_)));
         if let Target::Object(o) = target {
             range += self.building_reach(o);
@@ -694,8 +714,10 @@ impl World {
         if self.is_cloaked(object, house) {
             return None;
         }
-        // Not in the original: with fog of war, nor what it can't see.
-        if !self.fog_allows(me, object) {
+        // Not in the original: with fog of war, nor what it can't see. (The
+        // computer's hunters know where to look.)
+        let hunting = range < 0 && self.is_foe_in_the_dark(me);
+        if !hunting && !self.fog_allows(me, object) {
             return None;
         }
         if !self.is_legal_target(object) {

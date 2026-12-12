@@ -524,15 +524,23 @@ impl World {
         let (house, cell, range) = match object {
             ObjectRef::Unit(i) => {
                 let u = &self.units[i];
-                (u.house, u.cell(), u.class().sight_range)
+                (
+                    u.house,
+                    u.cell(),
+                    self.mapping_sight(object, u.class().sight_range),
+                )
             }
             ObjectRef::Infantry(i) => {
                 let s = &self.infantry[i];
-                (s.house, s.cell(), s.class().sight_range)
+                (
+                    s.house,
+                    s.cell(),
+                    self.mapping_sight(object, s.class().sight_range),
+                )
             }
             ObjectRef::Building(i) => {
                 let b = &self.buildings[i];
-                let range = b.class().sight_range;
+                let range = self.mapping_sight(object, b.class().sight_range);
                 if range == 0 {
                     return;
                 }

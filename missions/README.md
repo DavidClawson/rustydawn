@@ -13,5 +13,5 @@ missions/NIGHTWATCH.INI`.
 
 `[Rustydawn] Rules=` in a map's INI names options it's always played with,
 whatever the player has chosen: `night`, `night-vision`, `fog`,
-`suppression`, `aircraft-sight`, `new-units`. The editor's Mission page has
+`suppression`, `aircraft-sight`, `new-units`, `long-sight`. The editor's Mission page has
 buttons for the night and the new units. The original game passes over them.

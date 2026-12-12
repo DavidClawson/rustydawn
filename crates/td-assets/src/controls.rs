@@ -750,13 +750,15 @@ pub struct Extras {
     pub aircraft_sight: bool,
     /// New units to build.
     pub new_units: bool,
+    /// Long sight.
+    pub long_sight: bool,
     /// The rows that this map has on whatever is chosen (and the choice is
     /// for others).
     pub by_map: [bool; EXTRA_ROWS],
 }
 
 /// The Extras dialog's rows, then its button.
-const EXTRA_ROWS: usize = 6;
+const EXTRA_ROWS: usize = 7;
 
 /// The dialog's text for an extra's row: what it is, then how it is set.
 fn extra_label(extras: &Extras, row: usize) -> Vec<u8> {
@@ -784,7 +786,8 @@ fn extra_label(extras: &Extras, row: usize) -> Vec<u8> {
             "Aircraft Sight",
             if extras.aircraft_sight { "On" } else { "Off" },
         ),
-        _ => ("New Units", if extras.new_units { "On" } else { "Off" }),
+        5 => ("New Units", if extras.new_units { "On" } else { "Off" }),
+        _ => ("Long Sight", if extras.long_sight { "On" } else { "Off" }),
     };
     let map = match row {
         _ if !extras.by_map[row] => "",
@@ -820,6 +823,10 @@ const EXTRA_HELP: [[&str; 2]; EXTRA_ROWS] = [
         "Units the original never had, on the",
         "sidebar: the Abrams, for GDI.",
     ],
+    [
+        "Both sides see about twice as far. In the",
+        "dark, the enemy must see you to hit you.",
+    ],
 ];
 
 /// Steps an extra's row on (or back).
@@ -831,6 +838,7 @@ fn step_extra(extras: &mut Extras, row: usize, back: bool) {
         3 => extras.suppression = !extras.suppression,
         4 => extras.aircraft_sight = !extras.aircraft_sight,
         5 => extras.new_units = !extras.new_units,
+        6 => extras.long_sight = !extras.long_sight,
         _ => {
             let was = extras.night;
             extras.night = cycle(extras.night);

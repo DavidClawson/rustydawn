@@ -58,6 +58,7 @@ pub(crate) fn extras_rules(extras: &Extras) -> Rules {
         suppression: extras.suppression,
         aircraft_sight: extras.aircraft_sight,
         new_units: extras.new_units,
+        long_sight: extras.long_sight,
     }
 }
 
@@ -90,6 +91,7 @@ pub(crate) fn current_extras(world: &World, chosen: &Rules, look: Lighting) -> E
         suppression: rules.suppression,
         aircraft_sight: rules.aircraft_sight,
         new_units: rules.new_units,
+        long_sight: rules.long_sight,
         by_map: [
             false,
             map.fog_of_war(),
@@ -97,6 +99,7 @@ pub(crate) fn current_extras(world: &World, chosen: &Rules, look: Lighting) -> E
             map.suppression,
             map.aircraft_sight,
             map.new_units,
+            map.long_sight,
         ],
     }
 }
