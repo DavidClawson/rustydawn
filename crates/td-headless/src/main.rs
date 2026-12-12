@@ -298,8 +298,25 @@ enum MapCommand {
         #[arg(short, long)]
         out: PathBuf,
     },
-    /// Load every template icon set and every scenario map in the game data.
+    /// Load every template icon set and every scenario map in the game data,
+    /// and check that the map editor writes each map back unchanged.
     Check,
+    /// Change a map as the map editor does, without its window, and save it
+    /// as an `.INI` and a `.BIN`: `map edit POND.INI --script pond.txt`. A
+    /// file that isn't there starts as a new map.
+    Edit {
+        /// The map's `.INI` file.
+        file: PathBuf,
+        /// Start from a copy of this scenario in the game data, e.g. SCG01EA.
+        #[arg(long)]
+        from: Option<String>,
+        /// A new map's theater: TEMPERATE, WINTER or DESERT.
+        #[arg(long, default_value = "TEMPERATE", value_parser = parse_theater)]
+        theater: td_data::Theater,
+        /// The changes to make (see `td_assets::editor::Edit`).
+        #[arg(long)]
+        script: Option<PathBuf>,
+    },
     /// List the scenario names in the game data.
     List {
         /// Only the single-player campaign scenarios (SCG, SCB, SCJ).
@@ -332,6 +349,10 @@ enum ShpCommand {
     },
     /// Decode every frame of every known shape in the game data.
     Check,
+}
+
+fn parse_theater(s: &str) -> Result<td_data::Theater, String> {
+    td_data::Theater::from_name(s).ok_or_else(|| format!("no theater {s}"))
 }
 
 fn parse_range(s: &str) -> Result<(u16, u16), String> {
@@ -411,13 +432,25 @@ fn main() -> Result<()> {
                     ..
                 } => terrain::png(
                     &mut data,
-                    &scenario.to_ascii_uppercase(),
+                    &scenario_name(&scenario),
                     full,
                     seed,
                     scale,
                     &out,
                 ),
                 MapCommand::Check => terrain::check(&mut data),
+                MapCommand::Edit {
+                    file,
+                    from,
+                    theater,
+                    script,
+                } => terrain::edit(
+                    &mut data,
+                    &file,
+                    from.as_deref(),
+                    theater,
+                    script.as_deref(),
+                ),
                 MapCommand::List { campaign } => {
                     terrain::list(&data, campaign);
                     Ok(())
@@ -717,6 +750,15 @@ fn mix(cmd: MixCommand) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// A campaign name in capitals, or a path to a scenario's .INI file as it is.
+fn scenario_name(scenario: &str) -> String {
+    if scenario.to_ascii_uppercase().ends_with(".INI") {
+        scenario.to_string()
+    } else {
+        scenario.to_ascii_uppercase()
+    }
 }
 
 fn open_data(dir: Option<PathBuf>) -> Result<td_assets::GameData> {

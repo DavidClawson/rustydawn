@@ -12,6 +12,7 @@ pub mod dds;
 pub mod fading;
 pub mod font;
 pub mod icon_set;
+pub mod ini_doc;
 pub mod meg;
 pub mod mix;
 pub mod pal;
@@ -35,6 +36,7 @@ pub use fading::{
 };
 pub use font::{Font, FontError};
 pub use icon_set::{IconSet, IconSetError, Stamp};
+pub use ini_doc::IniDoc;
 pub use mix::{MixArchive, MixEntry, MixError, MixFormat, MixIndex, write_mix};
 pub use pal::{Palette, PaletteError};
 pub use pcx::{Pcx, PcxError};

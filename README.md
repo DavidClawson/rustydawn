@@ -80,6 +80,13 @@ Extras. The choices are kept for next time.
 `--art remastered` draws the map in the Remastered Collection's HD art, read
 from your install (so it needs the Remaster, not only its classic files);
 anything it has no HD art for yet is drawn in the classic art.
+`--edit MYMAP.INI` opens the map editor instead (the terrain so far): the
+left button paints with the piece chosen in the panel (its right button takes
+one cell of a piece), `E` erases, `I` picks up what's under the mouse, `B` and
+a drag sets the playable area, Ctrl+Z, Ctrl+Y and Ctrl+S undo, redo and save,
+and Play tries the map out. A file that isn't there starts as a new map
+(`--theater` TEMPERATE, WINTER or DESERT), or as a copy of a mission with
+`--from SCG01EA`. Maps are saved in the original's format.
 Games are saved from the Options menu into `rustydawn/saves` in your user data
 folder; `--load 3` goes straight back into save number 3. The settings from
 Game Controls are kept beside them, in `rustydawn/CONQUER.INI`.

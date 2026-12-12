@@ -180,7 +180,11 @@ fn pan(
     mut last_cursor: Local<Option<Vec2>>,
     mut on_map: Local<bool>,
     mut transform: Single<&mut Transform, With<MapCamera>>,
+    editor: Option<Res<crate::editor::Editor>>,
 ) {
+    // In the map editor, Ctrl and a letter is a command (Ctrl+S saves).
+    let command =
+        editor.is_some() && keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     let scale = scale_for(zoom.0);
     let mut dir = Vec2::ZERO;
     for (keys_for, d) in [
@@ -189,7 +193,7 @@ fn pan(
         ([KeyCode::ArrowUp, KeyCode::KeyW], Vec2::Y),
         ([KeyCode::ArrowDown, KeyCode::KeyS], Vec2::NEG_Y),
     ] {
-        if keys.any_pressed(keys_for) {
+        if !command && keys.any_pressed(keys_for) {
             dir += d;
         }
     }

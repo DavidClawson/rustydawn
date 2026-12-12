@@ -18,6 +18,7 @@ use td_assets::GameData;
 
 mod campaign;
 mod cursor;
+mod editor;
 mod ending;
 mod finale;
 mod flares;
@@ -70,6 +71,23 @@ struct Cli {
     /// 4; the nearest step), rather than as last left.
     #[arg(long)]
     zoom: Option<f32>,
+    /// Edit a map instead of playing: its `.INI` file (the ground is in the
+    /// `.BIN` beside it). One that isn't there starts as a new map. The
+    /// left button paints, E erases, I picks up what's under the mouse, B
+    /// and a drag sets the playable area; Ctrl+Z, Ctrl+Y and Ctrl+S undo,
+    /// redo and save.
+    #[arg(long, conflicts_with_all = ["scenario", "load", "commands", "record", "frames"])]
+    edit: Option<PathBuf>,
+    /// With `--edit`: start from a copy of this scenario, e.g. SCG01EA.
+    #[arg(long, requires = "edit")]
+    from: Option<String>,
+    /// With `--edit`: a new map's theater (TEMPERATE, WINTER or DESERT).
+    #[arg(long, requires = "edit", default_value = "TEMPERATE", value_parser = parse_theater)]
+    theater: td_data::Theater,
+    /// With `--edit`: changes to make first (as `td-headless map edit
+    /// --script` takes).
+    #[arg(long, requires = "edit")]
+    edit_script: Option<PathBuf>,
     /// Seconds to wait before the screenshot.
     #[arg(long, default_value_t = 1.5)]
     screenshot_after: f32,
@@ -153,6 +171,10 @@ fn parse_cell(text: &str) -> Result<(i32, i32), String> {
     let (x, y) = text.split_once(',').ok_or("expected X,Y")?;
     let n = |s: &str| s.trim().parse::<i32>().map_err(|e| e.to_string());
     Ok((n(x)?, n(y)?))
+}
+
+fn parse_theater(s: &str) -> Result<td_data::Theater, String> {
+    td_data::Theater::from_name(s).ok_or_else(|| format!("no theater {s}"))
 }
 
 #[derive(Resource)]
@@ -266,9 +288,118 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
     })
 }
 
+/// Runs the map editor: the game's drawing and camera without the rest of it.
+fn edit_map(cli: &Cli, file: PathBuf, prefs: prefs::Prefs) -> Result<()> {
+    editor::check_file(&file)?;
+    let dir = td_assets::locate_data(cli.data.as_deref())?;
+    let mut data = anyhow::Context::with_context(GameData::open(&dir), || {
+        format!("opening game data in {}", dir.display())
+    })?;
+    let title = format!("rustydawn map editor: {}", file.display());
+    let options = editor::Options {
+        file,
+        from: cli.from.clone(),
+        theater: cli.theater,
+        script: cli.edit_script.clone(),
+        data: cli.data.clone(),
+    };
+    let (editor, game) = editor::Editor::open(&mut data, options)?;
+    // The drawing asks the sidebar for the placement cursor; nothing is
+    // ever placed with it here.
+    let ui = td_assets::ui::UiArt::load(&mut data)?;
+    let sidebar_art = td_assets::sidebar::SidebarArt::load(
+        &mut data,
+        &game.world,
+        &game.art.palette,
+        &ui.strings,
+    )?;
+    let radar_art = td_assets::radar::RadarArt::new(&game.art, game.world.theater);
+    let trans = td_formats::IconSet::from_bytes(data.read("TRANS.ICN")?)?;
+    let sidebar = sidebar::Sidebar::new(&game.world, sidebar_art, radar_art, trans);
+    let cell = td_assets::scenario_map::CELL_PIXELS as f32;
+    let b = game.world.bounds;
+    let recording = cli.screenshot.is_some();
+    let kept = (!recording).then(window_state::WindowState::load).flatten();
+    let mut window = Window { title, ..default() };
+    if let Some(kept) = &kept {
+        window.resolution = (kept.width, kept.height).into();
+    }
+    let mut app = App::new();
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: Some(window),
+                // The editor asks first if there are changes to save.
+                close_when_requested: false,
+                ..default()
+            })
+            .set(ImagePlugin::default_nearest()),
+    )
+    .add_plugins(map_camera::MapCameraPlugin {
+        map_size: Vec2::new(b.width as f32, b.height as f32) * cell,
+        zoom: cli.zoom,
+    })
+    .add_plugins(render::RenderPlugin(
+        render::Settings {
+            classic: false,
+            smooth: false,
+        },
+        std::sync::Mutex::new(remastered_art(cli)?),
+    ))
+    .add_plugins(editor::EditorPlugin)
+    .insert_resource(ClearColor(Color::BLACK))
+    .insert_resource(sidebar)
+    .insert_resource(prefs)
+    .insert_resource(game)
+    .insert_resource(editor);
+    if let Some(path) = cli.screenshot.clone() {
+        screenshot_to(&mut app, path, cli.screenshot_after)?;
+    }
+    app.run();
+    Ok(())
+}
+
+/// The Remastered art, if it's to be drawn with.
+fn remastered_art(cli: &Cli) -> Result<Option<td_assets::remaster::RemasterArt>> {
+    match cli.art {
+        render::ArtSet::Classic => Ok(None),
+        render::ArtSet::Remastered => {
+            let classic = td_assets::locate_data(cli.data.as_deref())?;
+            let dir = td_assets::remaster::RemasterArt::find(&classic).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "--art remastered: no TEXTURES_TD_SRGB.MEG in the folders above {}",
+                    classic.display()
+                )
+            })?;
+            Ok(Some(td_assets::remaster::RemasterArt::open(&dir)?))
+        }
+    }
+}
+
+/// Saves a screenshot after a while, then quits.
+fn screenshot_to(app: &mut App, path: PathBuf, after: f32) -> Result<()> {
+    // The screenshot counts as saved once the file exists, so an old one would
+    // end the run before the new one is written.
+    match std::fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(
+                anyhow::Error::new(e).context(format!("removing the old {}", path.display()))
+            );
+        }
+    }
+    app.insert_resource(ScreenshotTo(path, after))
+        .add_systems(Update, take_screenshot);
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let mut prefs = prefs::Prefs::load();
+    if let Some(file) = cli.edit.clone() {
+        return edit_map(&cli, file, prefs);
+    }
     if let Some(speed) = cli.speed {
         prefs.settings.game_speed = speed;
         prefs.mark_applied();
@@ -319,19 +450,7 @@ fn main() -> Result<()> {
             movie::Start::Mission,
         )
     };
-    let remastered = match cli.art {
-        render::ArtSet::Classic => None,
-        render::ArtSet::Remastered => {
-            let classic = td_assets::locate_data(cli.data.as_deref())?;
-            let dir = td_assets::remaster::RemasterArt::find(&classic).ok_or_else(|| {
-                anyhow::anyhow!(
-                    "--art remastered: no TEXTURES_TD_SRGB.MEG in the folders above {}",
-                    classic.display()
-                )
-            })?;
-            Some(td_assets::remaster::RemasterArt::open(&dir)?)
-        }
-    };
+    let remastered = remastered_art(&cli)?;
     let title = match &cli.scenario {
         Some(name) => format!("rustydawn: {}", name.to_ascii_uppercase()),
         None => "rustydawn".to_string(),
@@ -418,20 +537,8 @@ fn main() -> Result<()> {
     if !recording {
         app.add_plugins(window_state::WindowStatePlugin { kept });
     }
-    if let Some(path) = cli.screenshot {
-        // The screenshot counts as saved once the file exists, so an old one would
-        // end the run before the new one is written.
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(
-                    anyhow::Error::new(e).context(format!("removing the old {}", path.display()))
-                );
-            }
-        }
-        app.insert_resource(ScreenshotTo(path, cli.screenshot_after))
-            .add_systems(Update, take_screenshot);
+    if let Some(path) = cli.screenshot.clone() {
+        screenshot_to(&mut app, path, cli.screenshot_after)?;
     }
     if let Some(dir) = cli.frames.clone() {
         anyhow::Context::with_context(std::fs::create_dir_all(&dir), || {

@@ -44,7 +44,67 @@ one is an opt-in layer over the faithful game (see "Fidelity model" in
 
 - **Bigger maps with more units.** The original's limits (64×64 cells, its
   object counts) are baked into the faithful game; lifting them would be a
-  separate game mode.
+  separate game mode. Around 10× the area was suggested (e.g. 200×200
+  cells; 2026-12-11). The 64-cell width is built into the original's cell
+  numbers (`y * 64 + x`, `& 0x3F`), and into td-sim in about 70 places,
+  so this needs a map size that isn't fixed, with the 64×64 maps kept
+  exactly as they are for the oracle. A map editor should take the map
+  size as a setting from the start, even while the game supports only
+  64×64.
+
+## Maps and missions (2026-12-11)
+
+- **A map editor:** taken up 2026-12-11, see `PLAN.md`.
+- **Add-on missions**, then an add-on campaign. Briefings would be text;
+  new voice lines and movies aren't possible.
+- **A night raid across a large area with several bases:** sneak in some
+  way; once the alarm is raised, a few roads or other ways out. That needs
+  an "alarm" state (bases that are alerted and those that aren't yet),
+  which could build on night rules, fog of war and the triggers.
+
+## Terrain (2026-12-11)
+
+- **Speeds for grass, dirt, dirt roads and paved roads.** The original
+  already has a speed for each kind of ground and each kind of movement
+  (CONST.CPP `Ground`): soldiers are faster on roads than on open ground,
+  tracked vehicles a little faster, and wheeled vehicles the same on both.
+  It has only one kind of road, though, and its pathfinding counts every
+  open cell the same (FINDPATH.CPP `Passable_Cell`), so units never go
+  out of their way to use a road. Ideas: more kinds of ground, and paths
+  (and patrols) that weigh the time a cell takes, so convoys stick to
+  roads.
+- **Height ("2.5D"):** ridges and hills that hide units behind them,
+  give vantage points (seeing and firing further), and block line of
+  sight. The original has no height at all; cliffs are only impassable
+  cells. This needs a height for each cell in the map format, line of
+  sight in the sight and fog code, and art that shows height.
+- **Buildings as cover**, from the map (houses, walls) or placed.
+
+## New units and assets (2026-12-11)
+
+New art has to be original and made by people: the game's art is EA's
+and only read from the player's install, and AI-generated art isn't
+used. So new units, buildings and effects need an artist (or the 3D
+models above), or simple looks made from the existing art. Until there is
+art, stand-ins will do: an existing unit with a chevron or a coloured line
+over it, or a building with a label ("DRONE" on a weapons factory).
+
+- **A sniper team:** a spotter and a sniper who work together. Camouflage
+  that's like stealth but not perfect (seen close up or when firing, for
+  instance); a silenced rifle that doesn't give the shooter away; the
+  spotter sees far and has a thermal sight (seeing through night and
+  camouflage).
+- **Drones:** a two- or three-soldier drone team that launches spotter
+  drones and is vulnerable itself; one-way attack drones; a drone factory
+  in the base that launches drones to scout.
+- **Artillery that sets up ("siege mode")**: the MLRS or Nod's artillery
+  emplaces, taking 20 to 30 seconds to calibrate, then fires much further,
+  even into ground it can't see, but inaccurately. More accurate when
+  your units can see the target, or with a trained observer correcting
+  the fire so that later shots land closer. The MLRS fires a barrage
+  (say 8 rounds), then takes a long time to reload, and perhaps it's
+  most accurate on its first shot. Counter-battery: long-range artillery
+  can be traced back to where it fired from.
 
 ## Gameplay enhancements
 

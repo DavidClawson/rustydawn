@@ -3,6 +3,8 @@
 
 pub mod audio;
 pub mod controls;
+pub mod editor;
+pub mod editor_panel;
 pub mod finale;
 pub mod front;
 pub mod game_data;

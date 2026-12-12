@@ -191,6 +191,14 @@ fn blank(width: u32, height: u32) -> Image {
 /// 720-line window isn't left with the smallest.
 const SCALES: [f32; 5] = [4.0, 3.0, 2.0, 1.5, 1.0];
 
+/// The interface's scale in a window this high.
+pub(crate) fn scale_for(height: f32) -> f32 {
+    SCALES
+        .into_iter()
+        .find(|&s| SCREEN_H as f32 * s <= height)
+        .unwrap_or(1.0)
+}
+
 /// Fits the original's screen to the window: scaled up as far as its height
 /// allows (see [`SCALES`]), and as wide as the window. The map's camera shows the
 /// map in the part left to it.
@@ -205,10 +213,7 @@ fn layout(
     if size.x < 1.0 || size.y < 1.0 {
         return;
     }
-    let scale = SCALES
-        .into_iter()
-        .find(|&s| SCREEN_H as f32 * s <= size.y)
-        .unwrap_or(1.0);
+    let scale = scale_for(size.y);
     let classic = (
         (size.x / scale).ceil() as i32,
         (size.y / scale).ceil() as i32,

@@ -2311,4 +2311,26 @@ are parked in `docs/IDEAS.md` until one is taken up.
   if further, as before). Off, nothing changes: the test maps and the
   SCG01EA playthrough match as before. On AIRORDER, 482 cells are mapped
   by tick 1800 against 121.
-
+- **A map editor, the terrain (2026-12-11):** `td-game --edit FILE.INI`
+  (a new map with `--theater`, or a copy of a mission with `--from`).
+  - The document (td-assets `editor`) is the files themselves, not a
+    running game: the INI line by line (td-formats `IniDoc`, which writes
+    back what it doesn't change as it was) and the `.BIN`'s cells. After
+    each change the scenario is loaded from it as any scenario is (about
+    5 ms) and drawn by the game's renderer, classic or Remastered.
+  - Terrain pieces are put down as EA's editor does (TemplateTool.cs):
+    the whole piece without its gaps, or one cell of it; strokes lay
+    bigger pieces side by side. The playable area, undo and redo, and
+    trying the map out in the game (a copy, in another window).
+  - The panel (td-assets `editor_panel`) is drawn with the original's
+    fonts, boxes and buttons.
+  - `td-headless map edit FILE.INI --script EDITS` makes the same changes
+    without a window, for checks (td-assets `editor::Edit`).
+  - Checked: the 98 maps in the game data that load are written back byte
+    for byte (`td-headless map check`); an edited SCG01EA and new
+    temperate and winter maps, with units added by hand, play the same in
+    the real game for 1,600 ticks.
+  - Next: placing units, buildings, trees, Tiberium, walls and waypoints;
+    then triggers and teams; then a first mission. The ground is 64×64
+    cells, as in the original; the document keeps its own size for when
+    bigger maps come.

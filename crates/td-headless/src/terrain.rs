@@ -4,6 +4,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use td_assets::GameData;
+use td_assets::editor::MapDoc;
 use td_assets::scenario_map::{CELL_PIXELS, TheaterArt, load_map, render_map};
 use td_data::Theater;
 
@@ -87,7 +88,7 @@ pub fn check(data: &mut GameData) -> Result<()> {
         );
     }
     let scenarios = scenario_names(data);
-    let mut ok = 0;
+    let (mut ok, mut same) = (0, 0);
     let (mut units, mut infantry, mut buildings) = (0, 0, 0);
     for s in &scenarios {
         match load_map(data, s, 0) {
@@ -96,6 +97,17 @@ pub fn check(data: &mut GameData) -> Result<()> {
                 units += map.units.len();
                 infantry += map.infantry.len();
                 buildings += map.buildings.len();
+                // Opened in the editor and written back, it's the same map.
+                let (ini, bin) = (
+                    data.read(&format!("{s}.INI"))?,
+                    data.read(&format!("{s}.BIN"))?,
+                );
+                let doc = MapDoc::from_bytes(&ini, Some(&bin));
+                if doc.ini_bytes() == ini && doc.bin_bytes() == bin {
+                    same += 1;
+                } else {
+                    println!("{s}: the editor writes it back differently");
+                }
             }
             Err(e) => println!("FAIL {s}: {e:#}"),
         }
@@ -105,6 +117,7 @@ pub fn check(data: &mut GameData) -> Result<()> {
          and {buildings} buildings",
         scenarios.len()
     );
+    println!("{same} of them are the same after the editor opens and writes them");
     Ok(())
 }
 
@@ -128,4 +141,35 @@ pub fn list(data: &GameData, campaign: bool) {
             println!("{name}");
         }
     }
+}
+
+/// Opens a map in the editor (from a file, or a copy of one in the game
+/// data, or a new one), makes a script's changes, and saves it.
+pub fn edit(
+    data: &mut GameData,
+    file: &Path,
+    from: Option<&str>,
+    theater: Theater,
+    script: Option<&Path>,
+) -> Result<()> {
+    let mut doc = MapDoc::start(data, file, from, theater)?;
+    let art = TheaterArt::load(data, doc.theater())?;
+    let changes = match script {
+        Some(script) => doc.run_script(&art, script)?,
+        None => 0,
+    };
+    // It must load in the game before it replaces anything.
+    doc.world(&file.display().to_string(), &art, 1)?;
+    doc.save(file)?;
+    let b = doc.bounds();
+    println!(
+        "{}: {} theater, playable {}×{} cells at ({}, {}); {changes} changes made",
+        file.display(),
+        doc.theater().name(),
+        b.width,
+        b.height,
+        b.x,
+        b.y
+    );
+    Ok(())
 }

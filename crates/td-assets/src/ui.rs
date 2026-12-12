@@ -78,7 +78,7 @@ impl Canvas {
     }
 
     /// A rectangle's outline, corners included.
-    fn rect(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, color: u8) {
+    pub(crate) fn rect(&mut self, x1: i32, y1: i32, x2: i32, y2: i32, color: u8) {
         self.line(x1, y1, x2, y1, color);
         self.line(x1, y2, x2, y2, color);
         self.line(x1, y1, x1, y2, color);
