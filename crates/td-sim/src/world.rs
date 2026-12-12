@@ -517,6 +517,7 @@ impl World {
         self.flare_ai();
         self.refresh_sight();
         self.blind_fire_ai();
+        self.look_for_worse();
         self.first_update = false;
 
         // Queue_AI: the orders given before this tick.

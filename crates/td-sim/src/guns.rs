@@ -24,7 +24,8 @@
 //! - the rocket soldier becomes an anti-tank crew, who sets up where he
 //!   stops (see [`crate::rocket`]);
 //! - whoever attacks goes on, firing if it can, only until
-//!   [`HITS_ENOUGH`] in a hundred of its shots hit, and fights from there.
+//!   [`HITS_ENOUGH`] in a hundred of its shots hit, and fights from there;
+//! - everyone shoots at the worst threat first (see [`crate::choice`]).
 //!
 //! It brings long sight with it: nobody is to be shot by what they couldn't
 //! have seen coming.
@@ -173,6 +174,33 @@ impl World {
             && self.max_strength_and_armor(o).1 == ArmorType::Steel as usize)
     }
 
+    /// What a shot of `object`'s at `target` from `away` does if it hits,
+    /// and how many in a hundred do: for weighing it up beforehand.
+    pub(crate) fn expected(
+        &self,
+        object: ObjectRef,
+        weapon: &WeaponType,
+        target: ObjectRef,
+        away: i32,
+    ) -> (i32, i32) {
+        let attack = i32::from(weapon.attack);
+        if let ObjectRef::Infantry(id) = object
+            && self.is_rocketeer(object)
+            && flight(weapon) == Flight::Far
+        {
+            return (attack, self.rocket_hits(id, weapon, Target::Object(target)));
+        }
+        if !self.rules.long_guns || flight(weapon) != Flight::Direct {
+            return (attack, 100);
+        }
+        let reach = self.reach_of(object, weapon);
+        let hits = hits(away, reach);
+        if weapon.bullet().warhead == WARHEAD_SA && self.is_steel(Target::Object(target)) {
+            return (attack, hits);
+        }
+        (attack * force(away, reach) / 256, hits)
+    }
+
     /// A shot about to be fired: the damage it does if it hits, and whether
     /// it misses.
     pub(crate) fn aim(
@@ -187,7 +215,7 @@ impl World {
             && self.is_rocketeer(object)
             && flight(weapon) == Flight::Far
         {
-            return (attack, self.rocket_misses(id));
+            return (attack, self.rocket_misses(id, weapon, target));
         }
         if !self.rules.long_guns
             || matches!(object, ObjectRef::Aircraft(_))

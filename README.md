@@ -90,8 +90,9 @@ computer fires only at what it can see.
 both sides. Guns miss more at a distance and do up to twice the damage close
 up. A rocket soldier who stands still for three seconds lies down and sets up:
 he reaches furthest of all, sees by thermal sight at night, and is the answer
-to tanks, as long as nobody is shooting at him. It brings the long sight with
-it.
+to tanks, as long as nobody is shooting at him. Everyone also picks their
+targets better, by who does the most harm and how soon they can be stopped. It
+brings the long sight with it.
 `--new-units` adds units the original never had, with art and sounds of their
 own (in [`expansion/`](expansion/README.md)): so far the Abrams, which GDI can
 build from mission 9, with a machine gun beside its main gun for soldiers. The

@@ -2479,6 +2479,35 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - The Abrams's .50 no longer splashes, in any setting.
   - Checked: with the option off, 16 games play out as before, and 72 of 73
     test maps match the DLL for 1,000 ticks.
+  - Fixed later the same day: at soldiers his aimed rocket wasn't guided, and
+    from some angles every one missed, for ever. It flies straight at them
+    now, and one in four hits.
+- **Whom to shoot first (2026-12-12),** with Long Guns, on both sides (td-sim
+  `choice`):
+  - The original's choice: a target is worth its gun's damage, reach and rate
+    of fire, plus a reward for its type, the same to whoever looks. Of those
+    in range it takes the last one found, not the best, and keeps to it.
+  - The new choice ranks what's in range by the harm it does (how much, in
+    money, of what it's aiming at it would destroy in a minute, with its
+    weapon against that armour at that distance) over the time it takes to
+    kill. So a tank takes on a rocket soldier before a buggy. What does no
+    harm comes last.
+  - Once a second everyone looks again, and changes over to something half as
+    bad again as its target. The player's units do so only on guard: orders
+    stand. The computer's attackers stop for what can hurt them on the way,
+    and their team lets them finish.
+  - The Abrams's main gun leaves soldiers to the .50 while there is anything
+    else that does harm, and the .50 takes the worst soldier, not the
+    nearest.
+  - Aircraft, the SAM site, and searches of the whole map (whom a hunter goes
+    for next) are as they were.
+  - Checked by giving it to one side only: in the 21 mixed battles that side
+    won 2,545 of 4,032 by day and the other 1,455; in combined arms, Nod with
+    it won 85 in 100, and without it 2. It costs something too: four light
+    tanks and two rocket soldiers attacking two Abrams that hold their ground
+    stop to fight what they meet first, and win 15 in 100, not 26.
+  - With the option off, 17 games play out as before, and 72 of 73 test maps
+    match the DLL for 1,000 ticks.
 - **Benchmark battles (2026-12-11):** `td-headless bench` (`bench`): every
   unit against every other at the same cost, seven standard mixed battles
   (both attacking, and either holding), and each unit against its like. About

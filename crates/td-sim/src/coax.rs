@@ -42,7 +42,8 @@ impl World {
             }
             // Anything better for the main gun?
             let ordered = self.units[id].missions.current == Some(Mission::Attack);
-            if !ordered && self.frame.is_multiple_of(LOOK_AGAIN) {
+            // (With long guns, everyone looks: see `choice`.)
+            if !ordered && !self.rules.long_guns && self.frame.is_multiple_of(LOOK_AGAIN) {
                 let better = self.techno_greatest_threat(object, THREAT_RANGE | THREAT_VEHICLES);
                 if better.is_some() {
                     self.assign_target(object, better);
@@ -53,7 +54,7 @@ impl World {
             return true;
         }
         if self.units[id].arms.arm > SWING_BACK
-            && let Some(soldier) = self.nearest_soldier(id)
+            && let Some(soldier) = self.soldier_to_shoot(id)
         {
             self.fire_coax(id, Some(Target::Object(soldier)));
             return true;
@@ -66,10 +67,14 @@ impl World {
         false
     }
 
-    /// The nearest enemy soldier it can reach and see.
-    fn nearest_soldier(&self, id: usize) -> Option<ObjectRef> {
+    /// The nearest enemy soldier it can reach and see, or with long guns the
+    /// worst.
+    fn soldier_to_shoot(&self, id: usize) -> Option<ObjectRef> {
         let me = ObjectRef::Unit(id);
         let range = self.full_range(me, 1);
+        if self.rules.long_guns {
+            return self.worst_threat(me, THREAT_INFANTRY, MASK_INFANTRY, range);
+        }
         let here = self.center_coord_of(me);
         self.infantry
             .iter()

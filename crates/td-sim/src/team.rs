@@ -1181,7 +1181,8 @@ impl World {
                     self.assign_target(unit, None);
                     self.assign_destination(unit, None);
                 }
-                if self.tar_com_of(unit) != target {
+                // (Not in the original: with long guns, first things first.)
+                if self.tar_com_of(unit) != target && !self.is_fighting_danger(unit) {
                     self.assign_target(unit, target);
                 }
             }

@@ -627,14 +627,21 @@ impl World {
     ///
     /// port: TECHNO.CPP TechnoClass::Value
     fn value_of(&self, object: ObjectRef) -> i32 {
-        let reward = match object {
+        if !Self::is_techno(object) {
+            return 0;
+        }
+        self.risk_of(object) + self.reward_of(object)
+    }
+
+    /// What its type is worth killing for.
+    pub(crate) fn reward_of(&self, object: ObjectRef) -> i32 {
+        i32::from(match object {
             ObjectRef::Infantry(i) => self.infantry[i].class().reward,
             ObjectRef::Unit(i) => self.units[i].class().reward,
             ObjectRef::Building(i) => self.buildings[i].class().reward,
             ObjectRef::Aircraft(i) => self.aircraft[i].class().reward,
-            _ => return 0,
-        };
-        self.risk_of(object) + i32::from(reward)
+            _ => 0,
+        })
     }
 
     /// How dangerous the object is: its main weapon's damage times its reach
@@ -852,6 +859,15 @@ impl World {
         let mut best_objects: Vec<ObjectRef> = Vec::new();
         if method & (THREAT_AREA | THREAT_RANGE) != 0 {
             let range = self.threat_range(me, i32::from(method & THREAT_RANGE == 0));
+            // Not in the original: with long guns, the worst threat.
+            if self.weighs_threats(me) {
+                if method & THREAT_VEHICLES != 0 {
+                    mask |= MASK_AIRCRAFT;
+                }
+                return self
+                    .worst_threat(me, method, mask, range)
+                    .map(Target::Object);
+            }
             let mut crange = range / 0x100;
             if range == 0 {
                 crange = self.weapon_range(me, 0).max(self.weapon_range(me, 1)) / 0x100 + 1;
@@ -1041,7 +1057,14 @@ impl World {
             self.assign_target(object, None);
         }
         if !self.target_legal(self.tar_com_of(object)) {
-            let target = self.greatest_threat(object, threat);
+            // Not in the original: with long guns, a hunter starts with what
+            // can hurt it from here.
+            let danger = if threat == 0 {
+                self.danger_first(object)
+            } else {
+                None
+            };
+            let target = danger.or_else(|| self.greatest_threat(object, threat));
             self.assign_target(object, target);
         }
         self.target_legal(self.tar_com_of(object))
@@ -1258,7 +1281,7 @@ impl World {
         let (firepower, missed) = self.aim(object, weapon, which, target);
         let bullet = self.create_bullet(weapon.fires, target, object, firepower as i16)?;
         self.bullets[bullet].is_wide = missed;
-        self.bullets[bullet].is_guided = !missed && self.guides(object, weapon, target);
+        self.bullets[bullet].is_guided = !missed && self.guides(object, weapon);
         // Defender advantage (on in a campaign) spoils the aim of a shooter on
         // the move.
         // (Aircraft never drive.)

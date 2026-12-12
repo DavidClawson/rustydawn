@@ -35,6 +35,9 @@ const SHAKE_RANGE: i32 = 0x0180;
 /// Of a hundred rockets fired from the shoulder, or shaken, how many hit.
 const SNAP_HITS: i32 = 50;
 
+/// The same at soldiers, however he fires: they're small, and scatter.
+const HITS_ON_SOLDIERS: i32 = 25;
+
 /// Ticks after a rocket until he has his sidearm in hand.
 const DRAW: i32 = 15;
 
@@ -115,18 +118,28 @@ impl World {
     }
 
     /// What he fires is guided to its target: set up, he keeps his sight on
-    /// it. (Not on soldiers: they're too small, and scatter.)
-    pub(crate) fn guides(&self, object: ObjectRef, weapon: &WeaponType, target: Target) -> bool {
-        self.is_set_up(object)
-            && weapon.name == "AIMED_ROCKET"
-            && matches!(target, Target::Object(o) if !matches!(o, ObjectRef::Infantry(_)))
+    /// it.
+    pub(crate) fn guides(&self, object: ObjectRef, weapon: &WeaponType) -> bool {
+        self.is_set_up(object) && weapon.name == "AIMED_ROCKET"
+    }
+
+    /// Of a hundred `weapon`s of a rocket soldier's at the target, how many
+    /// hit.
+    pub(crate) fn rocket_hits(&self, id: usize, weapon: &WeaponType, target: Target) -> i32 {
+        if matches!(target, Target::Object(ObjectRef::Infantry(_))) {
+            HITS_ON_SOLDIERS
+        } else if weapon.name == "AIMED_ROCKET" && self.frame >= self.infantry[id].rocketeer.steady
+        {
+            100
+        } else {
+            SNAP_HITS
+        }
     }
 
     /// A rocket he fires now misses.
-    pub(crate) fn rocket_misses(&mut self, id: usize) -> bool {
-        let rocketeer = &self.infantry[id].rocketeer;
-        let sure = rocketeer.is_set_up && self.frame >= rocketeer.steady;
-        !sure && self.rand.irandom(1, 100) > SNAP_HITS
+    pub(crate) fn rocket_misses(&mut self, id: usize, weapon: &WeaponType, target: Target) -> bool {
+        let hits = self.rocket_hits(id, weapon, target);
+        hits < 100 && self.rand.irandom(1, 100) > hits
     }
 
     /// He has fired `weapon`: a rocket takes its time to load, but he has
@@ -334,7 +347,13 @@ mod tests {
             world.tick(&[]);
         }
         assert!(world.infantry[0].rocketeer.is_set_up);
-        let misses = |world: &mut World| (0..400).filter(|_| world.rocket_misses(0)).count();
+        let rocket = WeaponType::get(AIMED_ROCKET).unwrap();
+        let on = Target::Object(ObjectRef::Unit(0));
+        let misses = |world: &mut World| {
+            (0..400)
+                .filter(|_| world.rocket_misses(0, rocket, on))
+                .count()
+        };
         assert_eq!(misses(&mut world), 0);
         world.shake_rocketeers(at, Some(ObjectRef::Infantry(0)));
         assert_eq!(misses(&mut world), 0, "his own side's don't");
@@ -356,5 +375,16 @@ mod tests {
         assert_eq!(near.infantry[0].arms.arm, DRAW);
         let target = Target::Object(ObjectRef::Infantry(1));
         assert!(!near.rocketeer_waits(0, target));
+    }
+
+    #[test]
+    fn far_off_soldiers_are_hit_in_the_end() {
+        for away in [6, 9] {
+            let mut world = standoff("E1", away, true);
+            for _ in 0..4000 {
+                world.tick(&[]);
+            }
+            assert!(world.infantry.get(1).is_none(), "{away} cells off");
+        }
     }
 }
