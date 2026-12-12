@@ -586,7 +586,7 @@ impl World {
         if let Some(at) = self.logic.iter().position(|&o| o == object) {
             self.logic.remove(at);
         }
-        self.infantry.free(id);
+        self.infantry.retire(id);
     }
 
     /// A soldier standing about does something now and then: salutes,

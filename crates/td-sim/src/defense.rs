@@ -714,7 +714,7 @@ impl World {
     pub(crate) fn building_crumble(&mut self, id: usize) {
         self.building_limbo(id);
         self.drop_debris(id);
-        self.buildings.free(id);
+        self.buildings.retire(id);
     }
 
     /// Takes a building off the map: it stops using and making power, lets

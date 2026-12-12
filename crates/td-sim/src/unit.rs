@@ -425,7 +425,7 @@ impl World {
         }
         self.leave_team(ObjectRef::Unit(id));
         self.unit_limbo(id);
-        self.units.free(id);
+        self.units.retire(id);
     }
 }
 

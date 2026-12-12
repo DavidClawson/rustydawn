@@ -2016,6 +2016,34 @@ mod tests {
         world
     }
 
+    /// A Humvee's explosion can kill whoever shot it before the others it
+    /// hits have reacted: they turn on him all the same, as freed objects
+    /// stay in memory in the original. In a game, and against the original:
+    /// tools/oracle/scenarios/BACKFIRE.INI.
+    #[test]
+    fn a_dead_shooter_can_still_be_blamed() {
+        let ini = Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[UNITS]\r\n\
+              0=BadGuy,LTNK,256,1700,192,Guard,None\r\n1=BadGuy,LTNK,256,1800,192,Guard,None\r\n\
+              [INFANTRY]\r\n0=GoodGuy,E4,256,1556,1,Guard,64,None\r\n",
+        );
+        let mut world = World::for_scenario("BLAME", &ini, Theater::Temperate);
+        world.allies = crate::house::read_allies(&ini);
+        crate::unit::read_ini(&ini, &mut world);
+        crate::infantry::read_ini(&ini, &mut world);
+        let (hit, tank, soldier) = (
+            ObjectRef::Unit(0),
+            ObjectRef::Unit(1),
+            ObjectRef::Infantry(0),
+        );
+        world.delete_unit(1);
+        world.delete_infantry(0);
+        for shooter in [tank, soldier] {
+            assert!(!world.exists(shooter));
+            world.take_damage(hit, &mut 10, 0, 0, Some(shooter));
+        }
+    }
+
     #[test]
     fn tanks_fire_from_the_ends_of_their_barrels() {
         let ini = Profile::new(
