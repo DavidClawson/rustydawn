@@ -96,8 +96,10 @@ both sides. Guns miss more at a distance and do up to twice the damage close
 up. A rocket soldier who stands still for three seconds lies down and sets up:
 he reaches furthest of all, sees by thermal sight at night, and is the answer
 to tanks, as long as nobody is shooting at him. Everyone also picks their
-targets better, by who does the most harm and how soon they can be stopped. It
-brings the long sight with it.
+targets better, by who does the most harm and how soon they can be stopped. A
+rocket or shell that doesn't destroy a vehicle may still stop it: it stays
+there smoking, its gun still working, and whoever it carried gets out, until an
+engineer is sent to it. It brings the long sight with it.
 `--new-units` adds units the original never had, with art and sounds of their
 own (in [`expansion/`](expansion/README.md)), all GDI's: the Abrams, from
 mission 9, with a machine gun beside its main gun for soldiers; and, from

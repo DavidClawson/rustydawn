@@ -2508,6 +2508,30 @@ are parked in `docs/IDEAS.md` until one is taken up.
     stop to fight what they meet first, and win 15 in 100, not 26.
   - With the option off, 17 games play out as before, and 72 of 73 test maps
     match the DLL for 1,000 ticks.
+- **Mission kills (2026-12-12),** with Long Guns, on both sides (td-sim
+  `stuck`): a rocket, tank shell or artillery hit that a vehicle survives may
+  stop it for good. Bullets never do.
+  - A hit of 20 or more, after armour, has a chance of twice the share of the
+    vehicle's full strength it took. One aimed rocket stops a Humvee nine
+    times in ten, an MRAP three in four, an Abrams one in three.
+  - It rolls to the middle of its cell and smokes. Its gun, turret, sights and
+    flares work on. Passengers get out at once, with 25 to 100% of their
+    strength left (also, with Long Guns, out of one that's destroyed).
+  - An engineer sent to it (the cursor is the one for boarding) stands beside
+    it for six seconds, and it drives again, as damaged as it was. He isn't
+    used up. The computer never repairs one.
+  - It leaves its team, which would wait for it, and can't be recruited.
+    Others drive round it. One without a turret can still turn on the spot.
+  - Spared: harvesters and construction vehicles (the computer would be stuck
+    for good without them), what's on loan, and one still in a factory's door.
+  - Benchmark, Long Guns: rocket soldiers now beat the Abrams at the same cost;
+    before, nothing did. Otherwise much the same, with more battles that
+    nobody wins (3 in 10 of "Artillery, Nod holds"): what's left on both sides
+    can't move.
+  - It doesn't save a truck from a volley: the Proving Ground's six western
+    rocket soldiers destroy a loaded one within a second of the first hit, as
+    before. One alone stops it, and the squad gets out.
+  - Checked: with the option off, campaign runs play out as before.
 - **Clicks as in 1995 (2026-12-12),** found by playing. td-game took every
   click on something of the player's as "select it", so soldiers couldn't be
   sent aboard a transport with the mouse (nor a harvester to a refinery),

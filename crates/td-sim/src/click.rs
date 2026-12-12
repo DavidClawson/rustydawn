@@ -557,6 +557,10 @@ impl World {
                 if action == Action::SelfClick {
                     action = Action::None;
                 }
+                // Not in the original: an engineer to a stuck vehicle.
+                if self.infantry[i].house == self.scenario.player && self.would_mend(me, object) {
+                    return Action::Capture;
+                }
                 // Into a friendly transport with room.
                 let player = self.scenario.player;
                 let carrier = match object {
@@ -705,6 +709,11 @@ impl World {
             Action::NoDeploy => self.speak("DEPLOY"),
             Action::Enter if self.can_player_move(me) => {
                 self.player_assign_mission(me, Mission::Enter, None, target);
+            }
+            Action::Capture if self.can_player_move(me) && self.would_mend(me, object) => {
+                if let Some(cell) = self.mending_cell(me, object) {
+                    self.player_assign_mission(me, Mission::Move, None, Some(Target::Cell(cell)));
+                }
             }
             Action::Capture if self.can_player_move(me) => {
                 self.player_assign_mission(me, Mission::Capture, None, target);

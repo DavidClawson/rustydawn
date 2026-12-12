@@ -432,7 +432,9 @@ impl World {
         match object {
             ObjectRef::Unit(i) => {
                 let unit = &self.units[i];
-                unit.house == self.scenario.player && !matches!(unit.class().name, "BOAT" | "LST")
+                unit.house == self.scenario.player
+                    && !unit.is_stuck
+                    && !matches!(unit.class().name, "BOAT" | "LST")
             }
             ObjectRef::Infantry(i) => self.infantry[i].house == self.scenario.player,
             ObjectRef::Aircraft(i) => self.aircraft[i].house == self.scenario.player,

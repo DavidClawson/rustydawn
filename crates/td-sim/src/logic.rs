@@ -1045,6 +1045,8 @@ impl World {
     /// TurretClass::AI, DRIVE.CPP DriveClass::AI, TECHNO.CPP TechnoClass::AI
     fn unit_ai(&mut self, id: usize) {
         let object = ObjectRef::Unit(id);
+        // Not in the original.
+        self.stuck_ai(id);
         if !self.units[id].foot.is_driving && self.units[id].door.is_closed() {
             self.commence(object);
         }

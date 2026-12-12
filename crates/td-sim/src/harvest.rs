@@ -470,6 +470,7 @@ impl World {
     pub(crate) fn unit_can_load(&self, id: usize, from: ObjectRef) -> bool {
         let unit = &self.units[id];
         unit.class().is_transporter
+            && !unit.is_stuck
             && unit.cargo.len() < MAX_PASSENGERS
             && self.owner_of(from) == Some(unit.house)
     }

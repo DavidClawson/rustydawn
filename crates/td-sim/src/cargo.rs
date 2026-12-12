@@ -302,6 +302,8 @@ impl World {
             if let ObjectRef::Infantry(p) = passenger
                 && self.infantry_unlimbo(p, coord, DIR_N, false)
             {
+                // (Not in the original, where they're as good as new.)
+                self.wound(p);
                 self.look(passenger, false);
                 self.infantry_scatter(p, 0, true, false);
             } else {

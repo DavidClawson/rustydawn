@@ -135,7 +135,8 @@ impl World {
                     }
                     retval = retval.max(MoveType::MovingBlock);
                 } else {
-                    if let ObjectRef::Building(_) = object {
+                    // (A stuck vehicle won't get out of the way either.)
+                    if matches!(object, ObjectRef::Building(_)) || self.is_stuck(object) {
                         return MoveType::No;
                     }
                     retval = retval.max(MoveType::Temp);
@@ -306,6 +307,8 @@ impl World {
     /// port: DRIVE.CPP DriveClass::Assign_Destination
     pub(crate) fn drive_assign_destination(&mut self, id: usize, target: Option<Target>) {
         let unit = &mut self.units[id];
+        // Not in the original: one that's stuck goes nowhere.
+        let target = target.filter(|_| !unit.is_stuck);
         if target == unit.nav_com {
             return;
         }

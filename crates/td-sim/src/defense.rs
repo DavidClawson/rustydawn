@@ -97,7 +97,9 @@ impl World {
                 continue;
             }
             let mission = self.missions(candidate).and_then(|m| m.current);
-            if matches!(mission, Some(Mission::Sticky | Mission::Sleep)) {
+            // (A stuck vehicle comes to nobody's rescue.)
+            if matches!(mission, Some(Mission::Sticky | Mission::Sleep)) || self.is_stuck(candidate)
+            {
                 continue;
             }
             let threat = self.rescue_mission(candidate, Some(target));

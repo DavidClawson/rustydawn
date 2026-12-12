@@ -359,6 +359,10 @@ impl World {
                         // Still rolling into its last cell counts too.
                         let unit = &self.units[u];
                         let moving = unit.foot.is_driving || unit.nav_com.is_some();
+                        // (A stuck one won't get out of the way.)
+                        if unit.is_stuck && !moving {
+                            return MoveType::No;
+                        }
                         retval = retval.max(if moving {
                             MoveType::MovingBlock
                         } else {

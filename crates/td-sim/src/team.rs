@@ -905,6 +905,7 @@ impl World {
             || (self.in_limbo(object) && self.scenario_init == 0)
             || self.radio_of(object).is_some()
             || self.owner_of(object) != Some(house)
+            || self.is_stuck(object)
         {
             return false;
         }

@@ -129,7 +129,10 @@ over it, or a building with a label ("DRONE" on a weapons factory).
   camouflage).
 - **Drones:** a two- or three-soldier drone team that launches spotter
   drones and is vulnerable itself; one-way attack drones; a drone factory
-  in the base that launches drones to scout.
+  in the base that launches drones to scout. Next in line: the art for the
+  drone, its pilot and its crew is made (in `assetpipeline`), but not yet in
+  the game's format. Spotter drones would also be an answer to rocket soldiers
+  hidden in the dark.
 - **Artillery that sets up ("siege mode")**: the MLRS or Nod's artillery
   emplaces, taking 20 to 30 seconds to calibrate, then fires much further,
   even into ground it can't see, but inaccurately. More accurate when

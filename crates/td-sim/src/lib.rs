@@ -58,6 +58,7 @@ pub mod smudge;
 pub mod sound;
 pub mod sprites;
 pub mod stage;
+pub mod stuck;
 pub mod suppress;
 pub mod target;
 pub mod team;
