@@ -112,7 +112,7 @@ fn spawn_camera(mut commands: Commands, zoom: Res<Zoom>) {
     ));
 }
 
-fn set_scale(projection: &mut Projection, scale: f32) {
+pub(crate) fn set_scale(projection: &mut Projection, scale: f32) {
     if let Projection::Orthographic(ortho) = projection {
         ortho.scale = scale;
     }
@@ -507,9 +507,14 @@ pub(crate) fn clamp(
     zoom: Res<Zoom>,
     window: Single<&Window, With<PrimaryWindow>>,
     map_view: Res<MapView>,
-    mut transform: Single<&mut Transform, With<MapCamera>>,
+    camera: Single<(&mut Transform, &Projection), With<MapCamera>>,
 ) {
-    let scale = scale_for(zoom.0);
+    let (mut transform, projection) = camera.into_inner();
+    // (A recording zooms in between the steps.)
+    let scale = match projection {
+        Projection::Orthographic(ortho) => ortho.scale,
+        _ => scale_for(zoom.0),
+    };
     let half_view = map_view.size_in(&window) * scale / 2.0;
     let half_map = map.0 / 2.0;
     let t = &mut transform.translation;

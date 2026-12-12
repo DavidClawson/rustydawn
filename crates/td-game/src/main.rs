@@ -188,8 +188,12 @@ struct Cli {
     /// music. ffmpeg has to be installed.
     #[arg(long, conflicts_with_all = ["frames", "edit"])]
     video: Option<PathBuf>,
-    /// With `--video`: where the camera looks, as `TICK:X,Y` stops (cells)
-    /// with spaces between them; it glides from one to the next.
+    /// With `--video`: where the camera looks, as `TICK:X,Y` or
+    /// `TICK:X,Y,ZOOM` stops (cells, and screen pixels per map pixel) with
+    /// spaces between them; it glides from one to the next. With `|`
+    /// between stops it cuts: each shot is recorded from its first stop to
+    /// its last, instead of `--frames-from` to `--frames-to`, and the game
+    /// in between is left out.
     #[arg(long, requires = "video", default_value = "")]
     video_path: String,
 }
@@ -531,8 +535,9 @@ fn run(mut cli: Cli, boxes: bool) -> Result<()> {
     };
     // Recordings open at the default size, whatever the player last left.
     let recording = cli.is_recording();
-    let path =
-        video::parse_path(&cli.video_path).map_err(|e| anyhow::anyhow!("--video-path {e}"))?;
+    let whole = (cli.frames_from, cli.frames_to);
+    let shots = video::parse_shots(&cli.video_path, cli.zoom.unwrap_or(2.0), whole)
+        .map_err(|e| anyhow::anyhow!("--video-path {e}"))?;
     let kept = (!recording).then(window_state::WindowState::load).flatten();
     let mut window = Window { title, ..default() };
     let mut cursor_options = bevy::window::CursorOptions::default();
@@ -618,12 +623,7 @@ fn run(mut cli: Cli, boxes: bool) -> Result<()> {
     }
     match cli.video.clone() {
         // A video has no music: the soundtrack isn't ours to post.
-        Some(file) => app.add_plugins(video::VideoPlugin {
-            file,
-            from: cli.frames_from,
-            to: cli.frames_to,
-            path,
-        }),
+        Some(file) => app.add_plugins(video::VideoPlugin { file, shots }),
         None => app.add_plugins(music::MusicPlugin),
     };
     if let Some(path) = cli.record.clone() {

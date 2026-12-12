@@ -5,7 +5,8 @@
 //!
 //! The game's clock is driven from here: it moves on a sixtieth of a second
 //! for each picture and stands still until that picture is taken, so a slow
-//! computer makes the same video. `--video-path` moves the camera.
+//! computer makes the same video. `--video-path` moves the camera, zooms it,
+//! and cuts from shot to shot.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -34,54 +35,102 @@ const RATE: u32 = 60;
 const HURRY: Duration = Duration::from_millis(200);
 const STEADY: u32 = 90;
 
-/// Where the camera is at a tick: a cell, which may be part way over.
-pub type Stop = (u32, Vec2);
-
-/// `TICK:X,Y` stops with spaces between them.
-pub fn parse_path(text: &str) -> Result<Vec<Stop>, String> {
-    let mut stops: Vec<Stop> = Vec::new();
-    for stop in text.split_whitespace() {
-        let wrong = || format!("{stop}: expected TICK:X,Y");
-        let (tick, at) = stop.split_once(':').ok_or_else(wrong)?;
-        let (x, y) = at.split_once(',').ok_or_else(wrong)?;
-        let tick = tick.parse().map_err(|_| wrong())?;
-        if stops.last().is_some_and(|last| last.0 >= tick) {
-            return Err(format!("{stop}: the ticks have to go up"));
-        }
-        let number = |n: &str| n.parse::<f32>().map_err(|_| wrong());
-        stops.push((tick, Vec2::new(number(x)?, number(y)?)));
-    }
-    Ok(stops)
+/// Where the camera is at a tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stop {
+    tick: u32,
+    /// The cell in the middle of the view, which may be part way over.
+    at: Vec2,
+    /// Screen pixels per map pixel.
+    zoom: f32,
 }
 
-/// The camera's cell at a time in ticks, easing from stop to stop.
-fn along(stops: &[Stop], at: f32) -> Option<Vec2> {
-    let next = stops.iter().position(|s| s.0 as f32 > at);
+/// A stretch of the game to record, and the camera's way through it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shot {
+    from: u32,
+    /// The tick after its last.
+    to: u32,
+    stops: Vec<Stop>,
+}
+
+/// `TICK:X,Y` or `TICK:X,Y,ZOOM` stops with spaces between them, and a `|`
+/// between shots. A stop without a zoom keeps the one before (`zoom`, to
+/// begin with).
+///
+/// One shot, or none, is recorded over `whole`, the ticks asked for. Of
+/// several, each is recorded from its first stop to its last, and what
+/// happens between them isn't.
+pub fn parse_shots(text: &str, zoom: f32, whole: (u32, u32)) -> Result<Vec<Shot>, String> {
+    let mut shots: Vec<Shot> = Vec::new();
+    let mut zoom = zoom;
+    for shot in text.split('|') {
+        let mut stops: Vec<Stop> = Vec::new();
+        for stop in shot.split_whitespace() {
+            let wrong = || format!("{stop}: expected TICK:X,Y or TICK:X,Y,ZOOM");
+            let (tick, at) = stop.split_once(':').ok_or_else(wrong)?;
+            let tick = tick.parse().map_err(|_| wrong())?;
+            let numbers: Result<Vec<f32>, _> = at.split(',').map(str::parse).collect();
+            let at = match numbers.map_err(|_| wrong())?[..] {
+                [x, y] => Vec2::new(x, y),
+                [x, y, z] if (0.5..=8.0).contains(&z) => {
+                    zoom = z;
+                    Vec2::new(x, y)
+                }
+                _ => return Err(wrong()),
+            };
+            let early = match (stops.last(), shots.last()) {
+                (Some(last), _) => tick <= last.tick,
+                (None, Some(shot)) => tick < shot.to,
+                (None, None) => false,
+            };
+            if early {
+                return Err(format!("{stop}: the ticks have to go up"));
+            }
+            stops.push(Stop { tick, at, zoom });
+        }
+        let (from, to) = match (stops.first(), stops.last()) {
+            _ if !text.contains('|') => (whole.0, whole.1 + 1),
+            (Some(first), Some(last)) if first.tick < last.tick => (first.tick, last.tick),
+            _ => return Err("a shot needs a stop to start at and one to end at".into()),
+        };
+        shots.push(Shot { from, to, stops });
+    }
+    Ok(shots)
+}
+
+/// The camera's cell and zoom at a time in ticks, easing from stop to stop.
+fn along(stops: &[Stop], at: f32) -> Option<(Vec2, f32)> {
+    let next = stops.iter().position(|s| s.tick as f32 > at);
     match next {
-        Some(0) => Some(stops[0].1),
-        None => stops.last().map(|s| s.1),
+        Some(0) => stops.first().map(|s| (s.at, s.zoom)),
+        None => stops.last().map(|s| (s.at, s.zoom)),
         Some(i) => {
             let (a, b) = (stops[i - 1], stops[i]);
-            let t = (at - a.0 as f32) / (b.0 - a.0) as f32;
-            Some(a.1.lerp(b.1, t * t * (3.0 - 2.0 * t)))
+            let t = (at - a.tick as f32) / (b.tick - a.tick) as f32;
+            let t = t * t * (3.0 - 2.0 * t);
+            Some((a.at.lerp(b.at, t), a.zoom * (b.zoom / a.zoom).powf(t)))
         }
     }
+}
+
+/// The shot being recorded at a tick, or the next one.
+fn shot_at(shots: &[Shot], tick: u32) -> Option<usize> {
+    shots.iter().position(|s| tick < s.to)
 }
 
 pub struct VideoPlugin {
     pub file: PathBuf,
-    pub from: u32,
-    pub to: u32,
-    pub path: Vec<Stop>,
+    pub shots: Vec<Shot>,
 }
 
 impl Plugin for VideoPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Video {
             file: self.file.clone(),
-            from: self.from,
-            to: self.to,
-            path: self.path.clone(),
+            shots: self.shots.clone(),
+            shot: None,
+            held: Vec::new(),
             output: default(),
             waiting: false,
             frames: 0,
@@ -92,6 +141,7 @@ impl Plugin for VideoPlugin {
         .add_systems(
             Update,
             look.after(crate::live::LiveSet)
+                .after(crate::map_camera::edge_scroll)
                 .before(crate::map_camera::clamp),
         )
         // After the tick's sounds have gone to the mixer.
@@ -102,9 +152,12 @@ impl Plugin for VideoPlugin {
 #[derive(Resource)]
 struct Video {
     file: PathBuf,
-    from: u32,
-    to: u32,
-    path: Vec<Stop>,
+    shots: Vec<Shot>,
+    /// The shot the last picture was of.
+    shot: Option<usize>,
+    /// The last picture's sound, not yet written: it fades out if there's a
+    /// cut after it.
+    held: Vec<f32>,
     output: Arc<Mutex<Output>>,
     /// A picture is being taken.
     waiting: bool,
@@ -210,16 +263,32 @@ fn open_sidebar(mut sidebar: ResMut<crate::sidebar::Sidebar>) {
     sidebar.dirty = true;
 }
 
+/// Fades a picture's worth of sound in or out, so a cut doesn't click.
+fn fade(samples: &mut [f32], out: bool) {
+    let frames = (samples.len() / 2).max(1) as f32;
+    for (i, pair) in samples.chunks_mut(2).enumerate() {
+        let t = (i as f32 + 0.5) / frames;
+        for s in pair {
+            *s *= if out { 1.0 - t } else { t };
+        }
+    }
+}
+
 /// Keeps the camera on its path.
 fn look(
     video: Res<Video>,
     game: Res<Game>,
     fixed: Res<Time<Fixed>>,
     map_size: Res<MapSize>,
-    mut camera: Single<&mut Transform, With<MapCamera>>,
+    camera: Single<(&mut Transform, &mut Projection), With<MapCamera>>,
 ) {
     let at = game.ticks as f32 + fixed.overstep_fraction();
-    if let Some(cell) = along(&video.path, at) {
+    let Some(shot) = shot_at(&video.shots, game.ticks) else {
+        return;
+    };
+    if let Some((cell, zoom)) = along(&video.shots[shot].stops, at) {
+        let (mut camera, mut projection) = camera.into_inner();
+        crate::map_camera::set_scale(&mut projection, 1.0 / zoom);
         let pixel = (cell + 0.5) * CELL_PIXELS as f32;
         let at = world_at(pixel, &game.world.bounds, map_size.0);
         camera.translation.x = at.x;
@@ -257,8 +326,13 @@ fn record(
         }
         return;
     }
-    let over = game.ticks > video.to || (video.frames > 0 && !ending.is_playing());
-    if over {
+    let shot =
+        shot_at(&video.shots, game.ticks).filter(|_| video.frames == 0 || ending.is_playing());
+    let Some(shot) = shot else {
+        let held = std::mem::take(&mut video.held);
+        if let Err(e) = out.hear(&held, &video.file) {
+            error!("writing the sound: {e}");
+        }
         match out.finish(&video.file) {
             Ok(()) => {
                 let seconds = video.frames as f64 / f64::from(RATE);
@@ -271,14 +345,15 @@ fn record(
             }
         }
         return;
-    }
-    if game.ticks < video.from {
+    };
+    let from = video.shots[shot].from;
+    if game.ticks < from {
         // What's heard on the way there goes by unrecorded.
         let frames = (time.delta_secs_f64() * f64::from(OUTPUT_RATE)) as usize;
         if let Ok(mut mixer) = mixer.0.lock() {
             mixer.render(&mut vec![0.0; frames * 2]);
         }
-        let left = video.from - game.ticks;
+        let left = from - game.ticks;
         *step = TimeUpdateStrategy::ManualDuration(if left > STEADY {
             HURRY
         } else if left > 2 {
@@ -297,7 +372,16 @@ fn record(
     if let Ok(mut mixer) = mixer.0.lock() {
         mixer.render(&mut samples);
     }
-    if let Err(e) = out.hear(&samples, &video.file) {
+    let cut = video
+        .shot
+        .is_some_and(|last| last != shot && video.shots[last].to < from);
+    if cut {
+        fade(&mut video.held, true);
+        fade(&mut samples, false);
+    }
+    video.shot = Some(shot);
+    let heard = std::mem::replace(&mut video.held, samples);
+    if let Err(e) = out.hear(&heard, &video.file) {
         out.failed = Some(format!("writing the sound: {e}"));
     }
     drop(out);
@@ -320,14 +404,41 @@ fn record(
 mod tests {
     use super::*;
 
+    const WHOLE: (u32, u32) = (0, 900);
+
     #[test]
     fn the_camera_goes_from_stop_to_stop() {
-        let path = parse_path("100:10,20 200:30,20").unwrap();
-        assert_eq!(along(&path, 50.0), Some(Vec2::new(10.0, 20.0)));
-        assert_eq!(along(&path, 150.0), Some(Vec2::new(20.0, 20.0)));
-        assert_eq!(along(&path, 900.0), Some(Vec2::new(30.0, 20.0)));
-        assert_eq!(along(&[], 5.0), None);
-        assert!(parse_path("100:10").is_err());
-        assert!(parse_path("100:1,1 100:2,2").is_err());
+        let shots = parse_shots("100:10,20 200:30,20", 2.0, WHOLE).unwrap();
+        assert_eq!((shots[0].from, shots[0].to), (0, 901));
+        let at = |t| along(&shots[0].stops, t);
+        assert_eq!(at(50.0), Some((Vec2::new(10.0, 20.0), 2.0)));
+        assert_eq!(at(150.0), Some((Vec2::new(20.0, 20.0), 2.0)));
+        assert_eq!(at(900.0), Some((Vec2::new(30.0, 20.0), 2.0)));
+        let none = parse_shots("", 2.0, WHOLE).unwrap();
+        assert_eq!(along(&none[0].stops, 5.0), None);
+        for wrong in ["100:10", "100:1,1 100:2,2", "100:1,1,90", "1:1,1,2,3"] {
+            assert!(parse_shots(wrong, 2.0, WHOLE).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn it_zooms_and_cuts() {
+        let shots = parse_shots(
+            "100:1,1,2 200:1,1,4 | 200:5,5 300:6,6 | 400:7,7,3 500:7,7",
+            2.0,
+            WHOLE,
+        );
+        let shots = shots.unwrap();
+        // Halfway from 2x to 4x, as the eye has it.
+        let (_, zoom) = along(&shots[0].stops, 150.0).unwrap();
+        assert!((zoom - 8.0_f32.sqrt()).abs() < 0.001);
+        assert_eq!(shots[1].stops[0].zoom, 4.0, "kept from the shot before");
+        let now = |t| shot_at(&shots, t);
+        assert_eq!(
+            [0, 199, 200, 350, 499, 500].map(now),
+            [Some(0), Some(0), Some(1), Some(2), Some(2), None]
+        );
+        assert!(parse_shots("100:1,1 200:1,1 | 150:1,1 300:1,1", 2.0, WHOLE).is_err());
+        assert!(parse_shots("100:1,1 200:1,1 | 300:1,1", 2.0, WHOLE).is_err());
     }
 }
