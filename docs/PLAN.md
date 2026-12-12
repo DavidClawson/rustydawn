@@ -2336,3 +2336,7 @@ are parked in `docs/IDEAS.md` until one is taken up.
     then triggers and teams; then a first mission. The ground is 64×64
     cells, as in the original; the document keeps its own size for when
     bigger maps come.
+- **Missions start at their home waypoint (2026-12-11):** td-game started
+  each one looking at the middle of the map. The original puts its view's
+  top-left corner at waypoint 26 (DISPLAY.CPP Read_INI), kept on the map;
+  td-game's window has the same middle as that 20×16-cell view.

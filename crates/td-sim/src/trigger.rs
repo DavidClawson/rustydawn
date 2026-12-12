@@ -343,7 +343,7 @@ pub fn remaster_fixups(world: &mut World) {
 }
 
 /// The home waypoint: where the view starts.
-const WAYPT_HOME: usize = 26;
+pub const WAYPT_HOME: usize = 26;
 /// How many waypoints a scenario has (C++ `WAYPT_COUNT`): 26 lettered, home,
 /// and the reinforcement point.
 pub const WAYPT_COUNT: usize = 28;

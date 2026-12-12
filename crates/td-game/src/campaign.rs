@@ -22,6 +22,8 @@ use td_assets::scenario_map::{CELL_PIXELS, TheaterArt, briefing, load_map, movie
 use td_assets::sidebar::SidebarArt;
 use td_formats::StringTable;
 use td_sim::house::House;
+use td_sim::map::MapBounds;
+use td_sim::trigger::WAYPT_HOME;
 use td_sim::world::World;
 
 use crate::cursor::{CursorShapes, cursor_frames};
@@ -47,6 +49,37 @@ pub struct Mission {
     /// The mission's objective.
     pub briefing: String,
     pub movies: td_sim::campaign::Movies,
+}
+
+/// Where the camera starts a mission: the scenario's home waypoint is the
+/// top-left cell of the original's view, 20×16 cells kept on the map; the
+/// window's, which may be bigger, has the same middle.
+///
+/// port: DISPLAY.CPP DisplayClass::Read_INI (the Waypoints part),
+/// DisplayClass::Set_Tactical_Position
+fn start_view(home: i32, b: &MapBounds) -> [f32; 2] {
+    const VIEW: (i32, i32) = (20, 16);
+    // The view's left or top edge, from the playable area's.
+    let edge = |at: i32, size: i32, view: i32| at.min(size - view).max(0);
+    let left = edge(home % 64 - b.x, b.width, VIEW.0);
+    let top = edge(home / 64 - b.y, b.height, VIEW.1);
+    // The map is drawn centred on the origin, y up.
+    let middle = |edge: i32, view: i32, size: i32| {
+        (edge as f32 + (view.min(size) - size) as f32 / 2.0) * CELL_PIXELS as f32
+    };
+    [
+        middle(left, VIEW.0, b.width),
+        -middle(top, VIEW.1, b.height),
+    ]
+}
+
+/// The first mission's view, as the game opens.
+fn look_home(game: Res<Game>, mut cameras: Query<&mut Transform, With<MapCamera>>) {
+    let [x, y] = start_view(game.world.waypoints[WAYPT_HOME], &game.world.bounds);
+    for mut transform in &mut cameras {
+        transform.translation.x = x;
+        transform.translation.y = y;
+    }
 }
 
 /// Loads a mission (a campaign name, or a path to a scenario's `.INI`
@@ -118,7 +151,8 @@ pub struct CampaignPlugin;
 
 impl Plugin for CampaignPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, advance.after(crate::score::ScoreSet));
+        app.add_systems(PostStartup, look_home)
+            .add_systems(Update, advance.after(crate::score::ScoreSet));
     }
 }
 
@@ -248,7 +282,9 @@ fn advance(
     let (width, height) = mission.size;
     map_size.0 = Vec2::new(width as f32, height as f32);
     for mut transform in &mut cameras {
-        let [x, y] = view.unwrap_or_default();
+        let [x, y] = view.unwrap_or_else(|| {
+            start_view(mission.world.waypoints[WAYPT_HOME], &mission.world.bounds)
+        });
         transform.translation.x = x;
         transform.translation.y = y;
     }
@@ -290,4 +326,27 @@ fn advance(
             Start::Mission
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mission_starts_at_its_home_waypoint() {
+        let bounds = MapBounds {
+            x: 10,
+            y: 5,
+            width: 40,
+            height: 30,
+        };
+        let view = |x: i32, y: i32| start_view(y * 64 + x, &bounds);
+        // The map's middle is 20 cells across and 15 down; a view from its
+        // corner has its middle at 10 and 8.
+        assert_eq!(view(10, 5), [-240.0, 168.0]);
+        // Five cells right and two down of that.
+        assert_eq!(view(15, 7), [-120.0, 120.0]);
+        // Kept on the map.
+        assert_eq!(view(49, 34), [240.0, -168.0]);
+    }
 }
