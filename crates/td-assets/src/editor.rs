@@ -26,7 +26,7 @@ use td_sim::map::{MAP_CELL_H, MAP_CELL_W, MapBounds, TemplateArt, theater_from_i
 use td_sim::mission::Mission;
 use td_sim::world::World;
 
-use crate::editor_objects::{Kind, Settings};
+use crate::editor_objects::{Kind, Settings, Thing};
 use crate::game_data::GameData;
 
 /// A cell of the ground, as the `.BIN` has it: a template and which of its
@@ -514,7 +514,12 @@ impl MapDoc {
 /// - `waypoint 26 20 10`;
 /// - `remove building 20 10`, or any of the kinds above: the one at a cell;
 /// - `move vehicle 20 10 25 12`;
-/// - `set Basic Player BadGuy`: a value in the INI;
+/// - `set Basic Player BadGuy`: a value in the INI; `set Triggers win All
+///   Destr.,Win,0,BadGuy,None,0` makes a trigger;
+/// - `attach win building 20 10`: has the building there hold a trigger
+///   (`None` for none);
+/// - `celltrigger win 20 10`, or `celltrigger win 20 10 5 4` for 5×4 cells:
+///   the same, for cells;
 /// - `undo`, `redo`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Edit {
@@ -558,6 +563,17 @@ pub enum Edit {
         key: String,
         value: String,
     },
+    Attach {
+        trigger: Option<String>,
+        kind: Kind,
+        at: (i32, i32),
+        spot: u8,
+    },
+    CellTrigger {
+        trigger: Option<String>,
+        at: (i32, i32),
+        size: (i32, i32),
+    },
     Undo,
     Redo,
 }
@@ -587,6 +603,7 @@ impl Edit {
             Ok(((n[0], n[1]), n[2] as u8))
         };
         let kind = |word: &str| Kind::from_word(word).with_context(|| format!("no kind {word}"));
+        let some_trigger = |word: &str| (word != "None").then(|| word.to_string());
         Ok(Some(match words[0] {
             "step" if words.len() == 1 => Edit::Step,
             "undo" if words.len() == 1 => Edit::Undo,
@@ -644,6 +661,26 @@ impl Edit {
                     kind: kind(words[1])?,
                     at,
                     spot,
+                }
+            }
+            "attach" if words.len() == 5 => {
+                let (at, spot) = place(words[3], words[4])?;
+                Edit::Attach {
+                    trigger: some_trigger(words[1]),
+                    kind: kind(words[2])?,
+                    at,
+                    spot,
+                }
+            }
+            "celltrigger" if words.len() == 4 || words.len() == 6 => {
+                let n = numbers(&words[2..])?;
+                Edit::CellTrigger {
+                    trigger: some_trigger(words[1]),
+                    at: (n[0], n[1]),
+                    size: (
+                        n.get(2).copied().unwrap_or(1),
+                        n.get(3).copied().unwrap_or(1),
+                    ),
                 }
             }
             "move" if words.len() == 6 => {
@@ -726,6 +763,15 @@ impl Edit {
 }
 
 impl MapDoc {
+    /// The thing a script means by a cell: the one standing there, or the
+    /// one that was put there (a building may leave its first cell empty).
+    fn thing_put_at(&self, kind: Kind, (x, y): (i32, i32), spot: u8) -> Option<Thing> {
+        self.thing_at(kind, x, y, spot).or_else(|| {
+            let mut things = self.things(kind).into_iter();
+            things.find(|t| (t.x, t.y) == (x, y))
+        })
+    }
+
     /// Makes a script's change. Returns whether anything changed, or why it
     /// can't be done.
     pub fn apply(&mut self, art: &impl TemplateArt, edit: &Edit) -> Result<bool> {
@@ -769,7 +815,7 @@ impl MapDoc {
             }
             Edit::Remove { kind, at, spot } => {
                 let thing = self
-                    .thing_at(*kind, at.0, at.1, *spot)
+                    .thing_put_at(*kind, *at, *spot)
                     .with_context(|| format!("no {} at {},{}", kind.word(), at.0, at.1))?;
                 self.remove(*kind, &thing.key);
             }
@@ -782,7 +828,7 @@ impl MapDoc {
             } => {
                 let what = || format!("{} at {},{}", kind.word(), from.0, from.1);
                 let thing = self
-                    .thing_at(*kind, from.0, from.1, *from_spot)
+                    .thing_put_at(*kind, *from, *from_spot)
                     .with_context(|| format!("no {}", what()))?;
                 self.move_to(*kind, &thing.key, *to, *to_spot)
                     .with_context(what)?;
@@ -793,6 +839,34 @@ impl MapDoc {
                 value,
             } => {
                 self.change_ini(|ini| ini.set(section, key, value));
+            }
+            Edit::Attach {
+                trigger,
+                kind,
+                at,
+                spot,
+            } => {
+                if let Some(name) = trigger {
+                    self.existing_trigger(name)?;
+                }
+                let thing = self
+                    .thing_put_at(*kind, *at, *spot)
+                    .with_context(|| format!("no {} at {},{}", kind.word(), at.0, at.1))?;
+                self.attach(*kind, &thing.key, trigger.as_deref());
+            }
+            Edit::CellTrigger {
+                trigger,
+                at: (x, y),
+                size: (w, h),
+            } => {
+                if let Some(name) = trigger {
+                    self.existing_trigger(name)?;
+                }
+                for y in *y..y + h {
+                    for x in *x..x + w {
+                        self.set_cell_trigger((x, y), trigger.as_deref())?;
+                    }
+                }
             }
             Edit::Undo => {
                 self.undo();

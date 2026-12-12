@@ -63,7 +63,8 @@ pub enum Event {
 }
 
 impl Event {
-    const ALL: [(Event, &'static str); 17] = [
+    /// Every event, with the name a scenario uses.
+    pub const ALL: [(Event, &'static str); 17] = [
         (Event::None, "None"),
         (Event::PlayerEntered, "Player Enters"),
         (Event::Discovered, "Discovered"),
@@ -91,6 +92,46 @@ impl Event {
             .iter()
             .find(|(_, n)| n.eq_ignore_ascii_case(name))
             .map_or(Event::None, |&(e, _)| e)
+    }
+
+    pub fn name(self) -> &'static str {
+        Self::ALL[self as usize].1
+    }
+
+    /// It happens to an object or a cell, so a trigger waiting for it has to
+    /// be attached to some.
+    ///
+    /// port: TRIGGER.CPP TriggerClass::Event_Need_Object
+    pub fn needs_object(self) -> bool {
+        matches!(
+            self,
+            Event::PlayerEntered
+                | Event::Discovered
+                | Event::Attacked
+                | Event::Destroyed
+                | Event::Any
+        )
+    }
+
+    /// It's about a house.
+    ///
+    /// port: TRIGGER.CPP TriggerClass::Event_Need_House
+    pub fn needs_house(self) -> bool {
+        self == Event::PlayerEntered || !(self.needs_object() || self == Event::None)
+    }
+
+    /// It comes with a number: how many, how much, or what was built.
+    ///
+    /// port: TRIGGER.CPP TriggerClass::Event_Need_Data
+    pub fn needs_data(self) -> bool {
+        matches!(
+            self,
+            Event::Credits
+                | Event::Time
+                | Event::NBuildingsDestroyed
+                | Event::NUnitsDestroyed
+                | Event::Build
+        )
     }
 }
 
@@ -126,7 +167,8 @@ pub enum Action {
 }
 
 impl Action {
-    const ALL: [(Action, &'static str); 18] = [
+    /// Every action, with the name a scenario uses.
+    pub const ALL: [(Action, &'static str); 18] = [
         (Action::None, "None"),
         (Action::Win, "Win"),
         (Action::Lose, "Lose"),
@@ -155,6 +197,26 @@ impl Action {
             .iter()
             .find(|(_, n)| n.eq_ignore_ascii_case(name))
             .map_or(Action::None, |&(a, _)| a)
+    }
+
+    pub fn name(self) -> &'static str {
+        Self::ALL[self as usize].1
+    }
+
+    /// It's done with a team.
+    ///
+    /// port: TRIGGER.CPP TriggerClass::Action_Need_Team
+    pub fn needs_team(self) -> bool {
+        matches!(
+            self,
+            Action::CreateTeam | Action::DestroyTeam | Action::Reinforcements
+        )
+    }
+
+    /// The game does it (the special weapons and the air strike aren't
+    /// ported yet).
+    pub fn is_ported(self) -> bool {
+        !matches!(self, Action::Airstrike | Action::Nuke | Action::Ion)
     }
 }
 
@@ -211,6 +273,53 @@ impl Trigger {
     }
 }
 
+/// A line of the `[Triggers]` section, after the trigger's name:
+/// `event,action,data,house,team,persistence`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TriggerLine {
+    pub event: Event,
+    pub action: Action,
+    pub data: i32,
+    pub house: Option<House>,
+    /// The team type's name, as it's written; `None` if it says `None` or
+    /// nothing.
+    pub team: Option<String>,
+    pub persistence: i32,
+}
+
+impl TriggerLine {
+    /// port: TRIGGER.CPP TriggerClass::Fill_In
+    pub fn parse(value: &str) -> Self {
+        let mut tokens = strtok(value, ",");
+        Self {
+            event: tokens.next().map_or(Event::None, Event::from_name),
+            action: tokens.next().map_or(Action::None, Action::from_name),
+            data: atoi(tokens.next().unwrap_or("")),
+            house: tokens.next().and_then(House::from_name),
+            team: tokens
+                .next()
+                .filter(|t| !t.eq_ignore_ascii_case("None"))
+                .map(str::to_string),
+            persistence: tokens.next().map_or(VOLATILE, atoi),
+        }
+    }
+
+    /// The line as the original writes it.
+    ///
+    /// port: TRIGGER.CPP TriggerClass::Write_INI
+    pub fn to_line(&self) -> String {
+        format!(
+            "{},{},{},{},{},{}",
+            self.event.name(),
+            self.action.name(),
+            self.data,
+            self.house.map_or("None", House::ini_name),
+            self.team.as_deref().unwrap_or("None"),
+            self.persistence
+        )
+    }
+}
+
 /// Reads the `[Triggers]` section, in file order:
 /// `name=event,action,data,house,team,persistence`. Each trigger with a
 /// house goes on that house's list. Read after the team types, which the
@@ -224,18 +333,18 @@ impl Trigger {
 pub fn read_ini(ini: &Profile, world: &mut World) {
     for key in ini.entries("Triggers") {
         let value = ini.string("Triggers", &key, 127).unwrap_or_default();
+        let line = TriggerLine::parse(&value);
         let mut trigger = Trigger::new(&key);
-        let mut tokens = strtok(&value, ",");
-        trigger.event = tokens.next().map_or(Event::None, Event::from_name);
-        trigger.action = tokens.next().map_or(Action::None, Action::from_name);
-        trigger.data = atoi(tokens.next().unwrap_or(""));
-        trigger.data_copy = trigger.data;
-        trigger.house = tokens.next().and_then(House::from_name);
+        trigger.event = line.event;
+        trigger.action = line.action;
+        trigger.data = line.data;
+        trigger.data_copy = line.data;
+        trigger.house = line.house;
         if trigger.house.is_none() && trigger.event == Event::PlayerEntered {
             trigger.house = Some(world.scenario.player);
         }
-        trigger.team = tokens.next().and_then(|name| world.team_type_named(name));
-        trigger.persistence = tokens.next().map_or(VOLATILE, atoi);
+        trigger.team = line.team.and_then(|name| world.team_type_named(&name));
+        trigger.persistence = line.persistence;
         let house = trigger.house;
         let allow_win = trigger.action == Action::AllowWin;
         let Ok(id) = world.triggers.alloc(trigger) else {

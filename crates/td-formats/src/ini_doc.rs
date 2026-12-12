@@ -176,6 +176,23 @@ impl IniDoc {
         self.unended = false;
     }
 
+    /// Gives an entry another key, where it is. Returns whether it was
+    /// there.
+    pub fn rename(&mut self, section: &str, key: &str, new: &str) -> bool {
+        let Some((start, end)) = self.section_range(section) else {
+            return false;
+        };
+        for line in &mut self.lines[start..end] {
+            if let Line::Entry { key: k, value, .. } = line
+                && k.eq_ignore_ascii_case(key)
+            {
+                *line = Line::entry(new, &value.clone());
+                return true;
+            }
+        }
+        false
+    }
+
     /// Takes a key out of a section. Returns whether it was there.
     pub fn remove(&mut self, section: &str, key: &str) -> bool {
         let Some((start, end)) = self.section_range(section) else {
@@ -264,6 +281,16 @@ mod tests {
         assert_eq!(ini.entries("Map"), [("W", "3"), ("H", "4")]);
         ini.set_entries("Units", &[]);
         assert_eq!(ini.sections(), ["Basic", "MAP"]);
+    }
+
+    #[test]
+    fn a_renamed_entry_keeps_its_place_and_value() {
+        let mut ini = IniDoc::parse(FILE);
+        assert!(ini.rename("Basic", "name", "Title"));
+        assert!(!ini.rename("Basic", "Name", "Title"));
+        assert!(!ini.rename("Nowhere", "Name", "Title"));
+        assert_eq!(ini.get("Basic", "Title"), Some("The First"));
+        assert_eq!(ini.entries("Basic")[0].0, "Title");
     }
 
     #[test]

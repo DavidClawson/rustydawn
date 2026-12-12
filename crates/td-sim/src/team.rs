@@ -36,7 +36,7 @@ const STRAY_DISTANCE: i32 = 2;
 pub const TEAMTYPE_MAX: usize = 60;
 
 /// The most kinds of member a team type lists (C++ `MAX_TEAM_CLASSCOUNT`).
-const MAX_TEAM_CLASSCOUNT: usize = 5;
+pub const MAX_TEAM_CLASSCOUNT: usize = 5;
 
 /// A team's mission, in the order of the original's `TeamMissionType`.
 ///
@@ -58,7 +58,7 @@ pub enum TeamMission {
 }
 
 impl TeamMission {
-    const ALL: [TeamMission; 12] = [
+    pub const ALL: [TeamMission; 12] = [
         TeamMission::AttackBase,
         TeamMission::AttackUnits,
         TeamMission::AttackCivilians,
@@ -113,7 +113,7 @@ pub enum MemberType {
 impl MemberType {
     /// The type named, looked up as soldiers, then vehicles, then aircraft,
     /// a later match winning.
-    fn from_name(name: &str) -> Option<MemberType> {
+    pub fn from_name(name: &str) -> Option<MemberType> {
         let mut found = InfantryType::from_name(name).map(MemberType::Infantry);
         if let Some(u) = UnitType::from_name(name) {
             found = Some(MemberType::Unit(u));
@@ -122,6 +122,14 @@ impl MemberType {
             found = Some(MemberType::Aircraft(a));
         }
         found
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            MemberType::Infantry(t) => t.name,
+            MemberType::Unit(t) => t.name,
+            MemberType::Aircraft(t) => t.name,
+        }
     }
 }
 
@@ -193,6 +201,44 @@ impl TeamType {
         }
     }
 
+    /// A team type as a scenario has it: its name and its line.
+    pub fn from_line(name: &str, entry: &str) -> Self {
+        let mut team = Self::new(name);
+        team.fill_in(entry);
+        team
+    }
+
+    /// The team type's line, as the original writes it.
+    ///
+    /// port: TEAMTYPE.CPP TeamTypeClass::Write_INI
+    pub fn to_line(&self) -> String {
+        let flag = |b: bool| if b { "1" } else { "0" }.to_string();
+        let mut parts = vec![
+            self.house.map_or("None", House::ini_name).to_string(),
+            flag(self.is_round_about),
+            flag(self.is_learning),
+            flag(self.is_suicide),
+            flag(self.is_autocreate),
+            flag(self.is_mercenary),
+            self.recruit_priority.to_string(),
+            self.max_allowed.to_string(),
+            self.init_num.to_string(),
+            self.fear.to_string(),
+            self.members.len().to_string(),
+        ];
+        for (member, count) in &self.members {
+            parts.push(format!("{}:{count}", member.name()));
+        }
+        parts.push(self.missions.len().to_string());
+        for step in &self.missions {
+            let name = step.mission.map_or("None", TeamMission::name);
+            parts.push(format!("{name}:{}", step.argument));
+        }
+        parts.push(flag(self.is_reinforcable));
+        parts.push(flag(self.is_prebuilt));
+        parts.join(",")
+    }
+
     /// Fills in a team type from its `[TeamTypes]` line:
     /// `HOUSE,roundabout,learning,suicide,autocreate,mercenary,priority,
     /// max,initnum,fear,N,TYPE:count...,M,MISSION:argument...,reinforcable,
@@ -250,8 +296,7 @@ impl TeamType {
 pub fn read_ini(ini: &Profile, world: &mut World) {
     for key in ini.entries("TeamTypes") {
         let value = ini.string("TeamTypes", &key, 499).unwrap_or_default();
-        let mut team = TeamType::new(&key);
-        team.fill_in(&value);
+        let team = TeamType::from_line(&key, &value);
         if world.team_types.alloc(team).is_err() {
             break;
         }

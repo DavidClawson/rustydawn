@@ -219,11 +219,11 @@ pub fn spot_at(x: i32, y: i32) -> u8 {
 }
 
 impl MapDoc {
-    fn cell_of(&self, x: i32, y: i32) -> i32 {
+    pub(crate) fn cell_of(&self, x: i32, y: i32) -> i32 {
         y * self.size().0 + x
     }
 
-    fn on_map(&self, x: i32, y: i32) -> bool {
+    pub(crate) fn on_map(&self, x: i32, y: i32) -> bool {
         let (w, h) = self.size();
         (0..w).contains(&x) && (0..h).contains(&y)
     }
@@ -542,7 +542,7 @@ impl MapDoc {
     }
 
     /// Changes fields of a thing's line, leaving the others.
-    fn set_fields(&mut self, kind: Kind, key: &str, changes: &[(usize, String)]) {
+    pub(crate) fn set_fields(&mut self, kind: Kind, key: &str, changes: &[(usize, String)]) {
         let Some(value) = self.ini().get(kind.section(), key) else {
             return;
         };

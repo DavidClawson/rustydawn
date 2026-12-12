@@ -10,6 +10,11 @@
 //! what's selected, Delete takes it off the map. `E` takes the eraser, `I`
 //! takes what's under the mouse as the brush, `B` and a drag sets the
 //! playable area. The view moves and zooms as in the game.
+//!
+//! The triggers, teams and mission have pages of text in the panel instead
+//! (see [`td_assets::editor_form`]), some of it typed; while it is, the
+//! keys are letters. With a trigger's or a team's page open, the left
+//! button on the map puts the trigger on things or sends the team there.
 
 use std::path::{Path, PathBuf};
 
@@ -17,6 +22,8 @@ use anyhow::Result;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{ClearColorConfig, Viewport};
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key as LogicalKey, KeyboardInput};
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -24,11 +31,13 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{PrimaryWindow, WindowCloseRequested};
 use td_assets::GameData;
 use td_assets::editor::{Edit, MapDoc, Stroke};
+use td_assets::editor_form::Key;
 use td_assets::editor_objects::{Kind, Settings, spot_at};
 use td_assets::editor_panel::{
-    self, Action, Brush, ERASER, Panel, Preview, brush_cells, brush_of, label_rgba, preview,
+    self, Action, Brush, ERASER, Group, Panel, Preview, brush_cells, brush_of, label_rgba, preview,
     thing_cells, waypoint_name,
 };
+use td_assets::editor_script::HOLDERS;
 use td_assets::scenario_map::{CELL_PIXELS, TheaterArt};
 use td_assets::ui::{Canvas, UiArt};
 use td_data::{TEMPLATE_NONE, Theater};
@@ -79,6 +88,9 @@ pub struct Editor {
     grab: Option<((i32, i32), Spot)>,
     /// The stroke being painted, while the button is held.
     stroke: Option<Stroke>,
+    /// Putting a trigger on cells (or taking it off), while the button is
+    /// held.
+    linking: Option<bool>,
     /// Setting the playable area: the corner the drag started at.
     corner: Option<(i32, i32)>,
     /// The document changed since the map was last loaded from it.
@@ -167,6 +179,7 @@ impl Editor {
             hover: None,
             grab: None,
             stroke: None,
+            linking: None,
             corner: None,
             stale: false,
             redraw: true,
@@ -178,6 +191,11 @@ impl Editor {
             recording,
         };
         Ok((editor, game))
+    }
+
+    /// The keys are letters for a page of the panel.
+    pub fn is_typing(&self) -> bool {
+        self.panel.form.is_typing()
     }
 
     fn say(&mut self, message: impl Into<String>) {
@@ -195,10 +213,49 @@ impl Editor {
         self.redraw = true;
     }
 
+    /// A change that may have failed: shows why.
+    fn tried(&mut self, done: Result<bool>) {
+        match done {
+            Ok(changed) => self.changed(changed),
+            Err(e) => self.say(format!("{e:#}")),
+        }
+    }
+
+    /// A press on the map with one of the triggers', teams' and mission's
+    /// pages open: puts the open trigger on what's there, or sends the open
+    /// team there.
+    fn link(&mut self, (cell, spot): Spot, first: bool) {
+        if first {
+            let done = self.panel.form.finish(&mut self.doc);
+            self.tried(done);
+            self.linking = None;
+            self.stroke = None;
+            self.doc.begin_step();
+        }
+        if let Some(name) = self.panel.form.trigger().map(str::to_string) {
+            if first || self.linking.is_some() {
+                // Every cell on the way, however fast the mouse goes.
+                for cell in Stroke::go_on(&mut self.stroke, (1, 1), cell) {
+                    let done = self.doc.link(&name, cell, spot, &mut self.linking);
+                    self.tried(done);
+                }
+            }
+        } else if let Some(name) = self.panel.form.team().map(str::to_string)
+            && first
+        {
+            let done = self.doc.add_stop(&name, cell);
+            self.tried(done);
+        }
+    }
+
     /// The left button pressed on the map (`first`), or the mouse moved
     /// with it held.
     fn brush(&mut self, art: &TheaterArt, (cell, spot): Spot, first: bool) {
         let brush = self.panel.brush;
+        if brush == Brush::Link {
+            self.link((cell, spot), first);
+            return;
+        }
         let kind = self.panel.group.kind();
         if first && let Some(kind) = kind.filter(|k| !k.is_painted()) {
             // On a thing of this kind: select it, and hold on to it.
@@ -247,6 +304,7 @@ impl Editor {
                 }
             }
             // The rest one at a time: pressed, not dragged.
+            Brush::Link => {}
             Brush::Thing(..) | Brush::Waypoint(_) => {
                 let (kind, name) = match brush {
                     Brush::Thing(kind, name) => (kind, name.to_string()),
@@ -332,6 +390,7 @@ impl Editor {
 
     /// After an undo or redo: what was selected may be gone, or changed.
     fn look_again(&mut self) {
+        self.panel.form.look_again(&self.doc);
         if let Some((kind, key)) = &self.panel.selected {
             match self.doc.thing_with(*kind, key) {
                 Some(thing) if kind.is_owned() => self.panel.settings = thing.settings,
@@ -393,7 +452,10 @@ impl Editor {
                 self.say("There's nobody on the map to play.");
             }
             Action::Play => match self.play() {
-                Ok(()) => self.say("Playing in another window."),
+                Ok(()) if self.doc.problems().is_empty() => {
+                    self.say("Playing in another window.");
+                }
+                Ok(()) => self.say("Playing. Mission says what's still to do."),
                 Err(e) => {
                     error!("{e:#}");
                     self.say("Can't play it. See the log.");
@@ -575,8 +637,33 @@ fn layout(
     transform.translation = Vec3::new(size.x / 2.0 - width, size.y / 2.0, 0.0);
 }
 
-fn keys(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut editor: ResMut<Editor>) {
+fn keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut typed: MessageReader<KeyboardInput>,
+    game: Res<Game>,
+    mut editor: ResMut<Editor>,
+) {
     let held = |pair: [KeyCode; 2]| keys.any_pressed(pair);
+    // Typing on a page: the keys are letters.
+    if editor.panel.form.is_typing() {
+        let editor = &mut *editor;
+        for event in typed.read().filter(|e| e.state == ButtonState::Pressed) {
+            let letters: Vec<Key> = match &event.logical_key {
+                LogicalKey::Backspace => vec![Key::Backspace],
+                LogicalKey::Enter => vec![Key::Enter],
+                LogicalKey::Escape => vec![Key::Escape],
+                LogicalKey::Space => vec![Key::Char(' ')],
+                LogicalKey::Character(s) => s.chars().map(Key::Char).collect(),
+                _ => Vec::new(),
+            };
+            for key in letters {
+                let done = editor.panel.form.key(&mut editor.doc, key);
+                editor.tried(done);
+            }
+        }
+        return;
+    }
+    typed.clear();
     if held([KeyCode::ControlLeft, KeyCode::ControlRight]) {
         let shift = held([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
         if keys.just_pressed(KeyCode::KeyZ) {
@@ -642,6 +729,7 @@ fn mouse(
     if !buttons.pressed(MouseButton::Left) {
         editor.stroke = None;
         editor.grab = None;
+        editor.linking = None;
         // The drag over the playable area ends where the mouse is now; let
         // go off the map, it's given up.
         if let Some(area) = cell.and_then(|to| editor.area(to)) {
@@ -661,6 +749,15 @@ fn mouse(
         let one_cell = buttons.just_pressed(MouseButton::Right);
         if one_cell || buttons.just_pressed(MouseButton::Left) {
             editor.redraw = true;
+            if !one_cell
+                && let Some(done) = editor.panel.press_form(&mut editor.doc, &editor.ui, (x, y))
+            {
+                editor.tried(done);
+                return;
+            }
+            // Pressing anything else ends what was being typed.
+            let done = editor.panel.form.finish(&mut editor.doc);
+            editor.tried(done);
             if let Some(action) = editor.panel.press(&game.art, x, y, one_cell) {
                 editor.act(action, &game.world);
             }
@@ -670,7 +767,9 @@ fn mouse(
                 MouseScrollUnit::Line => scroll.delta.y * SCROLL_STEP,
                 MouseScrollUnit::Pixel => scroll.delta.y / editor.scale,
             };
-            editor.panel.scroll(&game.art, -by as i32);
+            editor
+                .panel
+                .scroll(&game.art, &editor.ui, &editor.doc, -by as i32);
             editor.redraw = true;
         }
         return;
@@ -837,6 +936,7 @@ fn outlines(
             Color::srgb(0.4, 1.0, 0.4),
         );
     }
+    script_outlines(&editor, whole, size, &mut gizmos);
     // Above, below, left and right of it.
     let sides = [
         (Vec2::ZERO, Vec2::new(size.x, lo.y)),
@@ -853,7 +953,74 @@ fn outlines(
     }
 }
 
-/// Labels the waypoints, at their cells' top-left corners.
+/// What the open trigger is on, and the way the open team goes.
+fn script_outlines(editor: &Editor, whole: &MapBounds, size: Vec2, gizmos: &mut Gizmos) {
+    let cell = CELL_PIXELS as f32;
+    let doc = &editor.doc;
+    let color = Color::srgb(0.4, 1.0, 0.4);
+    if let Some(name) = editor.panel.form.trigger() {
+        let things = doc.holders(name).into_iter().filter_map(|(kind, key)| {
+            let t = doc.thing_with(kind, &key)?;
+            let ((dx, dy), across) = thing_cells(kind, &t.name);
+            Some(((t.x + dx, t.y + dy), across))
+        });
+        let cells = doc.cells_with(name).into_iter().map(|c| (c, (1, 1)));
+        for ((x, y), (w, h)) in things.chain(cells) {
+            let across = Vec2::new(w as f32, h as f32) * cell;
+            let lo = Vec2::new(x as f32, y as f32) * cell;
+            gizmos.rect_2d(
+                Isometry2d::from_translation(world_at(lo + across / 2.0, whole, size)),
+                across,
+                color,
+            );
+        }
+    }
+    if let Some(name) = editor.panel.form.team() {
+        let middle = |(x, y): (i32, i32)| {
+            let at = (Vec2::new(x as f32, y as f32) + 0.5) * cell;
+            world_at(at, whole, size)
+        };
+        for leg in doc.route(name).windows(2).filter(|w| w[0] != w[1]) {
+            gizmos.arrow_2d(middle(leg[0]), middle(leg[1]), color);
+        }
+    }
+}
+
+/// What to label on the map: the waypoints, and with the triggers' pages
+/// open, what they're on (a stretch of cells once, at its top left).
+fn to_label(editor: &Editor) -> Vec<(String, i32, i32)> {
+    let doc = &editor.doc;
+    let mut labels: Vec<(String, i32, i32)> = doc
+        .things(Kind::Waypoint)
+        .into_iter()
+        .map(|t| {
+            (
+                t.name.parse().map(waypoint_name).unwrap_or_default(),
+                t.x,
+                t.y,
+            )
+        })
+        .collect();
+    if editor.panel.group == Group::Triggers {
+        for kind in HOLDERS {
+            for t in doc.things(kind) {
+                if let Some(name) = doc.trigger_on(kind, &t.key) {
+                    labels.push((name, t.x, t.y));
+                }
+            }
+        }
+        let cells = doc.cell_triggers();
+        let has = |name: &str, x: i32, y: i32| cells.contains(&(x, y, name.to_string()));
+        for (x, y, name) in &cells {
+            if !has(name, x - 1, *y) && !has(name, *x, y - 1) {
+                labels.push((name.clone(), *x, *y));
+            }
+        }
+    }
+    labels
+}
+
+/// Labels the waypoints and triggers, at their cells' top-left corners.
 fn labels(
     mut commands: Commands,
     editor: Res<Editor>,
@@ -863,12 +1030,10 @@ fn labels(
     old: Query<Entity, With<Label>>,
     mut shown: Local<Vec<(String, i32, i32)>>,
 ) {
-    let now: Vec<(String, i32, i32)> = editor
-        .doc
-        .things(Kind::Waypoint)
-        .into_iter()
-        .map(|t| (t.name, t.x, t.y))
-        .collect();
+    if !editor.is_changed() {
+        return;
+    }
+    let now = to_label(&editor);
     if *shown == now {
         return;
     }
@@ -876,8 +1041,7 @@ fn labels(
         commands.entity(label).despawn();
     }
     for (i, (name, x, y)) in now.iter().enumerate() {
-        let name = name.parse().map(waypoint_name).unwrap_or_default();
-        let (w, h, rgba) = label_rgba(&editor.ui, &game.art, &name);
+        let (w, h, rgba) = label_rgba(&editor.ui, &game.art, name);
         let mut image = blank(w, h);
         image.data = Some(rgba);
         // Two at the same cell go one under the other.
@@ -943,7 +1107,7 @@ fn ghost(
         size,
         Color::WHITE,
     );
-    if there.is_some() || brush == ERASER {
+    if there.is_some() || brush == ERASER || brush == Brush::Link {
         return;
     }
     let is_soldier = matches!(brush, Brush::Thing(Kind::Soldier, _));

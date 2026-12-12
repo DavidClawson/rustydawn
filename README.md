@@ -84,11 +84,16 @@ from your install (so it needs the Remaster, not only its classic files);
 anything it has no HD art for yet is drawn in the classic art.
 `--edit MYMAP.INI` opens the map editor instead. The panel's groups (click
 the group's name for all of them) have terrain, trees, Tiberium and walls,
-buildings, vehicles, soldiers and waypoints. The left button paints terrain,
+buildings, vehicles, soldiers and waypoints, and pages for the triggers, the
+teams and the mission's own settings. The left button paints terrain,
 Tiberium and walls, and puts the rest down one by one; pressed on a thing of
 the group shown, it selects it, and drags it. The panel's buttons set whose
 a thing is, the way it faces (`R` turns it), its health and its orders;
-Delete takes it off. `E` erases, `I` picks up what's under the mouse (the
+Delete takes it off. On the pages, click what's bright to change it: pick
+from the list that opens, or type (Enter when done, Escape to leave it). With
+a trigger open, click things on the map (or paint cells) to put it on them;
+with a team open, click where it should go. The Mission page also says what's
+still missing, such as a way to win. `E` erases, `I` picks up what's under the mouse (the
 right button in the panel takes one cell of a terrain piece), `B` and a drag
 sets the playable area, Ctrl+Z, Ctrl+Y and Ctrl+S undo, redo and save, and
 Play tries the map out. A file that isn't there starts as a new map

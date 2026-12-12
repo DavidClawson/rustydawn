@@ -9,6 +9,8 @@ use td_assets::editor_objects::Kind;
 use td_assets::scenario_map::{CELL_PIXELS, TheaterArt, load_map, render_map};
 use td_data::Theater;
 use td_sim::coord::coord_cell;
+use td_sim::team::TeamType;
+use td_sim::trigger::TriggerLine;
 use td_sim::world::World;
 
 use crate::shapes::write_png;
@@ -70,7 +72,7 @@ pub fn png(
 }
 
 /// Loads every template in every theater, and every scenario map in the archives.
-pub fn check(data: &mut GameData) -> Result<()> {
+pub fn check(data: &mut GameData, list_problems: bool) -> Result<()> {
     for theater in [Theater::Desert, Theater::Temperate, Theater::Winter] {
         let art = TheaterArt::load(data, theater)?;
         let loaded = art.loaded();
@@ -92,6 +94,7 @@ pub fn check(data: &mut GameData) -> Result<()> {
     }
     let scenarios = scenario_names(data);
     let (mut ok, mut same, mut things) = (0, 0, 0);
+    let (mut triggers, mut teams, mut complaints) = (0, 0, 0);
     let (mut units, mut infantry, mut buildings) = (0, 0, 0);
     for s in &scenarios {
         match load_map(data, s, 0) {
@@ -110,6 +113,30 @@ pub fn check(data: &mut GameData) -> Result<()> {
                     same += 1;
                 } else {
                     println!("{s}: the editor writes it back differently");
+                }
+                // Its triggers and teams, written anew, mean the same.
+                for name in doc.triggers() {
+                    triggers += 1;
+                    if let Some(line) = doc.trigger(&name)
+                        && TriggerLine::parse(&line.to_line()) != line
+                    {
+                        println!("{s}: trigger {name} changes when it's written");
+                    }
+                }
+                for name in doc.teams() {
+                    teams += 1;
+                    if let Some(team) = doc.team(&name)
+                        && TeamType::from_line(&name, &team.to_line()) != team
+                    {
+                        println!("{s}: team {name} changes when it's written");
+                    }
+                }
+                let problems = doc.problems();
+                complaints += problems.len();
+                if list_problems {
+                    for p in problems {
+                        println!("{s}: {p}");
+                    }
                 }
                 // And it sees the things on it that the game does.
                 for (kind, editor, game) in things_in_both(&doc, &map) {
@@ -138,6 +165,10 @@ pub fn check(data: &mut GameData) -> Result<()> {
         scenarios.len()
     );
     println!("{same} of them are the same after the editor opens and writes them");
+    println!(
+        "{triggers} triggers and {teams} teams read and written; the editor finds \
+         {complaints} things wrong with the missions"
+    );
     println!("{things} units, soldiers, buildings and trees on them compared with the editor's");
     Ok(())
 }

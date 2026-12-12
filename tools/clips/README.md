@@ -27,6 +27,8 @@ and put together with ffmpeg.
 [`EDITOR-BASES.TXT`](EDITOR-BASES.TXT) is another script for the editor: two
 bases and a village, which made the test map
 [`../oracle/scenarios/EDITOR.INI`](../oracle/scenarios/EDITOR.INI).
+[`EDITOR-MISSION.TXT`](EDITOR-MISSION.TXT) adds triggers and teams, and made
+[`../oracle/scenarios/MISSION.INI`](../oracle/scenarios/MISSION.INI).
 
 GIF holds 256 colours at most, so the smooth light is reduced to a palette
 picked for each clip.

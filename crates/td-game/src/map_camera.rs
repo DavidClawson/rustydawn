@@ -118,6 +118,7 @@ fn set_scale(projection: &mut Projection, scale: f32) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn zoom(
     scroll: Res<AccumulatedMouseScroll>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -126,7 +127,9 @@ fn zoom(
     window: Single<&Window, With<PrimaryWindow>>,
     map_view: Res<MapView>,
     camera: Single<(&Camera, &GlobalTransform, &mut Transform, &mut Projection), With<MapCamera>>,
+    editor: Option<Res<crate::editor::Editor>>,
 ) {
+    let typing = editor.is_some_and(|e| e.is_typing());
     // The wheel zooms over the map (over the sidebar it scrolls a strip).
     if map_view.over(&window) {
         *pending += match scroll.unit {
@@ -142,13 +145,13 @@ fn zoom(
         step -= 1;
         *pending = 0.0;
     }
-    if keys.any_just_pressed([KeyCode::Equal, KeyCode::NumpadAdd]) {
+    if !typing && keys.any_just_pressed([KeyCode::Equal, KeyCode::NumpadAdd]) {
         step += 1;
     }
-    if keys.any_just_pressed([KeyCode::Minus, KeyCode::NumpadSubtract]) {
+    if !typing && keys.any_just_pressed([KeyCode::Minus, KeyCode::NumpadSubtract]) {
         step -= 1;
     }
-    let target = if keys.just_pressed(KeyCode::Digit0) {
+    let target = if !typing && keys.just_pressed(KeyCode::Digit0) {
         DEFAULT_ZOOM
     } else {
         (zoom.0 as i32 + step).clamp(0, ZOOMS.len() as i32 - 1) as usize
@@ -182,9 +185,11 @@ fn pan(
     mut transform: Single<&mut Transform, With<MapCamera>>,
     editor: Option<Res<crate::editor::Editor>>,
 ) {
-    // In the map editor, Ctrl and a letter is a command (Ctrl+S saves).
-    let command =
-        editor.is_some() && keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+    // In the map editor, Ctrl and a letter is a command (Ctrl+S saves), and
+    // letters may be for what's being typed.
+    let command = editor.is_some_and(|e| {
+        e.is_typing() || keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
+    });
     let scale = scale_for(zoom.0);
     let mut dir = Vec2::ZERO;
     for (keys_for, d) in [

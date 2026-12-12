@@ -1,8 +1,10 @@
 //! The map editor's panel, beside the map where the game has its sidebar:
 //! buttons, what there is to put on the map (a group at a time, drawn as
-//! it'll look there), and what's under the mouse. It's drawn as
+//! it'll look there) or the pages for triggers, teams and the mission (see
+//! [`crate::editor_form`]), and what's under the mouse. It's drawn as
 //! the original draws its dialogs. Not in the original, of course.
 
+use anyhow::Result;
 use td_data::{
     BUILDINGS, BuildingType, INFANTRY, LandType, OVERLAYS, SMUDGES, TEMPLATE_CLEAR1, TEMPLATES,
     TERRAINS, TemplateType, UNITS,
@@ -13,7 +15,9 @@ use td_sim::mission::Mission;
 use td_sim::trigger::WAYPT_COUNT;
 
 use crate::editor::MapDoc;
+use crate::editor_form::{Form, Topic};
 use crate::editor_objects::{Kind, Settings, TIBERIUM, Thing, footprint};
+use crate::editor_script::HOLDERS;
 use crate::scenario_map::{CELL_PIXELS, Page, TheaterArt, render_view};
 use crate::ui::{BoxStyle, Canvas, GREEN_BRIGHT, Text, UiArt, draw_box, green_text, text_button};
 
@@ -48,10 +52,13 @@ pub enum Group {
     Vehicles,
     Soldiers,
     Waypoints,
+    Triggers,
+    Teams,
+    Mission,
 }
 
 impl Group {
-    pub const ALL: [Group; 13] = [
+    pub const ALL: [Group; 16] = [
         Group::Ground,
         Group::Shore,
         Group::River,
@@ -65,6 +72,9 @@ impl Group {
         Group::Vehicles,
         Group::Soldiers,
         Group::Waypoints,
+        Group::Triggers,
+        Group::Teams,
+        Group::Mission,
     ];
 
     fn name(self) -> &'static str {
@@ -82,6 +92,9 @@ impl Group {
             Group::Vehicles => "Vehicles",
             Group::Soldiers => "Soldiers",
             Group::Waypoints => "Waypoints",
+            Group::Triggers => "Triggers",
+            Group::Teams => "Teams",
+            Group::Mission => "Mission",
         }
     }
 
@@ -108,6 +121,7 @@ impl Group {
     pub fn kind(self) -> Option<Kind> {
         match self {
             Group::Ground | Group::Shore | Group::River | Group::Cliffs | Group::Roads => None,
+            Group::Triggers | Group::Teams | Group::Mission => None,
             Group::Trees => Some(Kind::Terrain),
             Group::Overlays => Some(Kind::Overlay),
             Group::Craters => Some(Kind::Smudge),
@@ -118,6 +132,16 @@ impl Group {
         }
     }
 
+    /// The pages the group has instead of things to put down.
+    pub fn topic(self) -> Option<Topic> {
+        match self {
+            Group::Triggers => Some(Topic::Triggers),
+            Group::Teams => Some(Topic::Teams),
+            Group::Mission => Some(Topic::Mission),
+            _ => None,
+        }
+    }
+
     /// The group a brush is in, unless it's an eraser, which is in several.
     fn of_brush(brush: Brush) -> Option<Group> {
         Some(match brush {
@@ -125,7 +149,7 @@ impl Group {
             Brush::Thing(Kind::Building, name) if is_village(name) => Group::Village,
             Brush::Thing(kind, _) => Group::ALL.into_iter().find(|g| g.kind() == Some(kind))?,
             Brush::Waypoint(_) => Group::Waypoints,
-            Brush::Remove(_) => return None,
+            Brush::Remove(_) | Brush::Link => return None,
         })
     }
 
@@ -194,6 +218,8 @@ pub enum Brush {
     Waypoint(u8),
     /// Takes things of a kind off.
     Remove(Kind),
+    /// Puts the open trigger on things, or sends the open team places.
+    Link,
 }
 
 /// Clear ground.
@@ -203,7 +229,7 @@ pub const ERASER: Brush = Brush::Terrain {
 };
 
 /// The houses the panel offers, the orders, and how damaged.
-const HOUSES: [(House, &str); 4] = [
+pub(crate) const HOUSES: [(House, &str); 4] = [
     (House::Good, "GDI"),
     (House::Bad, "Nod"),
     (House::Neutral, "Neutral"),
@@ -220,6 +246,13 @@ const ORDERS: [Mission; 7] = [
 ];
 const STRENGTHS: [u16; 4] = [256, 192, 128, 64];
 const FACINGS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+pub(crate) fn house_name(house: House) -> &'static str {
+    HOUSES
+        .iter()
+        .find(|(h, _)| *h == house)
+        .map_or(house.ini_name(), |(_, name)| name)
+}
 
 /// The next of a few choices; the first, after one that isn't among them.
 fn next<T: PartialEq + Copy>(choices: &[T], now: T) -> T {
@@ -279,6 +312,8 @@ pub struct Panel {
     pub name: String,
     /// What was last done, or went wrong.
     pub message: String,
+    /// The triggers', teams' and mission's pages.
+    pub form: Form,
 }
 
 impl Panel {
@@ -294,6 +329,7 @@ impl Panel {
             height: 400,
             name,
             message: String::new(),
+            form: Form::default(),
         }
     }
 
@@ -335,7 +371,18 @@ impl Panel {
     }
 
     /// Scrolls the list (down, if `by` is positive), as far as it goes.
-    pub fn scroll(&mut self, art: &TheaterArt, by: i32) {
+    pub fn scroll(&mut self, art: &TheaterArt, ui: &UiArt, doc: &MapDoc, by: i32) {
+        if self.group.topic().is_some() {
+            if !self.menu {
+                let size = (LIST_W, self.list_height() - 4);
+                self.form.scroll(doc, ui, size, by);
+            }
+            return;
+        }
+        self.scroll_list(art, by);
+    }
+
+    fn scroll_list(&mut self, art: &TheaterArt, by: i32) {
         let entries = &self.list(art).entries;
         let bottom = entries.iter().map(|e| e.y + e.h).max().unwrap_or(0);
         let most = (bottom + 4 - self.list_height()).max(0);
@@ -348,13 +395,20 @@ impl Panel {
             self.scroll = 0;
             self.selected = None;
             self.brush = self.eraser();
+            if let Some(topic) = group.topic() {
+                self.form.turn_to(topic);
+            }
         }
         self.menu = false;
     }
 
     /// The group's eraser.
     pub fn eraser(&self) -> Brush {
-        self.group.kind().map_or(ERASER, Brush::Remove)
+        match (self.group.topic(), self.group.kind()) {
+            (Some(_), _) => Brush::Link,
+            (None, Some(kind)) => Brush::Remove(kind),
+            (None, None) => ERASER,
+        }
     }
 
     /// Takes up the group's eraser.
@@ -378,7 +432,7 @@ impl Panel {
             && (e.y < self.scroll || e.y + e.h > self.scroll + self.list_height())
         {
             self.scroll = 0;
-            self.scroll(art, e.y);
+            self.scroll_list(art, e.y);
         }
     }
 
@@ -421,7 +475,7 @@ impl Panel {
         let half = (WIDTH - 2 * MARGIN - 2) / 2;
         let at = |col: i32, w: i32, r: i32| (MARGIN + col * (w + 2), row(r), w, BUTTON_H);
         let action = |a| Button::Action(a);
-        let erasing = self.brush == self.eraser();
+        let erasing = self.brush == self.eraser() && self.group.topic().is_none();
         let mut buttons = vec![
             (action(Action::Undo), at(0, third, 0), "Undo", false),
             (action(Action::Redo), at(1, third, 0), "Redo", false),
@@ -447,10 +501,7 @@ impl Panel {
         .collect::<Vec<_>>();
         if self.group.kind().is_some_and(Kind::is_owned) {
             let s = self.settings;
-            let house = HOUSES
-                .iter()
-                .find(|(h, _)| *h == s.house)
-                .map_or(s.house.ini_name(), |(_, name)| name);
+            let house = house_name(s.house);
             let facing = FACINGS[(usize::from(s.dir) + 16) / 32 % 8];
             let health = u32::from(s.strength) * 100 / 256;
             buttons.extend([
@@ -480,6 +531,23 @@ impl Panel {
         buttons
     }
 
+    /// A press on the pages' part of the panel, if that's where (x, y) is
+    /// and they're shown. Returns whether the document changed, or what's
+    /// wrong with what was typed.
+    pub fn press_form(
+        &mut self,
+        doc: &mut MapDoc,
+        ui: &UiArt,
+        (x, y): (i32, i32),
+    ) -> Option<Result<bool>> {
+        let top = self.list_top();
+        let inside = (top..top + self.list_height()).contains(&y);
+        (inside && !self.menu && self.group.topic().is_some()).then(|| {
+            self.form
+                .press(doc, ui, LIST_W, (x - MARGIN - 2, y - top - 2))
+        })
+    }
+
     /// A press on the panel at (x, y). The left button takes a whole piece,
     /// the right (`one_cell`) the one cell of it pressed.
     pub fn press(&mut self, art: &TheaterArt, x: i32, y: i32, one_cell: bool) -> Option<Action> {
@@ -501,6 +569,9 @@ impl Panel {
             if let Some(&group) = usize::try_from(at).ok().and_then(|i| Group::ALL.get(i)) {
                 self.turn_to(group);
             }
+            return None;
+        }
+        if self.group.topic().is_some() {
             return None;
         }
         let (x, y) = (x - MARGIN - 2, y - top - 2 + self.scroll);
@@ -591,7 +662,10 @@ impl Panel {
         for line in [
             self.brush_line(),
             hover.map_or(String::new(), |((x, y), spot)| {
-                hover_line(doc, self.group.kind(), x, y, spot)
+                let trigger = (self.group == Group::Triggers)
+                    .then(|| trigger_line(doc, x, y, spot))
+                    .flatten();
+                trigger.unwrap_or_else(|| hover_line(doc, self.group.kind(), x, y, spot))
             }),
             self.message.clone(),
         ] {
@@ -622,6 +696,8 @@ impl Panel {
                 let y = MENU_TOP + i as i32 * MENU_ROW;
                 list.print(style, group.name().as_bytes(), 4, y);
             }
+        } else if self.group.topic().is_some() {
+            self.form.draw(&mut list, doc, ui);
         } else {
             let (scroll, brush) = (self.scroll, self.brush);
             let List {
@@ -670,6 +746,8 @@ impl Panel {
             Brush::Thing(_, name) => name.to_string(),
             Brush::Waypoint(n) => format!("Waypoint {}", waypoint_name(n)),
             Brush::Remove(_) => "Click on what to take off".to_string(),
+            Brush::Link if self.form.is_typing() => "Enter when done".to_string(),
+            Brush::Link => String::new(),
         }
     }
 }
@@ -949,7 +1027,7 @@ pub fn preview(art: &TheaterArt, brush: Brush, spot: u8, settings: &Settings) ->
     match brush {
         Brush::Terrain { template, icon } => terrain_preview(art, template, icon),
         Brush::Thing(kind, name) => thing_preview(art, kind, name, spot, settings),
-        Brush::Waypoint(_) | Brush::Remove(_) => None,
+        Brush::Waypoint(_) | Brush::Remove(_) | Brush::Link => None,
     }
 }
 
@@ -1078,12 +1156,21 @@ fn hover_line(doc: &MapDoc, kind: Option<Kind>, x: i32, y: i32, spot: u8) -> Str
     }
 }
 
+/// The trigger at a cell: a thing's there, or the cell's.
+fn trigger_line(doc: &MapDoc, x: i32, y: i32, spot: u8) -> Option<String> {
+    let on_thing = HOLDERS.into_iter().find_map(|k| {
+        let t = doc.thing_at(k, x, y, spot)?;
+        Some(format!("{}: {}", t.name, doc.trigger_on(k, &t.key)?))
+    });
+    on_thing.or_else(|| Some(format!("{x},{y}: {}", doc.cell_trigger(x, y)?)))
+}
+
 fn land_name(land: LandType) -> String {
     format!("{land:?}").to_lowercase()
 }
 
 /// Splits a line at its spaces into parts that fit.
-fn wrap(line: &str, fits: impl Fn(&str) -> bool) -> Vec<String> {
+pub(crate) fn wrap(line: &str, fits: impl Fn(&str) -> bool) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
     for word in line.split_whitespace() {
         if let Some(last) = parts.last_mut() {

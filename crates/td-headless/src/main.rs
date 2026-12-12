@@ -300,7 +300,11 @@ enum MapCommand {
     },
     /// Load every template icon set and every scenario map in the game data,
     /// and check that the map editor writes each map back unchanged.
-    Check,
+    Check {
+        /// List what the map editor finds wrong with the missions.
+        #[arg(long)]
+        problems: bool,
+    },
     /// Change a map as the map editor does, without its window, and save it
     /// as an `.INI` and a `.BIN`: `map edit POND.INI --script pond.txt`. A
     /// file that isn't there starts as a new map.
@@ -438,7 +442,7 @@ fn main() -> Result<()> {
                     scale,
                     &out,
                 ),
-                MapCommand::Check => terrain::check(&mut data),
+                MapCommand::Check { problems } => terrain::check(&mut data, problems),
                 MapCommand::Edit {
                     file,
                     from,

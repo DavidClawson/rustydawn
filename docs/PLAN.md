@@ -2351,8 +2351,27 @@ are parked in `docs/IDEAS.md` until one is taken up.
     the two the original changes by name (`map check`). `EDITOR.INI`, two
     bases and a village made by the editor from a script, plays the same in
     the real game for 3,000 ticks.
-  - Next: triggers and teams, and the house's and mission's own settings
-    (credits, who the player is, what can be built); then a first mission.
+- **The map editor, triggers, teams and the mission (2026-12-11):** a map
+  can now be won and lost (td-assets `editor_script`, and `editor_form` for
+  the panel's pages).
+  - A trigger or a team is its line of the INI, read and written by the sim
+    (`TriggerLine`, `TeamType::from_line`). Renaming or removing one changes
+    everything that names it: the things and cells it's on, and for a team
+    the triggers that call it.
+  - "Player Enters" is noticed by cells, and by a building only when it's
+    captured (as in the original), so the editor puts it only on those.
+  - The Mission page lists what's missing or can't work: no way to win or
+    lose, a trigger on nothing, a team with nobody in it or sent to a
+    waypoint that isn't there, or an action the game doesn't have yet (the
+    air strike, nuclear strike and ion cannon).
+  - Checked: the 1,042 triggers and 879 teams of the game data's 98 maps
+    mean the same after being written anew (`map check`; `--problems` lists
+    what the editor finds wrong with EA's own). `MISSION.INI`, made from a
+    script with a patrol, a raid, reinforcements and cells that set Nod
+    hunting, plays the same in the real game for 5,000 ticks. A map outside
+    the campaign ends after its score screen when won, and offers a replay
+    when lost.
+  - Next: a first mission of our own.
 - **Missions start at their home waypoint (2026-12-11):** td-game started
   each one looking at the middle of the map. The original puts its view's
   top-left corner at waypoint 26 (DISPLAY.CPP Read_INI), kept on the map;

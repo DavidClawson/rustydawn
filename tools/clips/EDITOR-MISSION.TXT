@@ -1,0 +1,63 @@
+# A little mission, for `td-game --edit` and `td-headless map edit` (see
+# README.md): triggers, teams and settings. It made the test map
+# ../oracle/scenarios/MISSION.INI.
+bounds 8 8 40 34
+set Basic Name The village
+set Basic BuildLevel 5
+set GoodGuy Credits 30
+set GoodGuy Edge West
+set BadGuy Credits 40
+set BadGuy Edge East
+set Briefing 1 Nod is gathering east of the village. Destroy them, and don't let
+set Briefing 2 them take the village on their way to you.
+waypoint 26 8 10
+waypoint 0 16 18
+waypoint 1 28 25
+waypoint 2 13 22
+waypoint 3 34 14
+tree T01 24 14
+tree TC01 26 33
+tree T05 20 30
+overlay TI 18 10 5 4
+overlay TI 34 34 5 4
+building GoodGuy FACT 10 12
+building GoodGuy NUKE 14 11
+building GoodGuy PROC 10 16
+building GoodGuy PYLE 15 14
+vehicle GoodGuy MTNK 19 18 64 256 Area Guard
+vehicle GoodGuy MTNK 19 20 64 256 Area Guard
+vehicle GoodGuy MTNK 20 19 64 256 Hunt
+soldier GoodGuy E1 18 19.1 64 256 Area Guard
+soldier GoodGuy E1 18 19.2 64 256 Area Guard
+building BadGuy FACT 42 28
+building BadGuy NUKE 45 24
+building BadGuy PROC 41 23
+building BadGuy HAND 42 34
+building BadGuy AFLD 42 18
+vehicle BadGuy LTNK 39 28 192
+vehicle BadGuy LTNK 39 30 192
+vehicle BadGuy BGGY 38 26 192
+soldier BadGuy E1 40 32.1 192
+soldier BadGuy E1 40 32.2 192
+soldier BadGuy E1 40 32.3 192
+soldier BadGuy E3 40 33.1 192
+building Neutral V01 28 22
+building Neutral V05 30 26
+soldier Neutral C1 29 24 128
+# The teams: a patrol through the village, a raid, and help for GDI.
+set TeamTypes patrol BadGuy,0,0,0,0,0,7,1,0,0,2,BGGY:1,LTNK:1,3,Move:3,Move:1,Loop:0,0,0
+set TeamTypes raid BadGuy,1,0,0,1,0,10,2,0,0,2,E1:3,E3:1,2,Move:1,Attack Base:20,0,0
+set TeamTypes help GoodGuy,0,0,0,0,0,7,1,0,0,2,MTNK:2,JEEP:1,2,Move:2,Guard:5,0,0
+# What sets them off.
+set Triggers win All Destr.,Win,0,BadGuy,None,0
+set Triggers lose All Destr.,Lose,0,GoodGuy,None,0
+set Triggers prod Time,Production,1,BadGuy,None,0
+set Triggers ptrl Time,Create Team,2,BadGuy,patrol,0
+set Triggers auto Time,Autocreate,10,BadGuy,None,0
+set Triggers help Time,Reinforce.,8,GoodGuy,help,0
+# Nod hunts once GDI comes near, or its power is hit.
+set Triggers near Player Enters,All to Hunt,0,GoodGuy,None,0
+set Triggers hit Attacked,Create Team,0,BadGuy,raid,0
+celltrigger near 34 8 1 34
+attach hit building 45 24
+attach hit building 42 34
