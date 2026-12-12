@@ -27,20 +27,20 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: Thermal sights](docs/DEVLOG.md#2026-12-11-thermal-sights)**
+**[2026-12-12: Drones](docs/DEVLOG.md#2026-12-12-drones)**
 
-[![By night, Nod's soldiers come over a river towards two Abrams, glowing white in the dim green of a thermal sight; then a flare goes up, the colours come back, and the tanks open fire](docs/devlog/2026-12-11-thermal.gif)](docs/DEVLOG.md#2026-12-11-thermal-sights)
+[![By night, two soldiers send up a small drone; in the round patch it sees, Nod's tanks and soldiers glow white. A second drone drops grenades on the riflemen, and a third flies into a tank, which starts to smoke](docs/devlog/2026-12-12-drones.gif)](docs/DEVLOG.md#2026-12-12-drones)
 
-Long Sight, an option that lets both sides see much further, a thermal sight
-for the Abrams, and a livelier Night Watch.
-Earlier the same day: Night Watch, a first mission of rustydawn's own, and
-the Abrams, the first unit the original never had; a tank battle made in the editor, its terrain,
-boarding transports and Orcas of your own, the Remastered art (`--art
-remastered`), a bigger screen, the hovercraft's passengers, suppression,
-force fire and what glows, Extras in the Options menu, shadows from flares,
-night rules, fog of war, flares, the night look and night vision, engineers
-capturing buildings, Game Controls, saving and loading, the graphics card
-drawing the map, both campaigns' endings, and the game's front.
+Two soldiers with a small drone: one kind looks, one flies into tanks, and one
+drops grenades.
+The same day: [the Remastered sidebar, and seven hours of
+music](docs/DEVLOG.md#2026-12-12-the-remastered-sidebar-and-seven-hours-of-music);
+[two armoured trucks, and mission
+kills](docs/DEVLOG.md#2026-12-12-two-armoured-trucks-and-mission-kills); and
+[Long Guns](docs/DEVLOG.md#2026-12-12-long-guns).
+Before that: thermal sights, and Night Watch, a first mission of rustydawn's
+own; the map editor; the Remastered art; nights, flares and fog of war; saving
+and loading; and both campaigns, from the title screen to the endings.
 [More in the dev log.](docs/DEVLOG.md)
 
 ## Building

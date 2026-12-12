@@ -11,6 +11,128 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-12: Drones
+
+![By night, two soldiers send up a small drone; in the round patch it sees, Nod's tanks and soldiers glow white. A second drone drops grenades on the riflemen, and a third flies into a tank, which starts to smoke](devlog/2026-12-12-drones.gif)
+
+Rocket soldiers lying in the dark, with sights that reach 12 cells, needed an
+answer. It's two soldiers with no weapons and a small drone: one throws it,
+the other flies it. Either side can train them from mission 5, with
+`--new-units`.
+
+There are three kinds, one in the air at a time. The recon drone goes up to 14
+cells away and shows what's below it, by day or night, through a thermal
+sight. The attack drone is for tanks: it flies into what it's sent at, or
+waits over open ground for the first vehicle to pass. The bomber is slow,
+carries four grenades and comes home for more. Press a key and click, and then
+every click flies it.
+
+Rifles and machine guns can bring a drone down. At first they never missed,
+and no drone got to where it was going. Now a shot from close by hits about
+one time in seven.
+
+A drone left on watch comes home when its battery is low, gets a fresh one and
+goes back. That worked so quietly that the batteries seemed never to run out,
+so the game now says more. There are two beeps when a battery gets low, and a
+faint red ring round the drone that runs down with it. A small sign over the
+team shows that theirs is up. The first try, a battery over every drone, was
+accurate and very distracting.
+
+The computer doesn't fly them yet, they make no sound in the air, and all
+three kinds share one picture.
+
+## 2026-12-12: The Remastered sidebar, and seven hours of music
+
+![A GDI base in the Remastered art, with the Remastered sidebar: the radar, the repair, sell and map buttons, four tabs, and three columns of buildings to choose from, one of them being built. A truck stands on the repair bay](devlog/2026-12-12-sidebar.png)
+
+With `--art remastered`, the sidebar is now the Remastered Collection's as
+well: tabs for buildings, soldiers and vehicles, three pictures across, and as
+many rows as the window has room for. The fourth tab, for special weapons, is
+empty until those are ported. Everything in it is read from the player's own
+copy of the game. The Remaster's layout files couldn't be read, so the places
+were measured from the pieces, and may be a pixel out here and there.
+
+The classic sidebar grew too. It has always shown four pictures in each
+column, however tall the window; now it fills it. And it can be scrolled down
+with the mouse over it, which in rustydawn had never worked.
+
+The music can come from the Remaster too: its new recordings and bonus tracks,
+and, for those who want them, Red Alert's. That's 113 pieces, about seven
+hours, in random order, each played once before any comes again. Choose it
+with `--music`, or under Options, then Extras. The 1995 music is still the
+default.
+
+Playing also turned up a gap. The repair bay could be built, but nothing could
+be sent to it. Now vehicles and helicopters can, and are mended a step at a
+time for as long as the money lasts. Five new test maps play the same in the
+original game's code for 4,000 ticks. Right after that came an Orca that
+wouldn't be picked: the one that comes with a helipad at the start of a
+mission couldn't be clicked until it had flown once. The cause is the order in
+which the original puts the two on the map. That order stays, and the mouse
+now looks harder.
+
+## 2026-12-12: Two armoured trucks, and mission kills
+
+![An armoured truck full of soldiers drives towards a rocket soldier lying in wait. His rocket stops it: it smokes, a red and white striped box appears round it, and five soldiers get out. A second truck deals with him, and an engineer walks up and gets the first one moving again](devlog/2026-12-12-trucks.gif)
+
+GDI has two more vehicles of rustydawn's own: armoured trucks that carry five
+soldiers, who get in and out at the back, and that can fire flares at night.
+One has a heavy machine gun, for soldiers and light vehicles. The other has a
+grenade launcher that fires three at a time. Any tank beats either.
+
+In 1995 a vehicle was either fine or gone. With Long Guns (see below) there's
+something in between. A rocket or shell that doesn't destroy a vehicle may
+stop it for good, and the harder the hit for its size, the likelier that is.
+Its gun still works, whoever it carried climbs out hurt, and it stays there
+smoking until an engineer comes. He isn't used up by it. In the clip, both
+trucks are stopped by a rocket each, and one of them is mended.
+
+It settled an argument, too. Until then nothing beat the Abrams at the same
+cost. Now rocket soldiers do.
+
+There's a map to try all this on: `td-game missions/PROVING.INI`, the Proving
+Ground, has a GDI base with $20,000, a different kind of enemy at each edge,
+and nothing to win or lose.
+
+Trying it out showed that soldiers couldn't be sent aboard anything with the
+mouse. The cursor said they could, but the click only selected the truck. The
+test scripts give their orders directly, so they had never noticed. Clicks now
+do what the cursor says. And as in 1995, a click on an enemy shows its health,
+and a right click lets go of what's selected.
+
+## 2026-12-12: Long Guns
+
+![Three light tanks cross a field towards five riflemen, with three rocket soldiers lying behind them. Rockets fly the width of the picture; two tanks stop and smoke, one of them blows up, and the last gets in among the riflemen before it's hit](devlog/2026-12-12-long-guns.gif)
+
+Long Sight let both sides see much further than they could shoot. Long Guns, a
+new option, lets them shoot that far: guns, missiles and artillery reach about
+twice as far as they did. Shells and bullets miss more at a distance and do up
+to twice the damage close up, so it still pays to close in.
+
+The rocket soldier gained the most. If he stands still for three seconds, he
+lies down and sets up. Then he outranges a tank, hits three times as hard, and
+has a thermal sight at night. On the move half his rockets miss, and so do
+they when shots land near him, so he wants riflemen in front of him.
+
+Both sides also choose their targets better. The original gives a target the
+same worth whoever is looking, and of those in range takes the last one it
+finds. With Long Guns, they take the one that does the most harm for the time
+it takes to kill, so a tank shoots at the rocket soldier before the buggy.
+
+To see whether any of this was fair, there's now `td-headless bench`. It
+fights every unit against every other at the same cost, and a set of mixed
+battles, without graphics: about 18,000 battles in ten seconds. Given to one
+side only, the new way of choosing won 2,545 mixed battles and lost 1,455.
+
+The benchmark also found a crash. When a vehicle blows up, the blast can kill
+the soldier who shot it, while others caught in it are still turning on him.
+The original goes on reading a soldier who is no longer there, and gets away
+with it. rustydawn found an empty place and stopped. Now he stays readable a
+little longer.
+
+With the option off, nothing changes: the test maps match the original as they
+did before.
+
 ## 2026-12-11: Thermal sights
 
 ![By night, Nod's soldiers come over a river towards two Abrams, glowing white in the dim green of a thermal sight; then a flare goes up, the colours come back, and the tanks open fire](devlog/2026-12-11-thermal.gif)
