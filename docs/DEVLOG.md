@@ -11,6 +11,43 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: A tank battle, made in the editor
+
+![In the map editor a road, trees, sandbags and a church go down, then GDI's tanks on the left and Nod's on the right; then the battle by night: two Humvees' flares light the ground as the two sides meet on the road, firing, burning and blowing up](devlog/2026-12-11-tank-battle.gif)
+
+The map editor can fill a map now: buildings, vehicles, soldiers, trees,
+Tiberium, walls, craters and waypoints. Pick something in the panel and
+click to put it down; drag it to move it, `R` turns it, Delete takes it
+away. Buttons set whose it is, which way it faces, its health and its
+orders. Then press Play. The first thing built for fun with it was a
+crowd of tanks fighting it out at night, so the clip above does the same:
+an editor map, with two Humvees sending up the flares.
+
+The original is careless with maps. Two tanks in one cell it stacks, and
+what doesn't fit it may leave out without a word. The editor refuses
+both, and says why ("A wall is in the way.").
+
+As before, the real game is the judge. Two bases and a village, made
+entirely with the editor, play the same in the original game's code for
+3,000 ticks. On the game's own missions, the editor sees the same
+units, soldiers, buildings and trees as the game loads, 10,692 of them,
+but for two that the original changes itself.
+
+The tank battle found two bugs. Night lighting crashed the game when a
+burning tank blew up: for one tick its fire has lost the tank it was
+stuck to and is nowhere on the map, and the lighting looked up the
+ground there. And when a flame tank exploded while already smoking, its
+own blast started a second puff of smoke, which the original doesn't
+have. Nothing to see, but enough for the two versions to disagree. Both
+are fixed, and the battle is now one of the test maps.
+
+Missions also start where they should. Each has a home waypoint for the
+first view, and until now td-game looked at the middle of the map
+instead.
+
+Still missing is a way to win or lose. Triggers and teams come next,
+with the mission's own settings, and then a first new mission.
+
 ## 2026-12-11: A map editor
 
 ![The map editor: the sea is painted along the bottom of an empty map, then a beach, a crossroads, cliffs, bare ground and boulders, each piece picked in the panel on the right; a piece put down over the road is taken back with Undo](devlog/2026-12-11-editor.gif)

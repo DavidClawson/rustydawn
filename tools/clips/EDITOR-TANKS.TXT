@@ -1,0 +1,50 @@
+# A tank battle for `td-game --edit`, to be played by night (see README.md).
+bounds 10 10 34 24
+set Basic Name Tank battle
+waypoint 26 17 14
+# A road through the middle, and cover beside it.
+step
+stamp D10 10 21
+stamp D09 14 21
+stamp D10 18 21
+stamp D10 22 21
+stamp D09 26 21
+stamp D10 30 21
+stamp D10 34 21
+stamp D09 38 21
+stamp P07 20 17
+stamp P08 31 25
+stamp B2 27 18
+stamp B3 25 26
+tree TC01 22 14
+tree T05 33 15
+tree TC04 18 26
+tree T16 35 26
+overlay SBAG 22 19 1 2
+overlay SBAG 22 24 1 2
+building Neutral V01 27 14
+building Neutral V05 29 27
+# GDI's on the left.
+vehicle GoodGuy HTNK 16 18 64 256 Hunt
+vehicle GoodGuy MTNK 18 17 64 256 Hunt
+vehicle GoodGuy MTNK 18 19 64 256 Hunt
+vehicle GoodGuy MTNK 18 22 64 256 Hunt
+vehicle GoodGuy MTNK 18 24 64 256 Hunt
+vehicle GoodGuy HTNK 16 24 64 256 Hunt
+vehicle GoodGuy MTNK 16 20 64 256 Hunt
+# Two Humvees hold still, to send up flares.
+vehicle GoodGuy JEEP 20 20 64 256 Sticky
+vehicle GoodGuy JEEP 20 23 64 256 Sticky
+# Nod's on the right.
+vehicle BadGuy LTNK 35 17 192 256 Hunt
+vehicle BadGuy LTNK 35 19 192 256 Hunt
+vehicle BadGuy LTNK 35 21 192 256 Hunt
+vehicle BadGuy LTNK 35 23 192 256 Hunt
+vehicle BadGuy LTNK 35 25 192 256 Hunt
+vehicle BadGuy FTNK 37 18 192 256 Hunt
+vehicle BadGuy FTNK 37 22 192 256 Hunt
+vehicle BadGuy LTNK 37 20 192 256 Hunt
+vehicle BadGuy LTNK 37 24 192 256 Hunt
+vehicle BadGuy STNK 39 21 192 256 Hunt
+vehicle BadGuy ARTY 39 18 192 256 Hunt
+vehicle BadGuy BGGY 33 22 192 256 Hunt

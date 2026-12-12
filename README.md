@@ -27,19 +27,20 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: A map editor](docs/DEVLOG.md#2026-12-11-a-map-editor)**
+**[2026-12-11: A tank battle, made in the editor](docs/DEVLOG.md#2026-12-11-a-tank-battle-made-in-the-editor)**
 
-[![The map editor: the sea is painted along the bottom of an empty map, then a beach, a crossroads, cliffs, bare ground and boulders, each piece picked in the panel on the right; a piece put down over the road is taken back with Undo](docs/devlog/2026-12-11-editor.gif)](docs/DEVLOG.md#2026-12-11-a-map-editor)
+[![In the map editor a road, trees, sandbags and a church go down, then GDI's tanks on the left and Nod's on the right; then the battle by night: two Humvees' flares light the ground as the two sides meet on the road, firing, burning and blowing up](docs/devlog/2026-12-11-tank-battle.gif)](docs/DEVLOG.md#2026-12-11-a-tank-battle-made-in-the-editor)
 
-`--edit` opens a map editor: the original's terrain pieces, painted onto
-new maps or copies of the missions and saved in the original's format.
-Earlier the same day: boarding transports and Orcas of your own, the
-Remastered art (`--art remastered`), a bigger screen, the hovercraft's
-passengers, suppression, force fire and what glows, Extras in the Options
-menu, shadows from flares, night rules, fog of war, flares, the night
-look and night vision, engineers capturing buildings, Game Controls,
-saving and loading, the graphics card drawing the map, both campaigns'
-endings, and the game's front.
+The map editor (`--edit`) now places everything that goes on a map:
+buildings, vehicles, soldiers, trees, Tiberium and walls. Here it lays
+out a tank battle, which is then fought by night.
+Earlier the same day: the editor's terrain, boarding transports and
+Orcas of your own, the Remastered art (`--art remastered`), a bigger
+screen, the hovercraft's passengers, suppression, force fire and what
+glows, Extras in the Options menu, shadows from flares, night rules, fog
+of war, flares, the night look and night vision, engineers capturing
+buildings, Game Controls, saving and loading, the graphics card drawing
+the map, both campaigns' endings, and the game's front.
 [More in the dev log.](docs/DEVLOG.md)
 
 ## Building
