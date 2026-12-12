@@ -429,9 +429,7 @@ impl World {
 
     /// What clicking `object` would have the selected object `me` do.
     ///
-    /// Not ported yet: entering (a harvester into a refinery, soldiers into
-    /// an APC, a vehicle onto the repair bay, a helicopter onto its pad),
-    /// Rambo's sabotage, toggling a primary factory, and the keyboard
+    /// Not ported yet: a vehicle onto the repair bay, Rambo's sabotage, toggling a primary factory, and the keyboard
     /// modifiers (force move, force fire, guard area, toggling the
     /// selection).
     ///
@@ -460,6 +458,15 @@ impl World {
                     } else if !class.is_transporter || self.units[i].cargo.is_empty() {
                         return Action::None;
                     }
+                }
+                // A harvester home to a refinery of the player's.
+                let player = Some(self.scenario.player);
+                if self.owner_of(me) == player
+                    && self.owner_of(object) == player
+                    && let ObjectRef::Building(b) = object
+                    && self.building_can_load(b, me)
+                {
+                    return Action::Enter;
                 }
                 action
             }

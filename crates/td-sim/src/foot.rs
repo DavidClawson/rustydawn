@@ -356,7 +356,9 @@ impl World {
             if self.is_ally(soldier.house, self.owner_of(object)) {
                 match object {
                     ObjectRef::Unit(u) => {
-                        let moving = self.units[u].nav_com.is_some();
+                        // Still rolling into its last cell counts too.
+                        let unit = &self.units[u];
+                        let moving = unit.foot.is_driving || unit.nav_com.is_some();
                         retval = retval.max(if moving {
                             MoveType::MovingBlock
                         } else {

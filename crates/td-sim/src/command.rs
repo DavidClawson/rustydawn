@@ -319,8 +319,6 @@ impl World {
     /// speak), and the order is queued. A harvester sent to harvest forgets
     /// the field it was working.
     ///
-    /// Not ported yet: a harvester sent into a refinery.
-    ///
     /// port: TECHNO.CPP TechnoClass::Player_Assign_Mission, UNIT.CPP
     /// UnitClass::Player_Assign_Mission
     pub(crate) fn player_assign_mission(
@@ -460,8 +458,7 @@ impl World {
         }
     }
 
-    /// Not ported yet: leaving a team (which a player's unit doesn't have
-    /// yet), the flash of a clicked target, and entering a refinery.
+    /// Not ported yet: the flash of a clicked target.
     ///
     /// port: EVENT.CPP EventClass::Execute
     fn execute(&mut self, event: Event) {
@@ -479,7 +476,23 @@ impl World {
                 if !self.is_tethered(whom) {
                     self.transmit(whom, crate::harvest::Radio::OverOut, None);
                 }
+                // A soldier or vehicle given orders leaves its team.
+                if matches!(whom, ObjectRef::Infantry(_) | ObjectRef::Unit(_)) {
+                    self.leave_team(whom);
+                }
                 self.assign_mission(whom, mission);
+                // What it is ordered to: the target, or else the destination.
+                let refinery = match target.or(destination) {
+                    Some(Target::Object(to @ ObjectRef::Building(b)))
+                        if self
+                            .buildings
+                            .get(b)
+                            .is_some_and(|b| b.class().name == "PROC") =>
+                    {
+                        Some(to)
+                    }
+                    _ => None,
+                };
                 let foot = matches!(
                     whom,
                     ObjectRef::Infantry(_) | ObjectRef::Unit(_) | ObjectRef::Aircraft(_)
@@ -488,13 +501,16 @@ impl World {
                     self.set_archive_target(whom, target);
                     self.assign_target(whom, None);
                     self.assign_destination(whom, target);
+                } else if mission == Mission::Enter && refinery.is_some() {
+                    self.transmit(whom, crate::harvest::Radio::Hello, refinery);
+                    self.assign_destination(whom, None);
                 } else {
                     self.assign_target(whom, target);
                     self.assign_destination(whom, destination);
                 }
             }
             Event::Idle(whom) => {
-                if !self.exists(whom) {
+                if !self.exists(whom) || self.in_limbo(whom) || self.is_tethered(whom) {
                     return;
                 }
                 self.assign_destination(whom, None);
@@ -502,8 +518,7 @@ impl World {
                 self.enter_idle_mode(whom);
             }
             Event::Scatter(whom) => {
-                // (Nothing is tethered by radio to a building yet.)
-                if self.exists(whom) {
+                if self.exists(whom) && !self.in_limbo(whom) && !self.is_tethered(whom) {
                     match whom {
                         ObjectRef::Infantry(i) => self.infantry_scatter(i, 0, true, false),
                         ObjectRef::Unit(i) => self.unit_scatter(i, 0, true, false),
@@ -951,6 +966,38 @@ mod tests {
         assert!(log.rules.fog && !log.rules.is_night());
         let changes: Vec<String> = log.entries.iter().map(|(_, c)| c.to_string()).collect();
         assert_eq!(changes, ["rules night-vision", "rules none"]);
+    /// Reinforcements arrive as a team with somewhere to go. One given
+    /// orders does as it's told instead.
+    #[test]
+    fn a_unit_given_orders_leaves_its_team() {
+        let ini = Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[Waypoints]\r\n0=1310\r\n\
+              [TeamTypes]\r\n\
+              pair=GoodGuy,0,0,0,0,0,7,0,0,0,1,MTNK:2,1,Move:0,0,0\r\n\
+              [UNITS]\r\n0=GoodGuy,MTNK,256,1300,0,Guard,None\r\n\
+              1=GoodGuy,MTNK,256,1302,0,Guard,None\r\n",
+        );
+        let mut world = World::for_scenario("ORDERS", &ini, Theater::Temperate);
+        crate::trigger::read_waypoints(&ini, &mut world);
+        crate::team::read_ini(&ini, &mut world);
+        crate::unit::read_ini(&ini, &mut world);
+        world.fill_in_data();
+        let team = world.new_team(0, crate::house::House::Good).unwrap();
+        for i in 0..2 {
+            assert!(world.team_add(team, ObjectRef::Unit(i), None));
+        }
+        world.tick(&[
+            Command::Select(ObjectRef::Unit(0)),
+            Command::Click(ObjectRef::Unit(0)),
+        ]);
+        assert_eq!(world.units[0].foot.team, Some(team));
+        world.tick(&[Command::Move(1428)]);
+        world.tick(&[]);
+        assert_eq!(world.units[0].foot.team, None);
+        assert_eq!(world.units[1].foot.team, Some(team));
+        assert_eq!(world.units[0].nav_com, Some(Target::Cell(1428)));
+    }
+
         let mut world = orders_map();
         world.command(log.entries[0].1);
         assert!(world.rules.night_vision && world.rules.fog_of_war());

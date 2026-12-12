@@ -644,9 +644,13 @@ impl World {
                         {
                             let c = adjacent_cell_coord(unit.foot.head_to, nextface);
                             let oldspeed = unit.foot.speed;
-                            // (Were a friend in the way, a harvester or a
-                            // computer's vehicle would ask it to move.)
+                            let may_ask = unit.class().name == "HARV" || !self.is_human(unit.house);
                             let cando = self.unit_can_enter_cell(id, i32::from(coord_cell(c)));
+                            // A harvester or a computer's vehicle asks a
+                            // friend in the way to move.
+                            if cando == MoveType::Temp && may_ask {
+                                self.ask_to_move(coord_cell(c));
+                            }
                             if cando == MoveType::Cloak {
                                 self.cell_shimmer(coord_cell(c));
                             }
@@ -1153,5 +1157,20 @@ mod tests {
         assert_eq!(LandType::Clear.speed(SpeedType::Track), 0x70);
         assert_eq!(LandType::Road.speed(SpeedType::Wheel), 0xA0);
         assert_eq!(LandType::Water.speed(SpeedType::Track), 0);
+    }
+
+    /// A friend's vehicle rolling into its last cell still counts as on the
+    /// move for a soldier looking for a way past.
+    #[test]
+    fn a_soldier_waits_for_a_vehicle_still_rolling() {
+        let mut world = world_with(b"0=GoodGuy,MTNK,256,1300,0,Guard,None\r\n");
+        let ini = Profile::new(b"[INFANTRY]\r\n0=GoodGuy,E1,256,1302,0,Guard,0,None\r\n");
+        crate::infantry::read_ini(&ini, &mut world);
+        assert_eq!(world.infantry_can_enter_cell(0, 1300), MoveType::Temp);
+        world.units[0].foot.is_driving = true;
+        assert_eq!(
+            world.infantry_can_enter_cell(0, 1300),
+            MoveType::MovingBlock
+        );
     }
 }

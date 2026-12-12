@@ -576,7 +576,7 @@ impl World {
     }
 
     /// Off the map: a soldier isn't down on it until placed.
-    fn in_limbo(&self, object: ObjectRef) -> bool {
+    pub(crate) fn in_limbo(&self, object: ObjectRef) -> bool {
         match object {
             ObjectRef::Unit(i) => self.units[i].is_in_limbo,
             ObjectRef::Aircraft(i) => self.aircraft[i].is_in_limbo,

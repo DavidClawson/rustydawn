@@ -206,7 +206,7 @@ impl World {
             }
             let team = &mut self.teams[id];
             team.is_altered = true;
-            team.suspend_timer = Countdown::new(frame, TICKS_PER_SECOND * 60);
+            team.suspend_timer = Countdown::new(frame, TICKS_PER_SECOND * 60 * 2);
             team.suspended = true;
         }
     }
