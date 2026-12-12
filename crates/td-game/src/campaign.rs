@@ -252,7 +252,7 @@ fn advance(
 
     // The mission as it starts, to start again from; a saved game in its
     // place, its sidebar's pictures for what it can build.
-    mission.world.rules = rules.0;
+    mission.world.set_rules(rules.0);
     let initial = mission.world.clone();
     let mut ticks = 0;
     let mut view = None;

@@ -2372,6 +2372,30 @@ are parked in `docs/IDEAS.md` until one is taken up.
     the campaign ends after its score screen when won, and offers a replay
     when lost.
   - Next: a first mission of our own.
+- **New units, the Abrams first (2026-12-11):** opt-in, not in the original.
+  - `Rules::new_units` (`--new-units`, `rules new-units`, Extras' sixth
+    row, `new-units=on` in `extras.ini`) only decides what the player can
+    build. The types are always known by name, so a map made with them
+    has them either way; EA's maps have none.
+  - td-data `expansion`: types, weapons and sounds numbered after EA's.
+    The tables the game uses are EA's generated ones and then these, so
+    saves and scenarios keep their numbers.
+  - The Abrams: 500 strength and 1,200 credits, between the medium tank
+    (400, 800) and the mammoth (600, 1,500), and as quick as the medium.
+    GDI's, from mission 9. Its main gun does 45 every 60 ticks from 5
+    cells (the medium's 30 every 50 from 4¾).
+  - Its .50 beside the main gun is for soldiers in reach (4 cells), with
+    its own rate of fire. EA's units use a second weapon only when the
+    first can't fire, and reload at the first's rate (TARCOM.CPP
+    TarComClass::AI, TechnoClass::Rearm_Delay); theirs still do.
+  - The art is laid out as the Remaster's (td-assets `expansion`). For the
+    classic art it's shrunk to 48x48 when loaded, into the theater's
+    palette: the house's colour in the 16 the game remaps, the shadow in
+    colour 4. Where a sound has several takes, one is picked with the
+    sound-only random numbers.
+  - Checked: with the option off, the test maps match the original as
+    before.
+  - Next: the MRAP, with troops in and out of its back doors.
 - **Missions start at their home waypoint (2026-12-11):** td-game started
   each one looking at the middle of the map. The original puts its view's
   top-left corner at waypoint 26 (DISPLAY.CPP Read_INI), kept on the map;

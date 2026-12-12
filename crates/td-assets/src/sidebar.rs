@@ -170,7 +170,8 @@ impl SidebarArt {
         for b in td_data::BUILDINGS.iter().filter(|b| b.is_buildable) {
             add(BuildKind::Building, b.id, b.name);
         }
-        for u in td_data::UNITS.iter().filter(|u| u.is_buildable) {
+        let units = || td_data::UNITS.iter().filter(|u| u.is_buildable);
+        for u in units().filter(|u| !u.is_new()) {
             add(BuildKind::Unit, u.id, u.name);
         }
         for i in td_data::INFANTRY.iter() {
@@ -178,6 +179,15 @@ impl SidebarArt {
         }
         for a in td_data::AIRCRAFT.iter().filter(|a| a.is_buildable) {
             add(BuildKind::Aircraft, a.id, a.name);
+        }
+        // The score screen's font is what the pictures' names are drawn in.
+        let font = data.try_read("SCOREFNT.FNT")?;
+        let font = font.and_then(|bytes| Font::from_bytes(bytes).ok());
+        for u in units().filter(|u| u.is_new()) {
+            let icon = crate::expansion::icon(u.name, u.full_name, font.as_ref(), palette);
+            if let Some(shape) = icon {
+                cameos.push((BuildKind::Unit, u.id, shape));
+            }
         }
         Ok(Self { cameos, ..art })
     }

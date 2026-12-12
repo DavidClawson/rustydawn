@@ -163,6 +163,9 @@ impl Audio {
         self.loaded
             .entry(name.to_string())
             .or_insert_with(|| {
+                if let Some(pcm) = crate::expansion::sound(name) {
+                    return Some(Arc::new(pcm));
+                }
                 let bytes = data.try_read(name).ok().flatten()?;
                 let aud = Aud::from_bytes(&bytes).ok()?;
                 Some(Arc::new(Pcm::from_aud(&aud)))

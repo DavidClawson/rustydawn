@@ -92,6 +92,34 @@ impl Shp {
         Ok(Self { header, data })
     }
 
+    /// A shape of these frames, each `width × height` palette indices. Every
+    /// one is a key frame, packed only as runs of plain bytes.
+    pub fn from_frames((width, height): (u16, u16), frames: &[Vec<u8>]) -> Result<Self, ShpError> {
+        /// The most bytes an LCW command copies from the file as they are.
+        const RUN: usize = 0x3F;
+        let mut bytes = Vec::new();
+        for v in [frames.len() as u16, 0, 0, width, height, 0, 0] {
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        // (The table has two more entries, as the files' do: reading a frame
+        // looks past its own.)
+        let mut data = Vec::new();
+        let table_end = HEADER_BYTES + (frames.len() + 2) * ENTRY_BYTES;
+        for frame in frames {
+            let offset = (table_end + data.len()) as u32;
+            bytes.extend_from_slice(&(offset | u32::from(KF_KEYFRAME) << 24).to_le_bytes());
+            bytes.extend_from_slice(&[0; 4]);
+            for run in frame.chunks(RUN) {
+                data.push(0x80 | run.len() as u8);
+                data.extend_from_slice(run);
+            }
+            data.push(0x80);
+        }
+        bytes.resize(table_end, 0);
+        bytes.extend(data);
+        Self::from_bytes(bytes)
+    }
+
     pub fn header(&self) -> &ShpHeader {
         &self.header
     }
@@ -236,6 +264,19 @@ mod tests {
     const KEY: u32 = (KF_KEYFRAME as u32) << 24;
     const KEYDELTA: u32 = (KF_KEYDELTA as u32) << 24;
     const DELTA: u32 = (KF_DELTA as u32) << 24;
+
+    #[test]
+    fn a_shape_made_from_frames_gives_them_back() {
+        let frames: Vec<Vec<u8>> = (0..3)
+            .map(|f| (0..10 * 13).map(|i| (i * 7 + f) as u8).collect())
+            .collect();
+        let shape = Shp::from_frames((10, 13), &frames).unwrap();
+        assert_eq!((shape.width(), shape.height()), (10, 13));
+        assert_eq!(shape.frame_count(), 3);
+        for (i, frame) in frames.iter().enumerate() {
+            assert_eq!(&shape.frame(i as u16).unwrap(), frame);
+        }
+    }
 
     /// A 2×2 shape with four frames: a key frame, a key delta, and two deltas that
     /// follow on from the key delta (frame 1).

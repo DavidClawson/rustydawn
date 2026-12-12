@@ -115,6 +115,21 @@ impl World {
         self.scenario_init -= 1;
     }
 
+    /// The option for new units has changed: what the player can build has
+    /// them now, or not.
+    pub(crate) fn offer_new_units(&mut self) {
+        if self.rules.new_units {
+            self.fill_in_data();
+            return;
+        }
+        let is_new = |b: &Buildable| matches!(b.product(), Some(Product::Unit(c)) if c.is_new());
+        for strip in &mut self.sidebar.columns {
+            strip
+                .buildables
+                .retain(|b| b.factory.is_some() || !is_new(b));
+        }
+    }
+
     /// One of the player's buildings, on the map and found, adds to the
     /// sidebar everything it can make that the player can build.
     ///
@@ -704,6 +719,42 @@ mod tests {
         assert!(listed(&world, BuildKind::Unit).is_empty(), "no factory");
         // Filled in while loading: no announcement.
         assert!(world.sounds.is_empty());
+    }
+
+    #[test]
+    fn new_units_are_offered_only_with_the_option() {
+        let ini = |player: &str| {
+            format!(
+                "[Basic]\r\nPlayer={player}\r\nBuildLevel=12\r\n[INFANTRY]\r\n\
+                 0=GoodGuy,E1,256,1236,0,Guard,0,None\r\n\
+                 1=BadGuy,E1,256,2217,0,Guard,0,None\r\n[STRUCTURES]\r\n\
+                 0=GoodGuy,WEAP,256,1300,0,None\r\n1=GoodGuy,NUKE,256,1305,0,None\r\n\
+                 2=BadGuy,AFLD,256,2280,0,None\r\n3=BadGuy,NUKE,256,2286,0,None\r\n"
+            )
+        };
+        for (player, scenario, has) in [("GoodGuy", "SCG12EA", true), ("BadGuy", "SCB12EA", false)]
+        {
+            let ini = Profile::new(ini(player).as_bytes());
+            let mut world = World::for_scenario(scenario, &ini, Theater::Temperate);
+            crate::infantry::read_ini(&ini, &mut world);
+            crate::building::read_ini(&ini, &mut world);
+            world.fill_in_data();
+            let before = listed(&world, BuildKind::Unit);
+            assert!(
+                !before.is_empty() && !before.contains(&"ABRAMS"),
+                "{player}"
+            );
+            let mut rules = world.rules;
+            rules.new_units = true;
+            world.set_rules(rules);
+            let after = listed(&world, BuildKind::Unit);
+            assert_eq!(after.contains(&"ABRAMS"), has, "{player}");
+            assert_eq!(after.len(), before.len() + usize::from(has));
+            rules.new_units = false;
+            world.set_rules(rules);
+            assert_eq!(listed(&world, BuildKind::Unit), before);
+            assert!(world.sounds.is_empty());
+        }
     }
 
     #[test]

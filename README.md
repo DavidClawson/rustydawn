@@ -77,6 +77,10 @@ them flat, and they fire slower and wilder. Ctrl and a click fires at the
 ground (or at anything), as in the original.
 `--aircraft-sight` lets your aircraft see 3 cells around them as they fly;
 in the original they see nothing.
+`--new-units` adds units the original never had, with art and sounds of their
+own (in [`expansion/`](expansion/README.md)): so far the Abrams, which GDI can
+build from mission 9, with a machine gun beside its main gun for soldiers. The
+map editor has it too, and a map made with it has it either way.
 These and the night look can also be switched in the game: Options, then
 Extras. The choices are kept for next time.
 `--art remastered` draws the map in the Remastered Collection's HD art, read

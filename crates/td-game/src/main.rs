@@ -145,6 +145,10 @@ struct Cli {
     /// them as they fly (in 1995 they saw nothing).
     #[arg(long)]
     aircraft_sight: bool,
+    /// New units, which the original never had, can be built: the Abrams,
+    /// for GDI. (A map made with them has them either way.)
+    #[arg(long)]
+    new_units: bool,
     /// With `--lighting`: light in whole map pixels and a few steps, like
     /// the art, instead of smooth gradients (Shift+`L` while playing).
     #[arg(long)]
@@ -234,18 +238,21 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
         night_vision: cli.night_vision,
         suppression: cli.suppression,
         aircraft_sight: cli.aircraft_sight,
+        new_units: cli.new_units,
     };
-    map.rules = match &log {
+    let rules = match &log {
         Some(log) => td_sim::fog::Rules {
             fog: flags.fog || log.rules.fog,
             night: flags.night || log.rules.night,
             night_vision: flags.night_vision || log.rules.night_vision,
             suppression: flags.suppression || log.rules.suppression,
             aircraft_sight: flags.aircraft_sight || log.rules.aircraft_sight,
+            new_units: flags.new_units || log.rules.new_units,
         },
         None if flags != td_sim::fog::Rules::default() => flags,
         None => fog::extras_rules(&prefs.extras),
     };
+    map.set_rules(rules);
     let mouse = data.read("MOUSE.SHP")?;
     let cursors = cursor::CursorPlugin {
         shapes: td_formats::shape_block::parse_shape_block(&mouse)?,

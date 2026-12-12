@@ -297,6 +297,11 @@ impl World {
             "LTNK" => (coord_move(coord, DIR_N, 0x0020), 0x00C0),
             "MTNK" => (coord_move(coord, DIR_N, 0x0030), 0x00C0),
             "APC" | "JEEP" | "BGGY" => (coord_move(coord, DIR_N, 0x0030), 0x0030),
+            // Not in the original: where the art's barrels end.
+            "ABRAMS" => (
+                coord_move(coord, DIR_N, 0x0028),
+                if which == 0 { 0x00C0 } else { 0x0060 },
+            ),
             _ => (coord, 0),
         }
     }
@@ -322,6 +327,8 @@ impl World {
         match class.name {
             "FTNK" => coord = coord_move(coord, side, 0x20),
             "HTNK" => coord = coord_move(coord, side, if which == 0 { 0x0028 } else { 0x0040 }),
+            // The machine gun is on the main gun's right.
+            "ABRAMS" if which == 1 => coord = coord_move(coord, dir.wrapping_add(DIR_E), 0x0014),
             _ => {}
         }
         if dist != 0 {
@@ -1158,10 +1165,15 @@ impl World {
     /// two-shooter's shots.
     ///
     /// port: TECHNO.CPP TechnoClass::Rearm_Delay
-    fn rearm_delay(&self, object: ObjectRef, second: bool) -> i32 {
+    fn rearm_delay(&self, object: ObjectRef, second: bool, which: i32) -> i32 {
+        // (Always the first weapon's rate, but for a new unit's machine gun.)
+        let which = match object {
+            ObjectRef::Unit(i) if self.units[i].class().has_coax() => which,
+            _ => 0,
+        };
         let delay = if second {
             // Every house's rate-of-fire bias is 1 in a campaign.
-            self.weapon(object, 0).map_or(0, |w| i32::from(w.rof)) + 3
+            self.weapon(object, which).map_or(0, |w| i32::from(w.rof)) + 3
         } else {
             9
         };
@@ -1241,7 +1253,7 @@ impl World {
             .arms(object)
             .expect("armed objects have arms")
             .is_second_shot;
-        let mut delay = self.rearm_delay(object, second);
+        let mut delay = self.rearm_delay(object, second, which);
         // Not in the original: pinned down, he fires half as often.
         if self.is_pinned(object) {
             delay *= 2;
@@ -1999,6 +2011,62 @@ mod tests {
         // In range: the barrel's reach counts towards it.
         let target = Some(Target::Object(ObjectRef::Unit(1)));
         assert!(world.in_range_target(ObjectRef::Unit(0), target, 0, false));
+    }
+
+    #[test]
+    fn the_abrams_turns_its_machine_gun_on_soldiers() {
+        // Told to attack a soldier, and then a tank, as near.
+        for (enemy, coax) in [("INFANTRY", true), ("UNITS", false)] {
+            let line = match coax {
+                true => "0=BadGuy,E1,256,1558,0,Guard,192,None",
+                false => "1=BadGuy,LTNK,256,1558,192,Guard,None",
+            };
+            let ini = Profile::new(
+                format!(
+                    "[Basic]\r\nPlayer=GoodGuy\r\n[INFANTRY]\r\n{}[UNITS]\r\n\
+                     0=GoodGuy,ABRAMS,256,1555,64,Guard,None\r\n{}",
+                    if coax {
+                        format!("{line}\r\n")
+                    } else {
+                        String::new()
+                    },
+                    if coax {
+                        String::new()
+                    } else {
+                        format!("{line}\r\n")
+                    },
+                )
+                .as_bytes(),
+            );
+            let mut world = World::for_scenario("ABRAMS", &ini, Theater::Temperate);
+            crate::unit::read_ini(&ini, &mut world);
+            crate::infantry::read_ini(&ini, &mut world);
+            let target = match coax {
+                true => ObjectRef::Infantry(0),
+                false => ObjectRef::Unit(1),
+            };
+            let abrams = ObjectRef::Unit(0);
+            world.assign_target(abrams, Some(Target::Object(target)));
+            let mut heard = Vec::new();
+            for _ in 0..20 {
+                world.assign_target(abrams, Some(Target::Object(target)));
+                world.tarcom_ai(0);
+                if world.units[0].arms.arm > 0 {
+                    break;
+                }
+                world.tick(&[]);
+            }
+            for sound in world.take_sounds() {
+                heard.push(sound.file_name());
+            }
+            let (gun, rof) = if coax { ("FIFTY", 25) } else { ("ABGUN", 60) };
+            assert!(
+                heard.iter().any(|s| s.starts_with(gun)),
+                "{enemy}: {heard:?}"
+            );
+            assert!(world.units[0].arms.arm <= rof + 3);
+            assert!(world.units[0].arms.arm > rof - 20);
+        }
     }
 
     #[test]

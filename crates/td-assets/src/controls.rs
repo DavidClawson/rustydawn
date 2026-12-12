@@ -748,10 +748,12 @@ pub struct Extras {
     pub suppression: bool,
     /// Aircraft sight.
     pub aircraft_sight: bool,
+    /// New units to build.
+    pub new_units: bool,
 }
 
 /// The Extras dialog's rows, then its button.
-const EXTRA_ROWS: usize = 5;
+const EXTRA_ROWS: usize = 6;
 
 /// The dialog's text for an extra's row: what it is, then how it is set.
 fn extra_label(extras: &Extras, row: usize) -> Vec<u8> {
@@ -775,10 +777,11 @@ fn extra_label(extras: &Extras, row: usize) -> Vec<u8> {
             ["Off", "Night", "Night Vision"][usize::from(extras.night.min(2))],
         ),
         3 => ("Suppression", if extras.suppression { "On" } else { "Off" }),
-        _ => (
+        4 => (
             "Aircraft Sight",
             if extras.aircraft_sight { "On" } else { "Off" },
         ),
+        _ => ("New Units", if extras.new_units { "On" } else { "Off" }),
     };
     format!("{name}: {value}").into_bytes()
 }
@@ -805,6 +808,10 @@ const EXTRA_HELP: [[&str; 2]; EXTRA_ROWS] = [
         "Your aircraft see 3 cells around them as",
         "they fly. In 1995 they saw nothing.",
     ],
+    [
+        "Units the original never had, on the",
+        "sidebar: the Abrams, for GDI.",
+    ],
 ];
 
 /// Steps an extra's row on (or back).
@@ -815,6 +822,7 @@ fn step_extra(extras: &mut Extras, row: usize, back: bool) {
         1 => extras.fog = !extras.fog,
         3 => extras.suppression = !extras.suppression,
         4 => extras.aircraft_sight = !extras.aircraft_sight,
+        5 => extras.new_units = !extras.new_units,
         _ => {
             let was = extras.night;
             extras.night = cycle(extras.night);

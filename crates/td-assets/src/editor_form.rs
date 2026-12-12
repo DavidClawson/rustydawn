@@ -264,7 +264,10 @@ fn full_name(ui: &UiArt, name: &str, full: &str) -> String {
     let shown = td_data::text::type_name(full)
         .map(|n| String::from_utf8_lossy(ui.strings.get(n)).into_owned())
         .unwrap_or_default();
-    if shown.is_empty() {
+    if shown.is_empty() && !full.is_empty() && !full.starts_with("TXT_") {
+        // A new unit's name isn't one of the game's strings.
+        full.to_string()
+    } else if shown.is_empty() {
         name.to_string()
     } else {
         shown

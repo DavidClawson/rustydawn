@@ -287,28 +287,14 @@ impl RemasterArt {
             {
                 bytes = common.read(&format!("{COMMON}\\VFX\\{key}.ZIP"));
             }
-            let zip = bytes.and_then(|b| Zip::from_bytes(b).ok());
+            // A new unit's comes with rustydawn.
+            let zip = match bytes {
+                Some(b) => Zip::from_bytes(b).ok(),
+                None => crate::expansion::art(&key),
+            };
             self.zips.insert(key.clone(), zip);
         }
-        let zip = self.zips.get(&key)?.as_ref()?;
-        let stem = format!("{}-{frame:04}", key.to_ascii_lowercase());
-        let tga = zip.read(zip.find(&format!("{stem}.tga"))?).ok()?;
-        let picture = td_formats::tga::decode(&tga).ok()?;
-        let meta = zip
-            .find(&format!("{stem}.meta"))
-            .and_then(|e| zip.read(e).ok())
-            .and_then(|m| serde_json::from_slice::<Meta>(&m).ok());
-        let (canvas, offset) = match meta {
-            Some(Meta { size, crop }) => ((size[0], size[1]), (crop[0], crop[1])),
-            None => ((picture.width, picture.height), (0, 0)),
-        };
-        Some(HdFrame {
-            width: picture.width,
-            height: picture.height,
-            rgba: picture.pixels,
-            canvas,
-            offset,
-        })
+        picture_in(self.zips.get(&key)?.as_ref()?, &key, frame)
     }
 
     /// A terrain frame: a tree's, a smudge's, an overlay's, or a template's
@@ -344,6 +330,28 @@ impl RemasterArt {
             rgba: picture.pixels,
         })
     }
+}
+
+/// A frame in an object's ZIP.
+pub(crate) fn picture_in(zip: &Zip, name: &str, frame: u16) -> Option<HdFrame> {
+    let stem = format!("{}-{frame:04}", name.to_ascii_lowercase());
+    let tga = zip.read(zip.find(&format!("{stem}.tga"))?).ok()?;
+    let picture = td_formats::tga::decode(&tga).ok()?;
+    let meta = zip
+        .find(&format!("{stem}.meta"))
+        .and_then(|e| zip.read(e).ok())
+        .and_then(|m| serde_json::from_slice::<Meta>(&m).ok());
+    let (canvas, offset) = match meta {
+        Some(Meta { size, crop }) => ((size[0], size[1]), (crop[0], crop[1])),
+        None => ((picture.width, picture.height), (0, 0)),
+    };
+    Some(HdFrame {
+        width: picture.width,
+        height: picture.height,
+        rgba: picture.pixels,
+        canvas,
+        offset,
+    })
 }
 
 /// Classic pixels in Remastered ones: 16/3 as many, rounded.

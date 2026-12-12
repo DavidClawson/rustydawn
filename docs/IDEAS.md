@@ -113,11 +113,13 @@ and goggles for everyone or no one.
 
 ## New units and assets (2026-12-11)
 
-New art has to be original and made by people: the game's art is EA's
-and only read from the player's install, and AI-generated art isn't
-used. So new units, buildings and effects need an artist (or the 3D
-models above), or simple looks made from the existing art. Until there is
-art, stand-ins will do: an existing unit with a chevron or a coloured line
+New art has to be original: the game's art is EA's and only read from the
+player's install, and nothing made from it can be given out. Art made with
+the help of AI is fine (it wasn't at first; changed 2026-12-11), as long as
+it's none of EA's and fits with what's there. The first is the Abrams, taken
+up 2026-12-11 (see `PLAN.md` and [`expansion/`](../expansion/README.md));
+next an MRAP that carries troops, with a machine gun and a grenade
+launcher. Until there is art, stand-ins will do: an existing unit with a chevron or a coloured line
 over it, or a building with a label ("DRONE" on a weapons factory).
 
 - **A sniper team:** a spotter and a sniper who work together. Camouflage

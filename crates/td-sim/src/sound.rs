@@ -16,7 +16,7 @@
 //!
 //! port: AUDIO.CPP Sound_Effect, Speak
 
-use td_data::{SOUND_EFFECTS, SPEECH, SoundEffect, Speech};
+use td_data::{SOUND_EFFECTS, SPEECH, SoundContext, SoundEffect, Speech};
 
 use crate::coord::Coordinate;
 use crate::layer::ObjectRef;
@@ -82,9 +82,15 @@ impl World {
     /// port: AUDIO.CPP Sound_Effect(VocType, COORDINATE, int)
     pub(crate) fn sound_effect(&mut self, name: &str, coord: Coordinate) {
         if name != "NONE" {
+            let voc = voc(name);
+            // (Only the new units' sounds have several.)
+            let variation = match SOUND_EFFECTS[usize::from(voc)].context {
+                SoundContext::OneOf(n) => self.sound_pick(n.into()) as i32,
+                _ => 0,
+            };
             self.sounds.push(Sound::Effect {
-                voc: voc(name),
-                variation: 0,
+                voc,
+                variation,
                 coord: Some(coord),
             });
         }

@@ -29,21 +29,23 @@ mod tracks;
 mod units;
 #[rustfmt::skip] // generated; see tools/gen_weapons.py
 mod weapons;
+/// What the original never had.
+mod expansion;
 /// The numbers of the game's strings.
 pub mod text;
 
 pub use aircraft::AIRCRAFT;
 pub use anims::ANIMS;
 pub use buildings::BUILDINGS;
+pub use expansion::{EA_UNITS, SOUND_EFFECTS, UNITS, WEAPONS};
 pub use infantry::INFANTRY;
 pub use overlays::OVERLAYS;
 pub use smudges::SMUDGES;
-pub use sounds::{SOUND_EFFECTS, SPEECH, VOC_BUILD_SELECT};
+pub use sounds::{SPEECH, VOC_BUILD_SELECT};
 pub use templates::TEMPLATES;
 pub use terrains::TERRAINS;
 pub use tracks::{RAW_TRACKS, TRACK_CONTROL};
-pub use units::UNITS;
-pub use weapons::{BULLETS, WARHEADS, WEAPONS};
+pub use weapons::{BULLETS, WARHEADS};
 
 /// What a patch of ground is, for movement and building purposes.
 ///
@@ -1060,6 +1062,9 @@ pub enum SoundContext {
     Juvenile,
     /// Soldiers' replies come in four voices, `.V00` to `.V03` (C++ `IN_VAR`).
     Variation,
+    /// A new unit's, in a `.WAV` of its own: one of this many, numbered from
+    /// 1, picked anew each time.
+    OneOf(u8),
 }
 
 /// A sound effect: its file and how it plays.
@@ -1087,6 +1092,9 @@ impl SoundEffect {
     ///
     /// port: AUDIO.CPP Sound_Effect(VocType, VolType, int, signed short)
     pub fn file_name(&self, variation: i32) -> String {
+        if let SoundContext::OneOf(n) = self.context {
+            return format!("{}{}.WAV", self.file, variation.rem_euclid(n.into()) + 1);
+        }
         let ext = match self.context {
             SoundContext::Variation if variation < 0 => {
                 if variation.unsigned_abs() % 2 == 1 {
@@ -1324,7 +1332,7 @@ mod tests {
 
     #[test]
     fn unit_table_is_indexed_by_unit_number() {
-        assert_eq!(UNITS.len(), 22); // UNIT_COUNT, without the example mod's nuke tank
+        assert_eq!(EA_UNITS, 22); // UNIT_COUNT, without the example mod's nuke tank
         for (i, u) in UNITS.iter().enumerate() {
             assert_eq!(usize::try_from(u.id).unwrap(), i, "{}", u.name);
         }

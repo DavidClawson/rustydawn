@@ -335,6 +335,10 @@ impl World {
         if !self.is_human(house) {
             return true;
         }
+        // Not in the original: new units, if they're wanted.
+        if matches!(product, Product::Unit(c) if c.is_new()) && !self.rules.new_units {
+            return false;
+        }
         let bit = |name: &str| {
             1u32 << BuildingType::from_name(name)
                 .expect("the building exists")

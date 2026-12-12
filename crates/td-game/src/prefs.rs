@@ -68,6 +68,7 @@ fn read_extras(text: &str) -> Extras {
             Some(("night", v)) => extras.night = level(v.trim()),
             Some(("suppression", v)) => extras.suppression = v.trim() == "on",
             Some(("aircraft-sight", v)) => extras.aircraft_sight = v.trim() == "on",
+            Some(("new-units", v)) => extras.new_units = v.trim() == "on",
             _ => {}
         }
     }
@@ -84,11 +85,12 @@ fn write_extras(extras: &Extras) -> String {
     };
     format!(
         "# rustydawn's extras, as last chosen in the Options menu's Extras.\n\
-         look={look}\nfog={}\nnight={}\nsuppression={}\naircraft-sight={}\n",
+         look={look}\nfog={}\nnight={}\nsuppression={}\naircraft-sight={}\nnew-units={}\n",
         on_off(extras.fog),
         level(extras.night),
         on_off(extras.suppression),
-        on_off(extras.aircraft_sight)
+        on_off(extras.aircraft_sight),
+        on_off(extras.new_units)
     )
 }
 
@@ -208,6 +210,7 @@ mod tests {
                 night: 1,
                 suppression: true,
                 aircraft_sight: true,
+                new_units: true,
             },
         ] {
             assert_eq!(read_extras(&write_extras(&extras)), extras);

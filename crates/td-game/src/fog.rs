@@ -57,6 +57,7 @@ pub(crate) fn extras_rules(extras: &Extras) -> Rules {
         night_vision: extras.night == 2,
         suppression: extras.suppression,
         aircraft_sight: extras.aircraft_sight,
+        new_units: extras.new_units,
     }
 }
 
@@ -85,6 +86,7 @@ pub(crate) fn current_extras(rules: &Rules, look: Lighting) -> Extras {
         },
         suppression: rules.suppression,
         aircraft_sight: rules.aircraft_sight,
+        new_units: rules.new_units,
     }
 }
 

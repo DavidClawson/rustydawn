@@ -110,6 +110,10 @@ pub struct Rules {
     /// (In the original, every aircraft's sight is 0.)
     #[serde(default)]
     pub aircraft_sight: bool,
+    /// New units: the player can build those the original never had (see
+    /// td-data's `expansion`). A map can have them either way.
+    #[serde(default)]
+    pub new_units: bool,
 }
 
 /// How far aircraft see, in cells, with [`Rules::aircraft_sight`].
@@ -143,6 +147,9 @@ impl Rules {
         }
         if self.aircraft_sight {
             words.push("aircraft-sight");
+        }
+        if self.new_units {
+            words.push("new-units");
         }
         words
     }
@@ -253,10 +260,14 @@ impl World {
             && matches!(target, Target::Object(o) if !self.in_plain_sight(o))
     }
 
-    /// The game goes on under these rules. Without fog, what was worked
-    /// out for it is let go.
-    pub(crate) fn set_rules(&mut self, rules: Rules) {
-        self.rules = rules;
+    /// The game goes on (or starts) under these rules. Without fog, what
+    /// was worked out for it is let go. New units go on the sidebar, or off
+    /// it (but for one being built).
+    pub fn set_rules(&mut self, rules: Rules) {
+        let new_units = std::mem::replace(&mut self.rules, rules).new_units;
+        if new_units != rules.new_units {
+            self.offer_new_units();
+        }
         if !rules.fog_of_war() {
             self.sight = Sight::default();
             self.flashes.clear();

@@ -160,7 +160,9 @@ impl TheaterArt {
                 })
                 .collect(),
         )?;
-        let units = objects(UNITS.iter().map(|u| format!("{}.SHP", u.name)).collect())?;
+        // (Those the original never had are made below, with the palette.)
+        let ea_units = UNITS.iter().filter(|u| !u.is_new());
+        let mut units = objects(ea_units.map(|u| format!("{}.SHP", u.name)).collect())?;
         let infantry = objects(INFANTRY.iter().map(|i| format!("{}.SHP", i.name)).collect())?;
         let mut extras = objects(vec![
             "WAKE.SHP".into(),
@@ -201,6 +203,9 @@ impl TheaterArt {
 
         let pal_name = format!("{}.PAL", theater.root());
         let palette = Palette::from_bytes(&data.read(&pal_name)?).context(pal_name)?;
+        for unit in UNITS.iter().filter(|u| u.is_new()) {
+            units.push(crate::expansion::shape(unit.name, &palette));
+        }
         let shadow = unit_shadow(&palette);
         let shroud = match data.try_read("SHADOW.SHP")? {
             Some(bytes) => Some(Shp::from_bytes(bytes).context("SHADOW.SHP")?),
