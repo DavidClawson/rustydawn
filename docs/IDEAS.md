@@ -62,6 +62,37 @@ one is an opt-in layer over the faithful game (see "Fidelity model" in
   an "alarm" state (bases that are alerted and those that aren't yet),
   which could build on night rules, fog of war and the triggers.
 
+## Seeing at night (2026-12-11)
+
+These add to the night rules, which have flares (the Humvee and the buggy)
+and goggles for everyone or no one.
+
+- **Tank searchlights:** a beam that follows the turret. The tank sees
+  further where it points, and gives itself away to everyone.
+- **Star shells:** artillery sends up a flare much further off than a
+  Humvee can, to light a base before a raid.
+- **Sights that differ by unit ("multispectral"),** so that who you bring
+  matters at night:
+  - **Night vision** makes the most of what light there is: the unit sees
+    the ground and everything on it, further than the naked eye. The
+    ground it sees that way could be tinted green, only there rather than
+    over the whole screen.
+  - **Thermal** sees heat and nothing else: vehicles, soldiers and fires
+    out to about daylight range, but not the ground, nor what's cold (a
+    building without power, say). The ground stays dark, and the enemy
+    shows on it as a red shape, glowing or outlined.
+  - How it might fit: fog of war already shows single things on ground
+    that's out of sight (`World::glimpsed`, for enemies who have just
+    fired), and what thermal sights pick up could be shown the same way,
+    with its own look. One thing to change: such things are fired at
+    inaccurately now, and a thermal sight should allow an aimed shot, at
+    least by the unit that has it.
+  - Red and green are hard for some people to tell apart, so the two
+    should differ in more than colour (a solid glow and an outline).
+  - Open: which units have which; whether smoke, trees or a cloaked
+    stealth tank hide from thermal; whether the computer is held to the
+    dark too (it sees everything now).
+
 ## Terrain (2026-12-11)
 
 - **Speeds for grass, dirt, dirt roads and paved roads.** The original
