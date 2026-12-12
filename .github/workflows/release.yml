@@ -49,6 +49,20 @@ jobs:
           echo "$said"
           grep -q "opening game data in nowhere" <<< "$said"
       - run: tools/release/package.sh "${{ github.ref_type == 'tag' && github.ref_name || 'test' }}" ${{ matrix.system }}
+      - name: As Finder opens it
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p target/shots
+          cd target/release-files/rustydawn-test-macos
+          file rustydawn.app/Contents/MacOS/rustydawn; otool -L rustydawn.app/Contents/MacOS/rustydawn; otool -l rustydawn.app/Contents/MacOS/rustydawn | grep -A3 LC_BUILD_VERSION
+          ls -laR . | head -40
+          screencapture -x ../../shots/0.png || true
+          open rustydawn.app; sleep 12; pgrep -fl rustydawn || echo "not running"
+          screencapture -x ../../shots/1.png || true
+          ls ~/Library/Application\ Support/rustydawn || true
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with: { name: shots, path: target/shots }
       - uses: actions/upload-artifact@v4
         with:
           name: rustydawn-${{ matrix.system }}
