@@ -6,6 +6,8 @@ The game logic is ported directly from that source and checked against the origi
 built with [Bevy](https://bevyengine.org), and improvements are opt-in toggles
 layered on top. See [`docs/PLAN.md`](docs/PLAN.md).
 
+> **EA has not endorsed and does not support this product.**
+>
 > **Unofficial fan project.** Not affiliated with, endorsed by, or sponsored by
 > Electronic Arts. "Command & Conquer" and "Tiberian Dawn" are trademarks of
 > Electronic Arts Inc. **No game files are included.** You need your own copy of
@@ -59,7 +61,7 @@ cargo run -p td-game
 cargo run -p td-game -- SCG01EA
 ```
 
-The window can be any size, and F11 makes it fullscreen. The mouse wheel
+The window can be any size, and F11 (or Alt+Enter) makes it fullscreen. The mouse wheel
 zooms the map from 0.5× to 4×, and the arrow keys, a right-button drag or the
 screen's edge move around it. The first time, the window opens maximized;
 after that it opens as you left it, at the zoom you left it.

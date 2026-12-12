@@ -665,7 +665,7 @@ fn keys(
         return;
     }
     typed.clear();
-    if held([KeyCode::ControlLeft, KeyCode::ControlRight]) {
+    if crate::map_camera::control_held(&keys) {
         let shift = held([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
         if keys.just_pressed(KeyCode::KeyZ) {
             editor.act(if shift { Action::Redo } else { Action::Undo }, &game.world);

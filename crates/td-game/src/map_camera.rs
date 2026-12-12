@@ -5,7 +5,7 @@
 //! - Zoom: mouse wheel (towards the cursor) or `+`/`-`, in fixed steps from
 //!   0.5× to 4×; `0` returns to 2×. Below 1×, for big screens and small
 //!   windows, the map is smoothed as it's shrunk.
-//! - F11: fullscreen, where the mouse is kept on the screen as it was in 1995
+//! - F11, or Alt+Enter: fullscreen, where the mouse is kept on the screen as it was in 1995
 //!   so the edges are easy to hold.
 //! - The view stays over the map; when the window is bigger than the map, the map
 //!   is centred.
@@ -246,9 +246,7 @@ fn pan(
 ) {
     // In the map editor, Ctrl and a letter is a command (Ctrl+S saves), and
     // letters may be for what's being typed.
-    let command = editor.is_some_and(|e| {
-        e.is_typing() || keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
-    });
+    let command = editor.is_some_and(|e| e.is_typing() || control_held(&keys));
     let scale = scale_for(zoom.0);
     let mut dir = Vec2::ZERO;
     for (keys_for, d) in [
@@ -284,14 +282,23 @@ fn pan(
 /// screen's last pixel, which a mouse can't overshoot; a window's can.
 const EDGE: f32 = 16.0;
 
-/// F11 switches between a window and fullscreen. In fullscreen the mouse is
-/// kept on the screen.
+/// Whether Ctrl is held; on a Mac, or Cmd.
+pub(crate) fn control_held(keys: &ButtonInput<KeyCode>) -> bool {
+    keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
+        || cfg!(target_os = "macos") && keys.any_pressed([KeyCode::SuperLeft, KeyCode::SuperRight])
+}
+
+/// F11, or Alt and Enter (a Mac keeps F11 for itself), switches between a
+/// window and fullscreen. In fullscreen the mouse is kept on the screen, where
+/// the system can (a Mac can't).
 fn fullscreen(
     keys: Res<ButtonInput<KeyCode>>,
     window: Single<(&mut Window, &mut bevy::window::CursorOptions), With<PrimaryWindow>>,
 ) {
     use bevy::window::{CursorGrabMode, MonitorSelection, WindowMode};
-    if !keys.just_pressed(KeyCode::F11) {
+    let alt_enter = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight])
+        && keys.just_pressed(KeyCode::Enter);
+    if !keys.just_pressed(KeyCode::F11) && !alt_enter {
         return;
     }
     let (mut window, mut cursor) = window.into_inner();

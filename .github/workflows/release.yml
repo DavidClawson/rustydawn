@@ -22,6 +22,8 @@ jobs:
           # An old Ubuntu, so that it also runs on older systems.
           - { os: ubuntu-22.04, system: linux }
           - { os: windows-latest, system: windows }
+          # Apple's own chips.
+          - { os: macos-latest, system: macos }
     defaults:
       run:
         shell: bash
@@ -36,10 +38,13 @@ jobs:
         env:
           # No Visual C++ runtime to install on Windows.
           RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
       # There's no game data here: it should start, and say so. (A recording,
       # so that it doesn't put up a box and wait for someone.)
       - name: It starts
         run: |
+          # (A Mac has no timeout.)
+          command -v timeout > /dev/null || timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           said=$(timeout 60 ./target/dist/td-game --data nowhere --screenshot none.png 2>&1) && exit 1
           echo "$said"
           grep -q "opening game data in nowhere" <<< "$said"

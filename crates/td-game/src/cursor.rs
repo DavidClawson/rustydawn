@@ -294,7 +294,7 @@ fn update_cursor(
             }
             (None, None, Some(pixel)) => {
                 // Ctrl: force fire.
-                let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+                let ctrl = crate::map_camera::control_held(&keys);
                 Shape::Click(game.hover(pixel, sidebar.view.mode, ctrl))
             }
             (None, None, None) => Shape::Click(Cursor::Normal),

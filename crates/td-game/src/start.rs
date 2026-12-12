@@ -18,6 +18,10 @@ const CRASH: &str = "CRASH.TXT";
 const NEEDS: &str = "rustydawn plays with the files of your own copy of the Command & Conquer \
      Remastered Collection, and couldn't find one in Steam's folders.";
 
+/// Where a Mac's player gets those files: the Mac's Steam won't install them.
+const ON_A_MAC: &str = "\n\nSteam on a Mac doesn't install the game, but its files can be \
+     downloaded: see README.txt, which came with rustydawn.";
+
 /// Nobody is reading a terminal. The Windows release has none; elsewhere, a
 /// double-click gives no arguments.
 pub fn is_clicked() -> bool {
@@ -47,8 +51,13 @@ pub fn data_folder(explicit: Option<&Path>, ask: bool) -> Result<PathBuf> {
     if !ask {
         return Err(missing);
     }
+    let mac = if cfg!(target_os = "macos") {
+        ON_A_MAC
+    } else {
+        ""
+    };
     let mut text = format!(
-        "{NEEDS}\n\nIf you have it somewhere else, press OK and pick its folder \
+        "{NEEDS}{mac}\n\nIf you have it somewhere else, press OK and pick its folder \
          (CnCRemastered, or whatever yours is called)."
     );
     loop {

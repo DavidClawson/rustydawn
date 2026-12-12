@@ -152,12 +152,20 @@ impl Host for ThreadHost {
 }
 
 /// A file in the user's data folder (`rustydawn` in `$XDG_DATA_HOME`,
-/// `%APPDATA%` or `~/.local/share`).
+/// `%APPDATA%`, `~/.local/share` or, on a Mac, `~/Library/Application
+/// Support`).
 pub(crate) fn user_file(name: &str) -> Option<PathBuf> {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
+        .or_else(|| {
+            let usual = if cfg!(target_os = "macos") {
+                "Library/Application Support"
+            } else {
+                ".local/share"
+            };
+            std::env::var_os("HOME").map(|h| PathBuf::from(h).join(usual))
+        })?;
     Some(base.join("rustydawn").join(name))
 }
 

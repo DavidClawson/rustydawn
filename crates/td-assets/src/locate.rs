@@ -4,7 +4,9 @@
 //! In order: a path given on the command line, then `RUSTYDAWN_TD_DATA`, then
 //! the Steam libraries in their usual places (Linux native, snap and Flatpak;
 //! macOS; Windows), including any extra library folders Steam lists in
-//! `steamapps/libraryfolders.vdf`.
+//! `steamapps/libraryfolders.vdf`; then a `CnCRemastered` folder in the home
+//! folder (a Mac's Steam won't install the game, but SteamCMD can put its
+//! files there), and Windows programs' folders inside CrossOver or Whisky.
 
 use std::path::{Path, PathBuf};
 
@@ -33,6 +35,11 @@ pub fn locate_data(explicit: Option<&Path>) -> Result<PathBuf> {
         if is_data(&dir) {
             return Ok(dir);
         }
+    }
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from)
+        && let Some(dir) = other_copy(&home)
+    {
+        return Ok(dir);
     }
     let looked: Vec<String> = libraries.iter().map(|l| l.display().to_string()).collect();
     bail!(
@@ -111,6 +118,33 @@ fn steam_libraries() -> Vec<PathBuf> {
     libraries
 }
 
+/// The game outside Steam's own folders, under someone's home folder.
+fn other_copy(home: &Path) -> Option<PathBuf> {
+    if let Some(dir) = data_within(&home.join("CnCRemastered")) {
+        return Some(dir);
+    }
+    let bottles = [
+        "Library/Application Support/CrossOver/Bottles",
+        "Library/Containers/com.isaacmarovitz.Whisky/Bottles",
+    ];
+    let installs = [
+        "Program Files (x86)/Steam/steamapps/common/CnCRemastered",
+        "Program Files/EA Games/Command and Conquer Remastered Collection",
+    ];
+    let mut drives: Vec<PathBuf> = bottles
+        .iter()
+        .filter_map(|b| std::fs::read_dir(home.join(b)).ok())
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|bottle| bottle.path().join("drive_c"))
+        .collect();
+    drives.sort();
+    drives
+        .iter()
+        .flat_map(|c| installs.iter().map(move |i| c.join(i)))
+        .find_map(|dir| data_within(&dir))
+}
+
 /// The `"path"` values in a `libraryfolders.vdf`.
 fn library_paths(vdf: &str) -> Vec<PathBuf> {
     vdf.lines()
@@ -154,6 +188,24 @@ mod tests {
         assert_eq!(data_within(&old), Some(old.clone()));
         assert_eq!(data_within(&root.join("nowhere")), None);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn copies_outside_steam_are_found() {
+        let home = std::env::temp_dir().join(format!("rustydawn-home-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        assert_eq!(other_copy(&home), None);
+        let data = "Data/CNCDATA/TIBERIAN_DAWN";
+        let bottle = home
+            .join("Library/Application Support/CrossOver/Bottles/Steam/drive_c")
+            .join("Program Files (x86)/Steam/steamapps/common/CnCRemastered")
+            .join(data);
+        std::fs::create_dir_all(bottle.join("CD1")).unwrap();
+        assert_eq!(other_copy(&home), Some(bottle));
+        let plain = home.join("CnCRemastered").join(data);
+        std::fs::create_dir_all(plain.join("CD1")).unwrap();
+        assert_eq!(other_copy(&home), Some(plain));
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

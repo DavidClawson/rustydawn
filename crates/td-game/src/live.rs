@@ -450,9 +450,7 @@ pub(crate) fn click(
         .flatten();
     // Ctrl and a click: force fire, at what's there (anyone's), or the
     // ground.
-    if keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
-        && !world.selection.is_empty()
-    {
+    if crate::map_camera::control_held(&keys) && !world.selection.is_empty() {
         game.pending.push(match object {
             Some(o) => Command::FireAt(o),
             None => Command::Fire(cell),
