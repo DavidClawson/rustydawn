@@ -1,0 +1,66 @@
+name: Release
+
+# The downloads. A tag (v0.1.0) puts them in a draft release, which someone
+# then looks over and publishes. Run by hand, it only builds them, to try.
+on:
+  push:
+    tags: ["v*"]
+    # To try a change to this, push it on a branch named like these.
+    branches: ["release-*"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          # An old Ubuntu, so that it also runs on older systems.
+          - { os: ubuntu-22.04, system: linux }
+          - { os: windows-latest, system: windows }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux libraries for Bevy
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      - run: cargo build --locked --profile dist -p td-game
+        env:
+          # No Visual C++ runtime to install on Windows.
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+      # There's no game data here: it should start, and say so. (A recording,
+      # so that it doesn't put up a box and wait for someone.)
+      - name: It starts
+        run: |
+          said=$(timeout 60 ./target/dist/td-game --data nowhere --screenshot none.png 2>&1) && exit 1
+          echo "$said"
+          grep -q "opening game data in nowhere" <<< "$said"
+      - run: tools/release/package.sh "${{ github.ref_type == 'tag' && github.ref_name || 'test' }}" ${{ matrix.system }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustydawn-${{ matrix.system }}
+          path: |
+            target/release-files/*.zip
+            target/release-files/*.tar.gz
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --prerelease --title "rustydawn $GITHUB_REF_NAME" --notes "" *.zip *.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -43,6 +43,30 @@ pub fn locate_data(explicit: Option<&Path>) -> Result<PathBuf> {
     )
 }
 
+/// The data folder in a folder someone picked: that folder itself, the
+/// Remastered Collection's or any on the way down, one of the discs' folders,
+/// or a folder of MIX archives.
+pub fn data_within(picked: &Path) -> Option<PathBuf> {
+    let down = [
+        "",
+        "TIBERIAN_DAWN",
+        "CNCDATA/TIBERIAN_DAWN",
+        "Data/CNCDATA/TIBERIAN_DAWN",
+        "CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN",
+    ];
+    if let Some(dir) = down.iter().map(|d| picked.join(d)).find(|d| is_data(d)) {
+        return Some(dir);
+    }
+    if let Some(up) = picked.parent().filter(|up| is_data(up)) {
+        return Some(up.to_path_buf());
+    }
+    let has_mix = std::fs::read_dir(picked)
+        .ok()?
+        .filter_map(Result::ok)
+        .any(|e| e.file_name().eq_ignore_ascii_case("CONQUER.MIX"));
+    has_mix.then(|| picked.to_path_buf())
+}
+
 /// Whether `dir` looks like the classic Tiberian Dawn data folder.
 fn is_data(dir: &Path) -> bool {
     dir.join("CD1").is_dir()
@@ -102,6 +126,35 @@ fn library_paths(vdf: &str) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_data_is_found_from_the_folder_picked() {
+        let root = std::env::temp_dir().join(format!("rustydawn-pick-{}", std::process::id()));
+        let data = root.join("CnCRemastered/Data/CNCDATA/TIBERIAN_DAWN");
+        std::fs::create_dir_all(data.join("CD1")).unwrap();
+        let old = root.join("old");
+        std::fs::create_dir_all(&old).unwrap();
+        assert_eq!(data_within(&old), None);
+        std::fs::write(old.join("conquer.mix"), b"").unwrap();
+        for picked in [
+            root.clone(),
+            root.join("CnCRemastered"),
+            root.join("CnCRemastered/Data"),
+            data.clone(),
+            data.join("CD1"),
+        ] {
+            let found = data_within(&picked).map(|d| d.canonicalize().unwrap());
+            assert_eq!(
+                found,
+                Some(data.canonicalize().unwrap()),
+                "{}",
+                picked.display()
+            );
+        }
+        assert_eq!(data_within(&old), Some(old.clone()));
+        assert_eq!(data_within(&root.join("nowhere")), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn reads_library_paths() {

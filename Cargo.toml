@@ -37,6 +37,13 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 dbg_macro = "warn"
 
+# What's put up for download: smaller, and slower to build.
+[profile.dist]
+inherits = "release"
+strip = true
+lto = "thin"
+codegen-units = 4
+
 [profile.dev]
 # Our code lightly optimized: unoptimized, drawing the map and the sidebar
 # every frame held td-game to about 8 frames a second. It stays debuggable.

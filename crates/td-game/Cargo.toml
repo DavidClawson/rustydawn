@@ -14,6 +14,7 @@ td-sim.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 bevy = "0.20"
+rfd = "0.18"
 
 [lints]
 workspace = true

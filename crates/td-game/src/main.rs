@@ -8,7 +8,11 @@
 //! sidebar (see [`sidebar`]) scaled to the window's height, and the map,
 //! which can be zoomed, in the rest.
 
+// No console window behind the game on Windows (see [`start`]).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 use anyhow::Result;
 use bevy::prelude::*;
@@ -37,10 +41,12 @@ mod score;
 mod shadows;
 mod sidebar;
 mod sound;
+mod start;
 mod window_state;
 
 #[derive(Parser)]
 #[command(
+    version,
     about = "rustydawn: starts at the title and main menu, or plays the scenario named; then the campaign's next missions (Escape skips a movie; OK starts a mission after its briefing; the Options tab, Space or Escape open the Options menu (save, load, restart, abort, game controls); left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; the radar: left click looks there or sends the selection, right click or Map zooms; Repair or Sell, then a left click on a building (or wall) repairs or sells it, right click to stop; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
 )]
 struct Cli {
@@ -411,8 +417,33 @@ fn screenshot_to(app: &mut App, path: PathBuf, after: f32) -> Result<()> {
     Ok(())
 }
 
-fn main() -> Result<()> {
-    let cli = Cli::parse();
+fn main() -> ExitCode {
+    start::keep_crashes();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) if start::is_clicked() => {
+            start::show_error(&e.to_string());
+            return ExitCode::FAILURE;
+        }
+        Err(e) => e.exit(),
+    };
+    // Recordings run by themselves: nothing waits for a click.
+    let boxes = start::is_clicked() && cli.screenshot.is_none() && cli.frames.is_none();
+    match run(cli, boxes) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("Error: {e:?}");
+            if boxes {
+                start::show_error(&format!("{e:#}"));
+            }
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Plays the game, or edits a map. `boxes`: the player may be asked things.
+fn run(mut cli: Cli, boxes: bool) -> Result<()> {
+    cli.data = Some(start::data_folder(cli.data.as_deref(), boxes)?);
     let mut prefs = prefs::Prefs::load();
     if let Some(file) = cli.edit.clone() {
         return edit_map(&cli, file, prefs);
