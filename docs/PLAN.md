@@ -2611,12 +2611,15 @@ are parked in `docs/IDEAS.md` until one is taken up.
     four, 5 from further. At first they never missed, and with Long Guns no
     drone got to where it was sent.
   - All three are drawn with the one picture, at three sizes, for now.
-  - Over each of the player's drones is its battery, red and blinking when
-    it's low, with two beeps once (`DRONELOW1.WAV`, made by
-    `tools/drone_sound.py`). Over a team is a small drone while theirs is up,
-    then a bar until the next is ready; with nothing over them, they have one
-    ready. Before, only a selected drone showed its battery, and one sent back
-    with each fresh battery seemed never to run out.
+  - A drone shows nothing of its battery until it's low. Then there are two
+    beeps (`DRONELOW1.WAV`, made by `tools/drone_sound.py`) and a faint red
+    ring round it, as much of the ring as there's charge left. A selected one
+    has its battery in pips instead, blinking when it's low (a bomber's are its
+    grenades). A battery always over each was tried, and was distracting; so
+    was a blue ring round a selected one, which didn't go with its box.
+  - Over a team is a small drone while theirs is up, then a bar until the next
+    is ready; with nothing over them, they have one ready. Before, one sent
+    back with each fresh battery seemed never to run out.
   - Switching kinds takes 15 to 22 seconds with a recon drone out at 4 to 14
     cells: it comes home, then the 10 seconds for a battery. That's kept: a
     team that looks out all the time can't answer quickly.

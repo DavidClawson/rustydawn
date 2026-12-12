@@ -18,6 +18,7 @@
 //! the watch.
 
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PrimaryWindow;
@@ -33,8 +34,8 @@ use td_sim::world::World;
 use crate::ending::Ending;
 use crate::lighting::{Lighting, LightingSettings};
 use crate::live::{Game, LiveSet, cursor_world, map_pixel};
-use crate::map_camera::{MapCamera, MapSize, MapView};
-use crate::render::world_at;
+use crate::map_camera::{MARKS_LAYER, MapCamera, MapSize, MapView};
+use crate::render::{MapRender, Settings, world_at};
 use crate::sidebar::Sidebar;
 
 /// Something `F` aims.
@@ -72,11 +73,74 @@ pub struct FlaresPlugin;
 impl Plugin for FlaresPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<FlareAim>()
-            .add_systems(Startup, make_glow)
+            .init_gizmo_group::<Rings>()
+            .add_systems(Startup, (make_glow, light_rings))
             .add_systems(
                 Update,
-                (aim, draw_reach, draw_flares).chain().after(LiveSet),
+                (aim, draw_reach, draw_batteries, draw_flares)
+                    .chain()
+                    .after(LiveSet),
             );
+    }
+}
+
+/// The rings round drones: marks, which the night doesn't darken.
+#[derive(Default, Reflect, GizmoConfigGroup)]
+struct Rings;
+
+fn light_rings(mut store: ResMut<GizmoConfigStore>) {
+    let (config, _) = store.config_mut::<Rings>();
+    config.render_layers = RenderLayers::layer(MARKS_LAYER);
+}
+
+/// A faint red ring round a drone of the player's whose battery is low, as
+/// much of it as there's battery left, clockwise from the top. The others
+/// have none, nor has a selected one: its pips show its battery.
+fn draw_batteries(
+    game: Res<Game>,
+    ending: Res<Ending>,
+    render: Res<MapRender>,
+    fixed: Res<Time<Fixed>>,
+    settings: Res<Settings>,
+    map_size: Res<MapSize>,
+    mut gizmos: Gizmos<Rings>,
+) {
+    /// In map pixels.
+    const RADIUS: f32 = 10.0;
+    const COLOUR: Color = Color::srgb(1.0, 0.3, 0.25);
+    let world = &game.world;
+    // As the drone's picture glides, or doesn't (see `render::glide`).
+    let running = ending.is_playing() && !game.paused && world.game_over.is_none();
+    let glides = running && settings.smooth && !settings.classic;
+    let fraction = if glides {
+        tick_fraction(&game, &ending, &fixed)
+    } else {
+        1.0
+    };
+    for (i, aircraft) in world.aircraft.iter() {
+        let object = ObjectRef::Aircraft(i);
+        let Some(drone) = &aircraft.drone else {
+            continue;
+        };
+        let is_mine = aircraft.house == world.scenario.player;
+        if !is_mine || !drone.is_low || world.selection.contains(&object) {
+            continue;
+        }
+        let left = drone.empty.saturating_sub(world.frame) as f32 - fraction;
+        let charge = (left / drone.kind.battery() as f32).clamp(0.0, 1.0);
+        let (x, y) = td_sim::sprites::coord_pixel(world.center_coord_of(object));
+        let pixel = Vec2::new(x as f32, (y - aircraft.altitude) as f32)
+            - render.still_to_go(object, fraction);
+        let at = world_at(pixel, &world.bounds, map_size.0);
+        gizmos
+            .circle_2d(at, RADIUS, COLOUR.with_alpha(0.12))
+            .resolution(48);
+        // An arc runs anticlockwise from where it starts.
+        let angle = std::f32::consts::TAU * charge;
+        let arc = Isometry2d::new(at, Rot2::radians(-angle));
+        gizmos
+            .arc_2d(arc, angle, RADIUS, COLOUR.with_alpha(0.5))
+            .resolution(48);
     }
 }
 
