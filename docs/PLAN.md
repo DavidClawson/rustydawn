@@ -2611,6 +2611,16 @@ are parked in `docs/IDEAS.md` until one is taken up.
     four, 5 from further. At first they never missed, and with Long Guns no
     drone got to where it was sent.
   - All three are drawn with the one picture, at three sizes, for now.
+  - Over each of the player's drones is its battery, red and blinking when
+    it's low, with two beeps once (`DRONELOW1.WAV`, made by
+    `tools/drone_sound.py`). Over a team is a small drone while theirs is up,
+    then a bar until the next is ready; with nothing over them, they have one
+    ready. Before, only a selected drone showed its battery, and one sent back
+    with each fresh battery seemed never to run out.
+  - Switching kinds takes 15 to 22 seconds with a recon drone out at 4 to 14
+    cells: it comes home, then the 10 seconds for a battery. That's kept: a
+    team that looks out all the time can't answer quickly.
+  - Low is when it has to turn back, or an attack drone's last 10 seconds.
 - **Rocket soldiers look all round (2026-12-12),** with Long Guns (td-sim
   `rocket`), on both sides. Set up, with nobody about, they swept 45 degrees to
   each side of the way they last walked, and saw nothing behind them.

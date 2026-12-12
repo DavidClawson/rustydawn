@@ -355,7 +355,7 @@ const NEW_ANIMS: [AnimTypeInfo; 1] = [AnimTypeInfo {
     ..anims::ANIMS[1]
 }];
 
-const NEW_SOUNDS: [SoundEffect; 5] = [
+const NEW_SOUNDS: [SoundEffect; 6] = [
     SoundEffect {
         name: "ABRAMS_GUN",
         file: "ABGUN",
@@ -385,6 +385,13 @@ const NEW_SOUNDS: [SoundEffect; 5] = [
         name: "MRAP_DOOR",
         file: "MRAPDOOR",
         priority: 1,
+        context: SoundContext::OneOf(1),
+    },
+    // A drone's battery is low.
+    SoundEffect {
+        name: "DRONE_LOW",
+        file: "DRONELOW",
+        priority: 20,
         context: SoundContext::OneOf(1),
     },
 ];

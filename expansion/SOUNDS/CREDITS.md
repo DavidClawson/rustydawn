@@ -1,7 +1,7 @@
 # Where these sounds come from
 
-All are made from recordings their uploaders marked CC0 (public domain) on
-Freesound. No credit is required; this is so anyone can check.
+All but DRONELOW1 (two beeps computed by `tools/drone_sound.py`) are made from
+recordings their uploaders marked CC0 (public domain) on Freesound. No credit is required; this is so anyone can check.
 
 | Sound | Made from |
 |---|---|

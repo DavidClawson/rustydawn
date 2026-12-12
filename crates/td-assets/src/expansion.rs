@@ -100,7 +100,7 @@ static DRONE: &[u8] = include_bytes!("../../../expansion/UNITS/UAV.ZIP");
 /// Longer and taller than EA's APC and Humvee, shorter than the Abrams.
 const MRAP_SIZE: f32 = 0.95;
 
-static SOUNDS: [(&str, &[u8]); 9] = [
+static SOUNDS: [(&str, &[u8]); 10] = [
     (
         "ABGUN1.WAV",
         include_bytes!("../../../expansion/SOUNDS/ABGUN1.WAV"),
@@ -132,6 +132,10 @@ static SOUNDS: [(&str, &[u8]); 9] = [
     (
         "GLBLAST2.WAV",
         include_bytes!("../../../expansion/SOUNDS/GLBLAST2.WAV"),
+    ),
+    (
+        "DRONELOW1.WAV",
+        include_bytes!("../../../expansion/SOUNDS/DRONELOW1.WAV"),
     ),
     (
         "MRAPDOOR1.WAV",

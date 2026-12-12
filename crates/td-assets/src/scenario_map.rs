@@ -687,6 +687,7 @@ pub fn scene(map: &World, art: &TheaterArt, looked_at: Option<ObjectRef>) -> Vec
         if map.selection.contains(&object) || looked_at == Some(object) {
             selected_draws(map, art, object, &mut push);
         }
+        drone_draws(map, object, &mut push);
     }
     items
 }
@@ -872,6 +873,7 @@ const BLACK: u8 = 12;
 const LTGREEN: u8 = 4;
 const YELLOW: u8 = 5;
 const RED: u8 = 8;
+const LTBLUE: u8 = 10;
 const WHITE: u8 = 15;
 
 /// A selected object's health bar, the white brackets at the corners of
@@ -996,6 +998,70 @@ fn selected_draws(map: &World, art: &TheaterArt, object: ObjectRef, push: &mut i
     }
 }
 
+/// Not in the original: over each of the player's drones, its battery, red
+/// and blinking when it's low; and over a drone team of theirs, a small
+/// drone while it has one up, or how far it has got with the next. One with
+/// nothing over it has a drone ready.
+fn drone_draws(map: &World, object: ObjectRef, push: &mut impl FnMut(Draw)) {
+    if map.owner_of(object) != Some(map.scenario.player) {
+        return;
+    }
+    let (x, y) = coord_pixel(map.center_coord_of(object));
+    match object {
+        ObjectRef::Aircraft(i) => {
+            let a = &map.aircraft[i];
+            let Some(drone) = &a.drone else { return };
+            // Clear of the health bar, if it's selected.
+            const WIDE: i32 = 16;
+            let (left, top) = (x - WIDE / 2 - 2, y - a.altitude - 18);
+            let right = left + WIDE + 1;
+            push(fill_rect(left - 1, top - 1, right + 3, top + 6, BLACK));
+            push(fill_rect(left, top, right, top + 5, WHITE));
+            push(fill_rect(right + 1, top + 1, right + 2, top + 4, WHITE));
+            push(fill_rect(left + 1, top + 1, right - 1, top + 4, BLACK));
+            let charge = drone.empty.saturating_sub(map.frame);
+            let full = drone.kind.battery();
+            let fill = (charge * WIDE as u32).div_ceil(full) as i32;
+            let shows = !drone.is_low || map.frame % 8 < 5;
+            if fill > 0 && shows {
+                let color = if drone.is_low { RED } else { LTBLUE };
+                let end = left + fill.min(WIDE);
+                push(fill_rect(left + 1, top + 1, end, top + 4, color));
+            }
+        }
+        ObjectRef::Infantry(i) if map.infantry[i].class().is_drone_team() => {
+            let pilot = &map.infantry[i].pilot;
+            let left = pilot.ready.saturating_sub(map.frame);
+            let top = y - 25;
+            if pilot.drone.is_some() {
+                // Four rotors on crossed arms.
+                const ROWS: [&[u8; 7]; 7] = [
+                    b"##...##", b"##...##", b"..#.#..", b"...#...", b"..#.#..", b"##...##",
+                    b"##...##",
+                ];
+                for (color, off) in [(BLACK, 1), (LTBLUE, 0)] {
+                    for (ry, row) in (0..).zip(ROWS) {
+                        for (rx, _) in (0..).zip(row).filter(|(_, c)| **c == b'#') {
+                            let (px, py) = (x - 3 + rx + off, top + ry + off);
+                            push(fill_rect(px, py, px, py, color));
+                        }
+                    }
+                }
+            } else if left > 0 {
+                const WIDE: i32 = 12;
+                let from = x - WIDE / 2;
+                let wait = pilot.wait.max(left);
+                let done = ((wait - left) * WIDE as u32 / wait) as i32;
+                push(fill_rect(from - 1, top + 3, from + WIDE, top + 6, BLACK));
+                if done > 0 {
+                    push(fill_rect(from, top + 4, from + done - 1, top + 5, YELLOW));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The frames of `PIPS.SHP` (C++ `PipEnum`).
 const PIP_EMPTY: u16 = 0;
 const PIP_FULL: u16 = 1;
@@ -1042,23 +1108,15 @@ fn pips(map: &World, object: ObjectRef) -> Vec<u16> {
             .collect();
     }
     let (count, max) = match object {
-        // Not in the original: a drone's battery, or a bomber's grenades; and
-        // how far its team has got with the next one.
-        ObjectRef::Aircraft(i) if let Some(drone) = &map.aircraft[i].drone => {
-            let (count, max) = match drone.kind {
-                DroneKind::Bomber => (
-                    u32::from(drone.grenades),
-                    u32::from(td_sim::drone::GRENADES),
-                ),
-                kind => {
-                    let left = drone.empty.saturating_sub(map.frame);
-                    ((left * 5).div_ceil(kind.battery()), 5)
-                }
-            };
-            // With its battery low, it blinks.
-            let shows = !drone.is_low || map.frame % 8 < 5;
-            (if shows { count } else { 0 }, max)
-        }
+        // Not in the original: a bomber's grenades (a drone's battery is over
+        // it); and how far a team has got with the next one.
+        ObjectRef::Aircraft(i) if let Some(drone) = &map.aircraft[i].drone => match drone.kind {
+            DroneKind::Bomber => (
+                u32::from(drone.grenades),
+                u32::from(td_sim::drone::GRENADES),
+            ),
+            DroneKind::Recon | DroneKind::Attack => return Vec::new(),
+        },
         ObjectRef::Infantry(i) if map.infantry[i].class().is_drone_team() => {
             let pilot = &map.infantry[i].pilot;
             let left = pilot.ready.saturating_sub(map.frame);

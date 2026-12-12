@@ -18,7 +18,8 @@
 //!   selected by itself;
 //! - with only enough left in its battery to get home on, and [`RESERVE`], a
 //!   drone comes home by itself (but for the attack drone), the straight way,
-//!   unless the player flies it round; if the battery runs out, it falls;
+//!   unless the player flies it round; if the battery runs out, it falls.
+//!   The player hears when theirs is low;
 //! - walking, they can't fly it: it comes home to them. If they die, it
 //!   falls;
 //! - it's too small for rockets and missiles, but for those of buildings
@@ -51,6 +52,9 @@ const SECOND: u32 = TICKS_PER_SECOND as u32;
 /// What's left in the battery, beyond the straight way home, when it turns
 /// back.
 pub const RESERVE: u32 = 15 * SECOND;
+/// When an attack drone's battery is low: it doesn't come home, so it's just
+/// that it's about to fall.
+const ATTACK_LOW: u32 = 10 * SECOND;
 /// How long a fresh battery takes.
 pub const SWAP: u32 = 10 * SECOND;
 
@@ -220,7 +224,7 @@ pub struct Drone {
     pub empty: u32,
     /// The player has flown it by hand since it was last sent.
     pub by_hand: bool,
-    /// Its battery is low: it has had to turn back.
+    /// Its battery is low: it has had to turn back (or is about to fall).
     pub is_low: bool,
     /// With the battery low: until when it still does as it's told.
     pub steered: u32,
@@ -271,16 +275,20 @@ impl World {
     }
 
     /// Whether there's only enough left in its battery for the straight way
-    /// home, and a little over.
+    /// home, and a little over; or for an attack drone, [`ATTACK_LOW`].
     fn must_turn_back(&self, id: usize, team: usize) -> bool {
         let Some(drone) = &self.aircraft[id].drone else {
             return false;
         };
+        let left = drone.empty.saturating_sub(self.frame);
+        if drone.kind == DroneKind::Attack {
+            return left <= ATTACK_LOW;
+        }
         let away = distance(self.aircraft[id].coord, self.infantry[team].coord);
         // It slows down at the end, and comes down to their hands.
         let speed = u32::from(drone.kind.class().max_speed) - 1;
         let trip = away as u32 / speed + SECOND;
-        drone.empty.saturating_sub(self.frame) <= trip + RESERVE
+        left <= trip + RESERVE
     }
 
     /// The player's selected drone teams, and those of selected drones.
@@ -547,6 +555,14 @@ impl World {
             self.fly_drone(id, team, to);
         }
         let must_turn_back = self.must_turn_back(id, team);
+        // (Told once; and not of one that's coming home anyway.)
+        if must_turn_back
+            && !self.drone_is_low(id)
+            && self.infantry[team].pilot.post.is_some()
+            && self.infantry[team].house == self.scenario.player
+        {
+            self.sound_effect_unplaced("DRONE_LOW");
+        }
         let drone = self.aircraft[id].drone.as_mut().expect("it's a drone");
         let kind = drone.kind;
         // (Once low, it stays so: on the way home there's always about
@@ -1060,6 +1076,41 @@ mod tests {
         // Flown by hand, it isn't sent back the straight way.
         run(&mut world, SWAP + 50);
         assert!(world.aircraft.ids().is_empty());
+    }
+
+    #[test]
+    fn the_player_hears_once_that_its_battery_is_low() {
+        let low = |world: &mut World| {
+            let sounds = world.take_sounds();
+            let names = sounds.iter().map(|s| s.file_name());
+            names.filter(|n| n == "DRONELOW1.WAV").count()
+        };
+        for kind in [DroneKind::Recon, DroneKind::Attack] {
+            let mut world = field("", Rules::default());
+            world.tick(&[Command::Select(TEAM), Command::Drone(kind, HOME + 8)]);
+            run(&mut world, THROW);
+            let drone = world.infantry[0].pilot.drone.expect("it's up");
+            let mut heard = 0;
+            while world.infantry[0].pilot.drone.is_some() {
+                world.tick(&[]);
+                let now = low(&mut world);
+                heard += now;
+                if now > 0 {
+                    assert!(world.drone_is_low(drone), "{kind:?}");
+                }
+                if kind == DroneKind::Attack && heard == 0 {
+                    let up = world.aircraft[drone].drone.as_ref().unwrap();
+                    assert!(up.empty + 1 >= world.frame + ATTACK_LOW);
+                }
+            }
+            assert_eq!(heard, 1, "{kind:?}");
+        }
+        // Called home before that, nothing's said.
+        let mut world = field("", Rules::default());
+        send(&mut world, HOME + 14);
+        world.recall_drone(0);
+        run(&mut world, 1200);
+        assert_eq!(low(&mut world), 0);
     }
 
     #[test]
