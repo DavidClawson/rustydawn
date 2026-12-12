@@ -109,7 +109,8 @@ impl World {
         };
         let rof = i64::from(weapon.rof).max(1);
         let every = if twice { (rof / 2).max(1) } else { rof };
-        (i64::from(damage), i64::from(hits), every)
+        let damage = i64::from(damage) * i64::from(weapon.burst());
+        (damage, i64::from(hits), every)
     }
 
     /// How much of `target`, in money, `object` would destroy in a minute.

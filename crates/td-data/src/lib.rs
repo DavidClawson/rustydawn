@@ -35,9 +35,11 @@ mod expansion;
 pub mod text;
 
 pub use aircraft::AIRCRAFT;
-pub use anims::ANIMS;
 pub use buildings::BUILDINGS;
-pub use expansion::{AIMED_ROCKET, EA_UNITS, SIDEARM, SNAP_ROCKET, SOUND_EFFECTS, UNITS, WEAPONS};
+pub use expansion::{
+    AIMED_ROCKET, ANIMS, BULLETS, BURST_EVERY, EA_UNITS, SIDEARM, SNAP_ROCKET, SOUND_EFFECTS,
+    UNITS, WEAPONS,
+};
 pub use infantry::INFANTRY;
 pub use overlays::OVERLAYS;
 pub use smudges::SMUDGES;
@@ -45,7 +47,7 @@ pub use sounds::{SPEECH, VOC_BUILD_SELECT};
 pub use templates::TEMPLATES;
 pub use terrains::TERRAINS;
 pub use tracks::{RAW_TRACKS, TRACK_CONTROL};
-pub use weapons::{BULLETS, WARHEADS};
+pub use weapons::WARHEADS;
 
 /// What a patch of ground is, for movement and building purposes.
 ///

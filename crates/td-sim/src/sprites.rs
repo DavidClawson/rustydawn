@@ -481,6 +481,10 @@ pub fn unit_sprites(u: &Unit) -> Vec<Sprite> {
             // The APC's door can only be drawn opening facing north-east or
             // north-west.
             shapenum = if u.facing.current == 32 { 32 } else { 35 };
+            // The new trucks' turrets come before their doors.
+            if class.is_mrap() {
+                shapenum += 32;
+            }
             shapenum += u.door.stage();
         }
     }

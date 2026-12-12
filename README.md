@@ -74,7 +74,7 @@ Units glide between the game's steps; `--stepped` makes them step as they did
 in 1995, and `--classic-drawing` draws the map exactly as the original did.
 `--lighting night` (or `L` while playing) shows the map at night, lit by the
 battle, and `--lighting night-vision` through night vision; Shift+`L` makes
-the light blockier, like the art. At night, `F` with a Humvee or buggy selected
+the light blockier, like the art. At night, `F` with a Humvee, buggy or MRAP selected
 sends up a flare where you click.
 `--fog` plays with fog of war, which the original didn't have.
 `--night` (or `--night-vision`) plays at night, with the fog, seeing less.
@@ -94,9 +94,13 @@ to tanks, as long as nobody is shooting at him. Everyone also picks their
 targets better, by who does the most harm and how soon they can be stopped. It
 brings the long sight with it.
 `--new-units` adds units the original never had, with art and sounds of their
-own (in [`expansion/`](expansion/README.md)): so far the Abrams, which GDI can
-build from mission 9, with a machine gun beside its main gun for soldiers. The
-map editor has it too, and a map made with it has it either way.
+own (in [`expansion/`](expansion/README.md)), all GDI's: the Abrams, from
+mission 9, with a machine gun beside its main gun for soldiers; and, from
+mission 7, two armoured trucks (MRAPs) that carry five soldiers, who get in
+and out at the back, and fire flares. One has a .50 machine gun, for light
+vehicles and soldiers; the other a grenade launcher, for soldiers close
+together. The map editor has them too, and a map made with them has them
+either way.
 `td-headless bench` fights thousands of battles without graphics, the
 computer against itself, and prints which units are worth their price (with
 `--long-guns` or `--night` too, and `--help` for the rest).

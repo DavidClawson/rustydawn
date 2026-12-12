@@ -153,8 +153,8 @@ struct Cli {
     /// them as they fly (in 1995 they saw nothing).
     #[arg(long)]
     aircraft_sight: bool,
-    /// New units, which the original never had, can be built: the Abrams,
-    /// for GDI. (A map made with them has them either way.)
+    /// New units, which the original never had, can be built: the Abrams
+    /// and two armoured trucks, for GDI. (A map made with them has them either way.)
     #[arg(long)]
     new_units: bool,
     /// Long sight, which the original never had: both sides see some

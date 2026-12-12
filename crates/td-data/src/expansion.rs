@@ -6,15 +6,18 @@
 //! (`Rules::new_units` in td-sim). Their art and sounds are in `expansion/`.
 
 use crate::{
-    ArmorType, SoundContext, SoundEffect, SpeedType, UnitType, WeaponType, sounds, units, weapons,
+    AnimTypeInfo, ArmorType, BulletType, SoundContext, SoundEffect, SpeedType, UnitType,
+    WeaponType, anims, sounds, units, weapons,
 };
 
 /// How many vehicle types are EA's.
 pub const EA_UNITS: usize = units::UNITS.len();
 const EA_WEAPONS: usize = weapons::WEAPONS.len();
 const EA_SOUNDS: usize = sounds::SOUND_EFFECTS.len();
+const EA_BULLETS: usize = weapons::BULLETS.len();
+const EA_ANIMS: usize = anims::ANIMS.len();
 
-const NEW_UNITS: [UnitType; 1] = [
+const NEW_UNITS: [UnitType; 3] = [
     // Between the medium tank and the mammoth in strength and price, and as
     // quick as the medium. The machine gun beside the main gun is for
     // soldiers (see `has_coax`).
@@ -61,7 +64,65 @@ const NEW_UNITS: [UnitType; 1] = [
         ownable: 1017,
         pre: 0,
     },
+    // Armoured trucks for five soldiers, who get in and out at the back:
+    // tougher and slower than the APC, on wheels, so they run nobody over,
+    // and with a gun in a turret on the roof. This one's is a machine gun.
+    MRAP,
+    // This one's is a grenade launcher, for soldiers close together.
+    UnitType {
+        id: EA_UNITS as i8 + 2,
+        name: "MRAPGL",
+        full_name: "MRAP Mk 19",
+        reward: 45,
+        primary: EA_WEAPONS as i8 + 6,
+        cost: 900,
+        ..MRAP
+    },
 ];
+
+const MRAP: UnitType = UnitType {
+    id: EA_UNITS as i8 + 1,
+    name: "MRAPMG",
+    full_name: "MRAP .50",
+    strength: 240,
+    armor: ArmorType::Steel,
+    ammo: -1,
+    sight_range: 4,
+    is_selectable: true,
+    is_legal_target: true,
+    is_two_shooter: false,
+    risk: 80,
+    reward: 41,
+    primary: EA_WEAPONS as i8 + 5,
+    secondary: -1,
+    is_piece_of_eight: false,
+    is_turret_equipped: true,
+    is_radar_equipped: false,
+    is_chunky: false,
+    is_gigundo: true,
+    is_cloakable: false,
+    is_animating: false,
+    is_harvester: false,
+    is_crusher: false,
+    is_tracked: true,
+    turret_offset: 0,
+    is_lock_turret: false,
+    speed: SpeedType::Wheel,
+    max_speed: 25,
+    rot: 5,
+    is_crushable: false,
+    explosion: 3,
+    is_crew: false,
+    is_transporter: true,
+    is_fire_anim: false,
+    is_immune: false,
+    is_buildable: true,
+    cost: 800,
+    scenario: 7,
+    ownable: 1017,
+    // The barracks, as the APC.
+    pre: 32768,
+};
 
 /// A rocket soldier's weapons, with long guns (see td-sim's `rocket`): set up
 /// and aimed, fired from the shoulder, and for soldiers close by.
@@ -69,7 +130,7 @@ pub const AIMED_ROCKET: i8 = EA_WEAPONS as i8 + 2;
 pub const SNAP_ROCKET: i8 = EA_WEAPONS as i8 + 3;
 pub const SIDEARM: i8 = EA_WEAPONS as i8 + 4;
 
-const NEW_WEAPONS: [WeaponType; 5] = [
+const NEW_WEAPONS: [WeaponType; 7] = [
     // The bullets and muzzle flashes are EA's: the tanks' shell, and the
     // machine guns'.
     WeaponType {
@@ -121,9 +182,49 @@ const NEW_WEAPONS: [WeaponType; 5] = [
         sound: "RIFLE",
         anim: -1,
     },
+    // The MRAPs' guns. This one does twice what the Humvee's does, and a good
+    // third of what the Abrams's does: with the Humvee's gun, riflemen
+    // at the same cost beat the truck every time.
+    WeaponType {
+        name: "MRAP_50",
+        fires: 1,
+        attack: 20,
+        rof: 20,
+        range: 0x0400,
+        sound: "FIFTY",
+        anim: 50,
+    },
+    // Each shot is a burst of grenades (see `WeaponType::burst`).
+    WeaponType {
+        name: "MK19",
+        fires: EA_BULLETS as u8,
+        attack: 30,
+        rof: 50,
+        range: 0x0480,
+        sound: "MK19",
+        anim: -1,
+    },
 ];
 
-const NEW_SOUNDS: [SoundEffect; 2] = [
+/// The grenade launcher's: as the soldiers' (and drawn as theirs), but three
+/// times as fast, and it goes off with a sound of its own.
+const NEW_BULLETS: [BulletType; 1] = [BulletType {
+    name: "MK19",
+    max_speed: 36,
+    explosion: EA_ANIMS as i8,
+    ..weapons::BULLETS[11]
+}];
+
+/// It goes off as a soldier's does, but leaves no crater: there are three at
+/// a time.
+const NEW_ANIMS: [AnimTypeInfo; 1] = [AnimTypeInfo {
+    id: EA_ANIMS as i8,
+    is_crater_forming: false,
+    sound: "GRENADE_40",
+    ..anims::ANIMS[1]
+}];
+
+const NEW_SOUNDS: [SoundEffect; 5] = [
     SoundEffect {
         name: "ABRAMS_GUN",
         file: "ABGUN",
@@ -135,6 +236,25 @@ const NEW_SOUNDS: [SoundEffect; 2] = [
         file: "FIFTY",
         priority: 1,
         context: SoundContext::OneOf(3),
+    },
+    // A burst of three.
+    SoundEffect {
+        name: "MK19",
+        file: "GLAUNCH",
+        priority: 1,
+        context: SoundContext::OneOf(1),
+    },
+    SoundEffect {
+        name: "GRENADE_40",
+        file: "GLBLAST",
+        priority: 1,
+        context: SoundContext::OneOf(2),
+    },
+    SoundEffect {
+        name: "MRAP_DOOR",
+        file: "MRAPDOOR",
+        priority: 1,
+        context: SoundContext::OneOf(1),
     },
 ];
 
@@ -173,6 +293,28 @@ pub static SOUND_EFFECTS: [SoundEffect; EA_SOUNDS + NEW_SOUNDS.len()] = joined!(
     EA_SOUNDS + NEW_SOUNDS.len()
 );
 
+/// Every projectile, indexed by its number: EA's, then the new ones.
+pub static BULLETS: [BulletType; EA_BULLETS + NEW_BULLETS.len()] = joined!(
+    weapons::BULLETS,
+    NEW_BULLETS,
+    EA_BULLETS + NEW_BULLETS.len()
+);
+
+/// Every animation, indexed by its number: EA's, then the new ones.
+pub static ANIMS: [AnimTypeInfo; EA_ANIMS + NEW_ANIMS.len()] =
+    joined!(anims::ANIMS, NEW_ANIMS, EA_ANIMS + NEW_ANIMS.len());
+
+/// Ticks from one grenade of a burst to the next, as in its sound.
+pub const BURST_EVERY: i32 = 3;
+
+impl WeaponType {
+    /// How many it fires at a time, [`BURST_EVERY`] ticks apart: one, but
+    /// for the grenade launcher.
+    pub fn burst(&self) -> i32 {
+        if self.name == "MK19" { 3 } else { 1 }
+    }
+}
+
 impl UnitType {
     /// Not one of EA's.
     pub fn is_new(&self) -> bool {
@@ -184,6 +326,17 @@ impl UnitType {
     /// when the first can't.)
     pub fn has_coax(&self) -> bool {
         self.name == "ABRAMS"
+    }
+
+    /// One of the two armoured trucks.
+    pub fn is_mrap(&self) -> bool {
+        matches!(self.name, "MRAPMG" | "MRAPGL")
+    }
+
+    /// Soldiers get in and out by a door at its back: EA's APC, and the new
+    /// trucks.
+    pub fn has_back_door(&self) -> bool {
+        self.name == "APC" || self.is_mrap()
     }
 
     /// Its gunner has a thermal sight, which looks where the turret points
@@ -209,6 +362,23 @@ mod tests {
         let weapon = |id| WeaponType::get(id).unwrap().name;
         assert_eq!(weapon(abrams.primary), "ABRAMS_GUN");
         assert_eq!(weapon(abrams.secondary), "COAX_50");
+        for (i, (name, gun)) in [("MRAPMG", "MRAP_50"), ("MRAPGL", "MK19")]
+            .into_iter()
+            .enumerate()
+        {
+            let mrap = UnitType::from_name(name).unwrap();
+            assert_eq!(usize::from(mrap.id as u8), EA_UNITS + 1 + i);
+            assert_eq!(weapon(mrap.primary), gun);
+            assert!(mrap.is_transporter && mrap.has_back_door());
+        }
+        let grenade = WeaponType::get(AIMED_ROCKET + 4).unwrap().bullet();
+        assert_eq!((grenade.name, grenade.ini_name), ("MK19", "BOMB"));
+        let blast = AnimTypeInfo::get(grenade.explosion).unwrap();
+        assert!(SoundEffect::number(blast.sound).is_some());
+        assert_eq!(SoundEffect::number("GRENADE_40"), Some(EA_SOUNDS + 3));
+        for (i, anim) in ANIMS.iter().enumerate() {
+            assert_eq!(usize::from(anim.id as u8), i);
+        }
         for weapon in &NEW_WEAPONS {
             assert!(SoundEffect::number(weapon.sound).is_some());
         }

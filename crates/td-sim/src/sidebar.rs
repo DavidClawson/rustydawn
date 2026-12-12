@@ -729,7 +729,8 @@ mod tests {
                  0=GoodGuy,E1,256,1236,0,Guard,0,None\r\n\
                  1=BadGuy,E1,256,2217,0,Guard,0,None\r\n[STRUCTURES]\r\n\
                  0=GoodGuy,WEAP,256,1300,0,None\r\n1=GoodGuy,NUKE,256,1305,0,None\r\n\
-                 2=BadGuy,AFLD,256,2280,0,None\r\n3=BadGuy,NUKE,256,2286,0,None\r\n"
+                 2=BadGuy,AFLD,256,2280,0,None\r\n3=BadGuy,NUKE,256,2286,0,None\r\n\
+                 4=GoodGuy,PYLE,256,1310,0,None\r\n5=BadGuy,HAND,256,2290,0,None\r\n"
             )
         };
         for (player, scenario, has) in [("GoodGuy", "SCG12EA", true), ("BadGuy", "SCB12EA", false)]
@@ -748,8 +749,11 @@ mod tests {
             rules.new_units = true;
             world.set_rules(rules);
             let after = listed(&world, BuildKind::Unit);
-            assert_eq!(after.contains(&"ABRAMS"), has, "{player}");
-            assert_eq!(after.len(), before.len() + usize::from(has));
+            let new = ["ABRAMS", "MRAPMG", "MRAPGL"];
+            for name in new {
+                assert_eq!(after.contains(&name), has, "{player} {name}");
+            }
+            assert_eq!(after.len(), before.len() + if has { new.len() } else { 0 });
             rules.new_units = false;
             world.set_rules(rules);
             assert_eq!(listed(&world, BuildKind::Unit), before);

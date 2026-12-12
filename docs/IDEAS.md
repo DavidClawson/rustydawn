@@ -118,8 +118,8 @@ player's install, and nothing made from it can be given out. Art made with
 the help of AI is fine (it wasn't at first; changed 2026-12-11), as long as
 it's none of EA's and fits with what's there. The first is the Abrams, taken
 up 2026-12-11 (see `PLAN.md` and [`expansion/`](../expansion/README.md));
-next an MRAP that carries troops, with a machine gun and a grenade
-launcher. Until there is art, stand-ins will do: an existing unit with a chevron or a coloured line
+then two MRAPs that carry troops, one with a machine gun and one with a
+grenade launcher (2026-12-12). Until there is art, stand-ins will do: an existing unit with a chevron or a coloured line
 over it, or a building with a label ("DRONE" on a weapons factory).
 
 - **A sniper team:** a spotter and a sniper who work together. Camouflage

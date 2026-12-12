@@ -27,16 +27,33 @@ struct Pack {
     icon: &'static [u8],
 }
 
-static UNITS: [Pack; 1] = [Pack {
-    name: "ABRAMS",
-    art: include_bytes!("../../../expansion/UNITS/ABRAMS.ZIP"),
-    // Between EA's medium tank and their mammoth; as made, its hull is as
-    // long as the mammoth's.
-    size: 0.88,
-    icon: include_bytes!("../../../expansion/ICONS/ABRAMS.png"),
-}];
+static UNITS: [Pack; 3] = [
+    Pack {
+        name: "ABRAMS",
+        art: include_bytes!("../../../expansion/UNITS/ABRAMS.ZIP"),
+        // Between EA's medium tank and their mammoth; as made, its hull is as
+        // long as the mammoth's.
+        size: 0.88,
+        icon: include_bytes!("../../../expansion/ICONS/ABRAMS.png"),
+    },
+    Pack {
+        name: "MRAPMG",
+        art: include_bytes!("../../../expansion/UNITS/MRAPMG.ZIP"),
+        size: MRAP_SIZE,
+        icon: include_bytes!("../../../expansion/ICONS/MRAPMG.png"),
+    },
+    Pack {
+        name: "MRAPGL",
+        art: include_bytes!("../../../expansion/UNITS/MRAPGL.ZIP"),
+        size: MRAP_SIZE,
+        icon: include_bytes!("../../../expansion/ICONS/MRAPGL.png"),
+    },
+];
 
-static SOUNDS: [(&str, &[u8]); 5] = [
+/// Longer and taller than EA's APC and Humvee, shorter than the Abrams.
+const MRAP_SIZE: f32 = 0.95;
+
+static SOUNDS: [(&str, &[u8]); 9] = [
     (
         "ABGUN1.WAV",
         include_bytes!("../../../expansion/SOUNDS/ABGUN1.WAV"),
@@ -56,6 +73,22 @@ static SOUNDS: [(&str, &[u8]); 5] = [
     (
         "FIFTY3.WAV",
         include_bytes!("../../../expansion/SOUNDS/FIFTY3.WAV"),
+    ),
+    (
+        "GLAUNCH1.WAV",
+        include_bytes!("../../../expansion/SOUNDS/GLAUNCH1.WAV"),
+    ),
+    (
+        "GLBLAST1.WAV",
+        include_bytes!("../../../expansion/SOUNDS/GLBLAST1.WAV"),
+    ),
+    (
+        "GLBLAST2.WAV",
+        include_bytes!("../../../expansion/SOUNDS/GLBLAST2.WAV"),
+    ),
+    (
+        "MRAPDOOR1.WAV",
+        include_bytes!("../../../expansion/SOUNDS/MRAPDOOR.WAV"),
     ),
 ];
 
@@ -458,8 +491,11 @@ mod tests {
             let hull = shape.frame(0).unwrap();
             let turret = shape.frame(32).unwrap();
             assert!(hull.contains(&color::LTGREEN) && !turret.contains(&color::LTGREEN));
-            for frame in [hull, turret] {
-                assert!(frame.iter().filter(|c| HOUSE_COLORS.contains(c)).count() > 50);
+            // (The trucks' turrets are little more than a gun.)
+            for (frame, least) in [(hull, 50), (turret, 10)] {
+                let house = frame.iter().filter(|c| HOUSE_COLORS.contains(c));
+                let count = house.count();
+                assert!(count > least, "{}: {count}", unit.name);
             }
             let icon = icon(unit.name, unit.full_name, None, &palette()).expect(unit.name);
             assert_eq!((icon.width(), icon.height()), (64, 48));

@@ -98,7 +98,13 @@ impl World {
             } else {
                 1
             };
+            let was_shut = unit.door.is_closed();
             unit.door.open(rate, 2);
+            // (The APC's makes no sound.)
+            if was_shut && unit.class().is_mrap() {
+                let coord = unit.coord;
+                self.sound_effect("MRAP_DOOR", coord);
+            }
         }
     }
 
@@ -199,7 +205,7 @@ impl World {
             return self.mcv_mission_unload(id);
         }
         debug_assert!(
-            class.name == "APC",
+            class.has_back_door(),
             "unloading a {} isn't ported",
             class.name
         );

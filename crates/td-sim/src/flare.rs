@@ -16,9 +16,9 @@ use crate::layer::ObjectRef;
 use crate::map::CellNumber;
 use crate::world::World;
 
-/// The units that carry flares, by INI name: the GDI Humvee and the Nod
-/// buggy.
-pub const FLARE_UNITS: [&str; 2] = ["JEEP", "BGGY"];
+/// The units that carry flares, by INI name: the GDI Humvee, the Nod buggy,
+/// and the new armoured trucks.
+pub const FLARE_UNITS: [&str; 4] = ["JEEP", "BGGY", "MRAPMG", "MRAPGL"];
 /// How far away a flare can be sent, in leptons (10 cells).
 pub const FLARE_RANGE: i32 = 10 * 256;
 /// Ticks before a unit can fire another (45 seconds at the normal 15

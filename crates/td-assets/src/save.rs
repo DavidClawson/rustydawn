@@ -259,6 +259,69 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// With everything the original never had: a game saved in the middle of
+    /// a fight goes on exactly as the one that wasn't.
+    #[test]
+    fn a_saved_fight_goes_on_the_same() {
+        let dir = scratch("fight");
+        let ini = td_formats::Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[UNITS]\r\n\
+              0=GoodGuy,MRAPGL,256,1300,64,Guard,None\r\n\
+              1=GoodGuy,MRAPMG,256,1940,64,Guard,None\r\n\
+              2=GoodGuy,ABRAMS,256,1428,64,Guard,None\r\n\
+              3=BadGuy,LTNK,256,1437,192,Hunt,None\r\n[INFANTRY]\r\n\
+              0=GoodGuy,E1,256,1942,0,Guard,0,None\r\n\
+              1=GoodGuy,E3,256,1942,1,Guard,0,None\r\n\
+              2=BadGuy,E1,256,1306,0,Hunt,192,None\r\n\
+              3=BadGuy,E3,256,1308,0,Hunt,192,None\r\n\
+              4=BadGuy,E1,256,1306,1,Hunt,192,None\r\n",
+        );
+        let bounds = td_sim::map::MapBounds {
+            x: 1,
+            y: 1,
+            width: 62,
+            height: 62,
+        };
+        let scenario = td_sim::scenario::ScenarioInfo::new("SCG05EA", &ini);
+        let mut world = World::new(scenario, bounds, td_data::Theater::Temperate, 1);
+        td_sim::unit::read_ini(&ini, &mut world);
+        td_sim::infantry::read_ini(&ini, &mut world);
+        let log = td_sim::command::CommandLog::parse(
+            "rules long-guns\nrules suppression\nrules new-units\n\
+             5 select infantry 0\n5 select infantry 1\n5 click unit 1\n\
+             150 clear\n150 select unit 1\n150 click unit 1\n",
+        )
+        .unwrap();
+        world.set_rules(log.rules);
+        let mut midway = None;
+        let (mut aboard, mut flying) = (false, false);
+        for tick in 0..400 {
+            world.tick(&log.at(tick));
+            aboard |= !world.units[1].cargo.is_empty();
+            // In the middle of a burst, with a soldier aboard.
+            if midway.is_none() && aboard && world.bullets.len() > 1 {
+                flying = true;
+                let game = SavedGame {
+                    seed: 7,
+                    carry: 0,
+                    ticks: tick + 1,
+                    world: world.clone(),
+                    view: None,
+                };
+                let path = save_path(&dir, 1);
+                write_save(&path, &info("fight"), &game).unwrap();
+                midway = Some((tick + 1, read_save(&path).unwrap().1.world));
+            }
+        }
+        assert!(aboard && flying);
+        let (from, mut back) = midway.unwrap();
+        for tick in from..400 {
+            back.tick(&log.at(tick));
+        }
+        assert!(back == world);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn the_list_has_every_save_and_the_empty_slot_the_first_gap() {
         let dir = scratch("list");

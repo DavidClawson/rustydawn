@@ -501,7 +501,7 @@ impl World {
         }
         let unit = &self.units[id];
         if !(unit.class().is_transporter
-            && unit.class().name == "APC"
+            && unit.class().has_back_door()
             && unit.cargo.len() < MAX_PASSENGERS)
         {
             return None;

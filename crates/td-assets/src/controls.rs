@@ -833,7 +833,7 @@ const EXTRA_HELP: [[&str; 2]; EXTRA_ROWS] = [
     ],
     [
         "Units the original never had, on the",
-        "sidebar: the Abrams, for GDI.",
+        "sidebar: GDI's Abrams and two MRAPs.",
     ],
     [
         "Both sides see much further. In the",

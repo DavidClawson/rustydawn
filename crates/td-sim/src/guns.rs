@@ -14,11 +14,11 @@
 //!   that to a tank's armour from anywhere;
 //! - shells fly at [`SHELL_SPEED`], two and a half times as fast, or they'd
 //!   take all day to get there;
-//! - missiles and artillery reach twice as far too, up to [`FAR_MAX`], and
-//!   grenades and the obelisk half as far again. They're as accurate as
-//!   they were, and do the same damage near and far: so rockets stay the
-//!   soldiers' answer to tanks, and artillery still outreaches everything
-//!   that shoots back;
+//! - missiles, artillery and the new trucks' grenade launcher reach twice
+//!   as far too, up to [`FAR_MAX`], and thrown grenades and the obelisk half
+//!   as far again. They're as accurate as they were, and do the same damage
+//!   near and far: so rockets stay the soldiers' answer to tanks, and
+//!   artillery still outreaches everything that shoots back;
 //! - flamethrowers, teeth, and whatever aircraft carry stay as they were, and
 //!   so does what only shoots at aircraft;
 //! - the rocket soldier becomes an anti-tank crew, who sets up where he
@@ -66,7 +66,7 @@ pub(crate) const WIDE: (i32, i32) = (0x00C0, 0x01C0);
 enum Flight {
     /// Straight: aim and distance count.
     Direct,
-    /// Missiles and artillery.
+    /// Missiles, artillery and the grenade launcher.
     Far,
     /// Grenades and the obelisk's laser.
     Sure,
@@ -80,7 +80,7 @@ fn flight(weapon: &WeaponType) -> Flight {
     }
     match weapon.bullet().name {
         "SNIPER" | "BULLET" | "APDS" | "SPREADFIRE" => Flight::Direct,
-        "HE" | "SSM" | "SSM2" | "TOW" => Flight::Far,
+        "HE" | "MK19" | "SSM" | "SSM2" | "TOW" => Flight::Far,
         "GRENADE" | "LASER" => Flight::Sure,
         _ => Flight::Unchanged,
     }

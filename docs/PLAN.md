@@ -2508,8 +2508,34 @@ are parked in `docs/IDEAS.md` until one is taken up.
     stop to fight what they meet first, and win 15 in 100, not 26.
   - With the option off, 17 games play out as before, and 72 of 73 test maps
     match the DLL for 1,000 ticks.
+- **Two armoured trucks (2026-12-12),** MRAPs, with New Units (td-data
+  `expansion`): GDI's, from mission 7, with a barracks.
+  - 240 strength, armoured as a tank, slower than the Humvee and the APC. On
+    wheels, so they run nobody over. Five soldiers get in and out by the back
+    door as with the APC (`UnitType::has_back_door`; in the original it goes by
+    the APC's name), and they fire flares.
+  - `MRAPMG`, $800: a .50 that does twice what the Humvee's gun does. With the
+    Humvee's own, riflemen at the same cost beat it every time. Against
+    soldiers and light vehicles.
+  - `MRAPGL`, $900: a grenade launcher, three at a time, three ticks apart as
+    in its sound (td-sim `burst`). 30 damage each and a soldier's grenade's
+    scatter and blast, but three times as fast; 4½ cells, 9 with Long Guns.
+  - The art has its turret at frames 32 to 63 and its doors after that (the
+    APC, without a turret, has its doors at 32). Drawn at 0.95 of the size it
+    was made at: at 0.8 it was shorter than the Humvee.
+  - Benchmark, the mean of every duel at the same cost, in 1995 rules, Long
+    Guns, those at night, and those with suppression: the .50 60, 62, 61, 66;
+    the grenade launcher 64, 61, 53, 61 (APC 38, 45, 47, 48). Any tank beats
+    both. Rocket soldiers alone lose to them, but with others in front they
+    are the answer with Long Guns: both trucks and five riflemen win 86 in 100
+    against two buggies and 16 riflemen, and 3 in 100 with three rocket
+    soldiers for nine of the riflemen.
+  - Checked: a game saved in the middle of a fight, with Long Guns, goes on
+    the same as the one that wasn't. Without them on the map, 16 campaign runs
+    play out as before, 8 more with Long Guns too, and 72 of 73 test maps
+    match the DLL for 1,000 ticks.
 - **Benchmark battles (2026-12-11):** `td-headless bench` (`bench`): every
-  unit against every other at the same cost, seven standard mixed battles
+  unit against every other at the same cost, eight standard mixed battles
   (both attacking, and either holding), and each unit against its like. About
   18,000 battles in ten seconds on twelve cores.
   - Both sides are the computer's, the player a bystander. In a campaign the

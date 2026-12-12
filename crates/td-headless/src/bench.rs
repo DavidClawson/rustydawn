@@ -45,7 +45,7 @@ const LIMIT: u32 = 5 * 60 * SECOND;
 const APART: i32 = 16;
 
 /// What fights in the duels: its name in the data, and for people.
-const FIGHTERS: [(&str, &str); 18] = [
+const FIGHTERS: [(&str, &str); 20] = [
     ("E1", "Rifle"),
     ("E2", "Grenad"),
     ("E3", "Rocket"),
@@ -56,6 +56,8 @@ const FIGHTERS: [(&str, &str); 18] = [
     ("BGGY", "Buggy"),
     ("BIKE", "Bike"),
     ("APC", "APC"),
+    ("MRAPMG", "MRAP50"),
+    ("MRAPGL", "MRAP19"),
     ("LTNK", "Light"),
     ("MTNK", "Medium"),
     ("HTNK", "Mammth"),
@@ -85,7 +87,7 @@ struct Battle {
 /// Standard battles of mixed forces, of about the same cost.
 fn mixed() -> Vec<Battle> {
     type Units = &'static [(&'static str, usize)];
-    let battles: [(&str, Units, Units); 7] = [
+    let battles: [(&str, Units, Units); 8] = [
         (
             "Armour",
             &[("MTNK", 4), ("JEEP", 2)],
@@ -120,6 +122,11 @@ fn mixed() -> Vec<Battle> {
             "Raiders",
             &[("JEEP", 4), ("APC", 2)],
             &[("BGGY", 3), ("BIKE", 4)],
+        ),
+        (
+            "Trucks",
+            &[("MRAPMG", 1), ("MRAPGL", 1), ("E1", 5)],
+            &[("BGGY", 2), ("E1", 7), ("E3", 3)],
         ),
     ];
     let orders = [

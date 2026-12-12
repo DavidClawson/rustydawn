@@ -333,6 +333,8 @@ impl World {
                 coord_move(coord, DIR_N, 0x0024),
                 if which == 0 { 0x00A8 } else { 0x0054 },
             ),
+            "MRAPMG" => (coord_move(coord, DIR_N, 0x0043), 0x0058),
+            "MRAPGL" => (coord_move(coord, DIR_N, 0x0043), 0x003E),
             _ => (coord, 0),
         }
     }
@@ -1440,7 +1442,7 @@ impl World {
     }
 
     /// port: INFANTRY.CPP InfantryClass::Fire_At
-    fn fire_at_quietly(
+    pub(crate) fn fire_at_quietly(
         &mut self,
         object: ObjectRef,
         target: Option<Target>,

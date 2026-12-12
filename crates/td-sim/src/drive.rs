@@ -1024,6 +1024,7 @@ impl World {
         if class.has_coax() && self.coax_ai(id) {
             return;
         }
+        self.burst_ai(id);
         if class.primary != WEAPON_NONE {
             let tar_com = self.units[id].tar_com;
             let mut which = 0;
