@@ -165,7 +165,8 @@ struct Cli {
     long_sight: bool,
     /// Long guns, which the original never had, for both sides: guns reach
     /// about twice as far, miss more the further off the target is, and do
-    /// up to twice the damage close up. They bring long sight with them.
+    /// up to twice the damage close up, and rocket soldiers set up where they
+    /// stop. They bring long sight with them.
     #[arg(long)]
     long_guns: bool,
     /// With `--lighting`: light in whole map pixels and a few steps, like

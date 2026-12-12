@@ -979,7 +979,7 @@ impl World {
         let coord = self.units[id].coord;
         let nav = self.units[id].nav_com.map(|t| self.target_coord(t));
         let scan = if nav.is_none() && self.units[id].tar_com.is_none() {
-            self.scan(id)
+            self.scan(ObjectRef::Unit(id))
         } else {
             None
         };

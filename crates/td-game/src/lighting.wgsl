@@ -35,7 +35,7 @@ struct Night {
     lights: array<Light, 128>,
     // How many beams, unused.
     thermal: vec4<f32>,
-    beams: array<Beam, 8>,
+    beams: array<Beam, 16>,
 }
 
 struct FullscreenVertexOutput {

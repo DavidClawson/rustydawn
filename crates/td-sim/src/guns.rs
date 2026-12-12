@@ -10,7 +10,10 @@
 //!   past that fewer and fewer do, down to [`HITS_AT_MOST`] in a hundred
 //!   at the end of it. A miss lands beside the target;
 //! - up close they do twice the damage, less further out, and from two
-//!   thirds of their reach only the original's;
+//!   thirds of their reach only the original's. Bullets do no more than
+//!   that to a tank's armour from anywhere;
+//! - shells fly at [`SHELL_SPEED`], two and a half times as fast, or they'd
+//!   take all day to get there;
 //! - missiles and artillery reach twice as far too, up to [`FAR_MAX`], and
 //!   grenades and the obelisk half as far again. They're as accurate as
 //!   they were, and do the same damage near and far: so rockets stay the
@@ -18,8 +21,10 @@
 //!   that shoots back;
 //! - flamethrowers, teeth, and whatever aircraft carry stay as they were, and
 //!   so does what only shoots at aircraft;
-//! - whoever attacks goes on, firing if it can, to half its reach, where
-//!   most of its shots hit.
+//! - the rocket soldier becomes an anti-tank crew, who sets up where he
+//!   stops (see [`crate::rocket`]);
+//! - whoever attacks goes on, firing if it can, only until
+//!   [`HITS_ENOUGH`] in a hundred of its shots hit, and fights from there.
 //!
 //! It brings long sight with it: nobody is to be shot by what they couldn't
 //! have seen coming.
@@ -29,7 +34,7 @@ use crate::coord::distance;
 use crate::layer::ObjectRef;
 use crate::target::Target;
 use crate::world::World;
-use td_data::WeaponType;
+use td_data::{ArmorType, BulletType, WeaponType};
 
 /// The furthest that straight fire reaches, in leptons: as far as anything
 /// on the ground sees by day.
@@ -40,6 +45,16 @@ const FAR_MAX: i32 = 12 * 256;
 
 /// Of a hundred shots at the end of a weapon's reach, how many hit.
 const HITS_AT_MOST: i32 = 35;
+
+/// Of a hundred shots, how many must hit for an attacker to go no nearer.
+const HITS_ENOUGH: i32 = 75;
+
+/// How fast a tank's shell flies, in leptons a tick: about a cell. (The
+/// original's does 100. 255 would mean it doesn't fly at all, as bullets.)
+const SHELL_SPEED: i32 = 250;
+
+/// The warhead of bullets (C++ `WARHEAD_SA`).
+const WARHEAD_SA: u8 = 0;
 
 /// How far beside its target a miss lands, in leptons, at least and at
 /// most.
@@ -90,6 +105,12 @@ fn hits(away: i32, reach: i32) -> i32 {
     100 - (100 - HITS_AT_MOST) * past / (reach - near).max(1)
 }
 
+/// How far off [`HITS_ENOUGH`] shots still hit.
+fn near_enough(reach: i32) -> i32 {
+    let near = reach / 3;
+    near + (reach - near) * (100 - HITS_ENOUGH) / (100 - HITS_AT_MOST)
+}
+
 /// The damage a hit does from `away`, in 256ths of the original's.
 fn force(away: i32, reach: i32) -> i32 {
     let (near, far) = (reach / 3, reach * 2 / 3);
@@ -106,12 +127,27 @@ impl World {
         }
     }
 
+    /// How fast a shot of `shooter`'s flies, in leptons a tick.
+    pub(crate) fn flying_speed(&self, shooter: Option<ObjectRef>, class: &BulletType) -> i32 {
+        if self.rules.long_guns
+            && class.name == "APDS"
+            && !matches!(shooter, Some(ObjectRef::Aircraft(_)))
+        {
+            SHELL_SPEED
+        } else {
+            i32::from(class.max_speed)
+        }
+    }
+
     /// How near an attacker goes, of the range it can fire from: with long
     /// guns, to where most of its shots hit.
     pub(crate) fn closing_range(&self, object: ObjectRef, range: i32) -> i32 {
+        if self.is_rocketeer(object) {
+            return range;
+        }
         match self.weapon(object, 0) {
             Some(w) if self.rules.long_guns && flight(w) == Flight::Direct => {
-                range.min(self.reach_of(object, w) / 2)
+                range.min(near_enough(self.reach_of(object, w)))
             }
             _ => range,
         }
@@ -127,7 +163,14 @@ impl World {
             Target::Object(o) => self.building_reach(o),
             Target::Cell(_) => 0,
         };
-        range == i32::MAX || self.distance_to(object, target) - reach <= range
+        // It looks once a cell, so half a cell early is nearer than late.
+        range == i32::MAX || self.distance_to(object, target) - reach <= range + 0x80
+    }
+
+    /// The target is armoured like a tank.
+    fn is_steel(&self, target: Target) -> bool {
+        matches!(target, Target::Object(o) if Self::is_techno(o)
+            && self.max_strength_and_armor(o).1 == ArmorType::Steel as usize)
     }
 
     /// A shot about to be fired: the damage it does if it hits, and whether
@@ -140,6 +183,12 @@ impl World {
         target: Target,
     ) -> (i32, bool) {
         let attack = i32::from(weapon.attack);
+        if let ObjectRef::Infantry(id) = object
+            && self.is_rocketeer(object)
+            && flight(weapon) == Flight::Far
+        {
+            return (attack, self.rocket_misses(id));
+        }
         if !self.rules.long_guns
             || matches!(object, ObjectRef::Aircraft(_))
             || flight(weapon) != Flight::Direct
@@ -152,6 +201,9 @@ impl World {
         }
         let reach = reach(weapon);
         let missed = self.rand.irandom(1, 100) > hits(away, reach);
+        if weapon.bullet().warhead == WARHEAD_SA && self.is_steel(target) {
+            return (attack, missed);
+        }
         (attack * force(away, reach) / 256, missed)
     }
 }
@@ -217,6 +269,30 @@ mod tests {
             (350..650).contains(&missed),
             "{missed} of 1000 from 8 cells"
         );
+    }
+
+    #[test]
+    fn attackers_stop_where_three_in_four_hit() {
+        for reach in [1024, 2048, 2560] {
+            let at = hits(near_enough(reach), reach);
+            assert!((HITS_ENOUGH..=HITS_ENOUGH + 1).contains(&at), "{at}");
+        }
+    }
+
+    #[test]
+    fn bullets_do_no_more_to_tanks_up_close() {
+        let ini = b"[Basic]\r\nPlayer=GoodGuy\r\n[UNITS]\r\n\
+              0=GoodGuy,JEEP,256,1300,64,Guard,None\r\n\
+              1=BadGuy,LTNK,256,1301,192,Sleep,None\r\n\
+              2=BadGuy,BGGY,256,1299,192,Sleep,None\r\n";
+        let ini = td_formats::Profile::new(ini);
+        let mut world = World::for_scenario("BULLETS", &ini, td_data::Theater::Temperate);
+        crate::unit::read_ini(&ini, &mut world);
+        world.rules.long_guns = true;
+        let (me, gun) = (ObjectRef::Unit(0), weapon("M60MG"));
+        let attack = i32::from(gun.attack);
+        let mut at = |id| world.aim(me, gun, 0, Target::Object(ObjectRef::Unit(id))).0;
+        assert_eq!((at(1), at(2)), (attack, 2 * attack));
     }
 
     #[test]

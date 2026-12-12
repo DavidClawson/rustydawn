@@ -226,6 +226,14 @@ impl World {
 
     /// The primary (`which` 0) or secondary weapon, if it has one.
     pub(crate) fn weapon(&self, object: ObjectRef, which: i32) -> Option<&'static WeaponType> {
+        // Not in the original: with long guns, a rocket soldier's depends on
+        // his target and on how he stands (see `rocket`).
+        if let ObjectRef::Infantry(i) = object
+            && which == 0
+            && self.is_rocketeer(object)
+        {
+            return WeaponType::get(self.rocketeer_weapon(i));
+        }
         let (primary, secondary) = self.weapons_of(object);
         WeaponType::get(if which == 0 { primary } else { secondary })
     }
@@ -252,6 +260,12 @@ impl World {
     }
 
     pub(crate) fn full_range(&self, object: ObjectRef, which: i32) -> i32 {
+        if let ObjectRef::Infantry(i) = object
+            && which == 0
+            && self.is_rocketeer(object)
+        {
+            return self.rocketeer_reach(i);
+        }
         let (primary, secondary) = self.weapons_of(object);
         let weapon = if which == 0 { primary } else { secondary };
         match WeaponType::get(weapon) {
@@ -1180,6 +1194,12 @@ impl World {
         {
             return FireError::Moving;
         }
+        if let Some(target) = target
+            && self.is_rocketeer(object)
+            && self.rocketeer_waits(id, target)
+        {
+            return FireError::Rearm;
+        }
         self.techno_can_fire(object, target, which)
     }
 
@@ -1238,6 +1258,7 @@ impl World {
         let (firepower, missed) = self.aim(object, weapon, which, target);
         let bullet = self.create_bullet(weapon.fires, target, object, firepower as i16)?;
         self.bullets[bullet].is_wide = missed;
+        self.bullets[bullet].is_guided = !missed && self.guides(object, weapon, target);
         // Defender advantage (on in a campaign) spoils the aim of a shooter on
         // the move.
         // (Aircraft never drive.)
@@ -1412,7 +1433,11 @@ impl World {
             return self.techno_fire_at(object, target, which);
         };
         self.infantry[id].is_firing = false;
+        let rocket = self.is_rocketeer(object).then(|| self.rocketeer_weapon(id));
         let bullet = self.techno_fire_at(object, target, which)?;
+        if let Some(weapon) = rocket {
+            self.rocketeer_fired(id, weapon);
+        }
         let soldier = &mut self.infantry[id];
         if soldier.class().is_fraidy_cat && soldier.arms.ammo == 0 {
             soldier.fear = crate::infantry::FEAR_MAXIMUM;
@@ -1585,7 +1610,7 @@ impl World {
     }
 
     /// The object's full strength and armor.
-    fn max_strength_and_armor(&self, object: ObjectRef) -> (i32, usize) {
+    pub(crate) fn max_strength_and_armor(&self, object: ObjectRef) -> (i32, usize) {
         match object {
             // Soldiers have no armor.
             ObjectRef::Infantry(i) => (i32::from(self.infantry[i].class().strength), 0),

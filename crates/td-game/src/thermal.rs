@@ -1,5 +1,5 @@
-//! The Abrams's thermal sight, by night (td-sim's fog.rs has what it sees):
-//! a beam where the turret points, in which the ground is a dim grey-green
+//! The Abrams's thermal sight, and a rocket soldier's, by night (td-sim's
+//! fog.rs has what they see): a beam where the turret points, in which the ground is a dim grey-green
 //! and the living and the running glow white. Where there's light to see
 //! by, the picture keeps its own colours.
 //!
@@ -22,9 +22,9 @@ use crate::map_camera::MapSize;
 use crate::render::{MapRender, PoolSprite, world_at};
 
 /// The most beams drawn at once (the shader's array).
-pub const MAX_BEAMS: usize = 8;
+pub const MAX_BEAMS: usize = 16;
 
-/// The beam's reach, in map pixels.
+/// The longest beam's reach, in map pixels.
 const REACH: f32 = (BEAM_CELLS * CELL_PIXELS as i32) as f32;
 /// How much wider it is to each side for each pixel further out: the
 /// tangent of 10 degrees.
@@ -48,10 +48,10 @@ pub struct Beam {
 }
 
 impl Beam {
-    fn new(at: Vec2, angle: f32) -> Self {
+    fn new(at: Vec2, angle: f32, reach: f32) -> Self {
         Self {
             at: at.extend(angle.sin()).extend(angle.cos()),
-            shape: Vec4::new(REACH, SLOPE, 0.0, 0.0),
+            shape: Vec4::new(reach, SLOPE, 0.0, 0.0),
         }
     }
 
@@ -78,8 +78,8 @@ fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
 pub struct Thermal {
     beams: Vec<Beam>,
     lights: Vec<Light>,
-    /// The way each vehicle's beam is drawn now, in radians from north.
-    angles: HashMap<usize, f32>,
+    /// The way each beam is drawn now, in radians from north.
+    angles: HashMap<ObjectRef, f32>,
 }
 
 impl Thermal {
@@ -103,23 +103,24 @@ impl Thermal {
         let player = world.scenario.player;
         let mut angles = HashMap::new();
         self.beams.clear();
-        for (id, unit) in world.units.iter() {
-            if unit.house != player || !world.has_beam(id) {
+        for (object, facing, cells) in world.beams() {
+            if world.owner_of(object) != Some(player) {
                 continue;
             }
             let turn = std::f32::consts::TAU;
-            let target = f32::from(unit.turret_facing.current) / 256.0 * turn;
-            let angle = match self.angles.get(&id) {
+            let target = f32::from(facing) / 256.0 * turn;
+            let angle = match self.angles.get(&object) {
                 Some(&was) => {
                     let off = (target - was + turn / 2.0).rem_euclid(turn) - turn / 2.0;
                     was + off * (1.0 - (-FOLLOW * seconds).exp())
                 }
                 None => target,
             };
-            angles.insert(id, angle);
-            let at = place(ObjectRef::Unit(id));
+            angles.insert(object, angle);
+            let at = place(object);
             if view.inflate(REACH).contains(at) && self.beams.len() < MAX_BEAMS {
-                self.beams.push(Beam::new(at, angle));
+                let reach = (cells * CELL_PIXELS as i32) as f32;
+                self.beams.push(Beam::new(at, angle, reach));
             }
         }
         self.angles = angles;
@@ -187,7 +188,7 @@ mod tests {
     #[test]
     fn the_beam_is_where_the_turret_points() {
         // East.
-        let beam = Beam::new(Vec2::new(100.0, 50.0), std::f32::consts::FRAC_PI_2);
+        let beam = Beam::new(Vec2::new(100.0, 50.0), std::f32::consts::FRAC_PI_2, REACH);
         let at = |x: f32, y: f32| beam.strength(Vec2::new(100.0 + x, 50.0 + y));
         assert!(at(150.0, 0.0) > 0.99);
         assert!(at(150.0, 20.0) > 0.99 && at(150.0, -20.0) > 0.99);

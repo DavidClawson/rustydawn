@@ -37,7 +37,7 @@ pub mod text;
 pub use aircraft::AIRCRAFT;
 pub use anims::ANIMS;
 pub use buildings::BUILDINGS;
-pub use expansion::{EA_UNITS, SOUND_EFFECTS, UNITS, WEAPONS};
+pub use expansion::{AIMED_ROCKET, EA_UNITS, SIDEARM, SNAP_ROCKET, SOUND_EFFECTS, UNITS, WEAPONS};
 pub use infantry::INFANTRY;
 pub use overlays::OVERLAYS;
 pub use smudges::SMUDGES;

@@ -2447,7 +2447,12 @@ are parked in `docs/IDEAS.md` until one is taken up.
     less and less, down to 35 in a hundred at its end; a miss lands beside
     the target. They do twice the damage in the near third, down to the
     original's from two thirds on.
-  - An attacker with such a gun closes to half its reach, firing as it goes.
+  - An attacker with such a gun closes until 75 in a hundred of its shots hit,
+    firing as it goes. (Until 2026-12-12 it was half its reach. Tanks then
+    stopped nearer than in 1995, and riflemen as near.)
+  - Since 2026-12-12 tank shells fly 2.5 times as fast, and bullets do no more
+    to a tank's armour close up than far off: riflemen who stop out of reach
+    of a tank's tracks beat medium tanks 90 to 10 otherwise.
   - Time for one to kill a light tank that doesn't shoot back, sent at it
     from 3 and from 10 cells (mean of 16): light tank 47 and 58 seconds in
     1995, 22 and 42 now; medium 32 and 42, now 15 and 28; mammoth 20 and 39,
@@ -2459,6 +2464,21 @@ are parked in `docs/IDEAS.md` until one is taken up.
     for 3,000, and 67 of 71 campaign maps for 1,000. The other four
     (SCB11EA, SCG12EA, SCG41EA, SCJ01EA) part at the same ticks as in
     3bf978d, from before the first of the extras' rules.
+- **The rocket soldier (2026-12-12),** with Long Guns, on both sides (td-sim
+  `rocket`):
+  - Standing still for three seconds he lies down and sets up: he reaches 12
+    cells (4 in 1995), does 90 damage (30) and reloads in ten seconds (four).
+    At night he has a thermal sight 12 cells long. Walking packs it all up.
+  - Not set up, he fires from the shoulder: 5 cells, 45 damage, and half miss.
+  - Enemy shots landing within a cell and a half shake him for two seconds: he
+    can't begin to set up, and half his rockets miss.
+  - On soldiers within three cells he uses a weak sidearm.
+  - His aimed rocket is guided. The original's missiles leave the way the
+    soldier faces, one of eight, turn slowly, and go off where the target was
+    when they were fired: from ten cells they all missed a moving tank.
+  - The Abrams's .50 no longer splashes, in any setting.
+  - Checked: with the option off, 16 games play out as before, and 72 of 73
+    test maps match the DLL for 1,000 ticks.
 - **Benchmark battles (2026-12-11):** `td-headless bench` (`bench`): every
   unit against every other at the same cost, seven standard mixed battles
   (both attacking, and either holding), and each unit against its like. About

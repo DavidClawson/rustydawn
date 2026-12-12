@@ -59,7 +59,8 @@
 //! The Abrams also has a thermal sight, with the fog or at night: a beam
 //! [`BEAM_CELLS`] long and some 20 degrees wide, where its turret points,
 //! which sees by day and night alike. With nothing to do the turret sweeps
-//! from side to side, until there's an enemy in sight to keep it on.
+//! from side to side, until there's an enemy in sight to keep it on. So has
+//! a rocket soldier who has set up, with long guns (see [`crate::rocket`]).
 //!
 //! With none of these on (the default), none of this runs, and the game is
 //! exactly the original's.
@@ -115,6 +116,9 @@ pub const LONG_REACH: u8 = 4;
 
 /// How far a thermal sight's beam reaches, in cells.
 pub const BEAM_CELLS: i32 = 14;
+
+/// The same for a rocket soldier's: as far as he reaches.
+const ROCKET_BEAM_CELLS: i32 = 12;
 
 /// Half the beam's width at a distance, in 256ths of it: the sine of 10
 /// degrees.
@@ -546,7 +550,8 @@ impl World {
             ObjectRef::Aircraft(_) => 0,
             _ => return (0, 0),
         };
-        let reach = self.weapon(object, 0).map_or(0, |w| {
+        let primary = td_data::WeaponType::get(self.weapons_of(object).0);
+        let reach = primary.map_or(0, |w| {
             ((w.range + 255) / 256).clamp(0, i32::from(FOG_REACH)) as u8
         });
         let day = if self.rules.sees_far() {
@@ -556,6 +561,7 @@ impl World {
             sight.max(reach)
         }
         .clamp(1, 10);
+        let day = if self.is_set_up(object) { 10 } else { day };
         let lit = match object {
             ObjectRef::Building(i) => {
                 let h = self.buildings[i].house as usize;
@@ -602,31 +608,50 @@ impl World {
             .collect()
     }
 
-    /// The vehicle's thermal sight is in use.
-    pub fn has_beam(&self, unit: usize) -> bool {
-        let unit = &self.units[unit];
-        self.rules.sees_far()
-            && self.rules.fog_of_war()
-            && unit.class().has_thermal_sights()
-            && !unit.is_in_limbo
-            && unit.strength > 0
+    /// The thermal sight in use, if the object has one: which way it
+    /// points, and how many cells it reaches.
+    pub fn beam(&self, object: ObjectRef) -> Option<(Dir, i32)> {
+        if !self.rules.sees_far() || !self.rules.fog_of_war() {
+            return None;
+        }
+        match object {
+            ObjectRef::Unit(i) => {
+                let unit = &self.units[i];
+                (unit.class().has_thermal_sights() && !unit.is_in_limbo && unit.strength > 0)
+                    .then_some((unit.turret_facing.current, BEAM_CELLS))
+            }
+            ObjectRef::Infantry(i) => {
+                let soldier = &self.infantry[i];
+                (soldier.rocketeer.is_set_up && soldier.foot.is_down && soldier.strength > 0)
+                    .then_some((soldier.rocketeer.aim, ROCKET_BEAM_CELLS))
+            }
+            _ => None,
+        }
     }
 
-    /// Marks the cells in a vehicle's beam: those whose middle is in it, or
-    /// within half a cell of it.
-    fn beam_around(&self, unit: usize, sight: &mut Sight) {
-        let from = self.center_coord_of(ObjectRef::Unit(unit));
-        let facing = self.units[unit].turret_facing.current;
+    /// Everyone with a thermal sight in use.
+    pub fn beams(&self) -> impl Iterator<Item = (ObjectRef, Dir, i32)> + '_ {
+        let units = self.units.ids().iter().map(|&i| ObjectRef::Unit(i));
+        let soldiers = self.infantry.ids().iter().map(|&i| ObjectRef::Infantry(i));
+        units
+            .chain(soldiers)
+            .filter_map(|o| self.beam(o).map(|(dir, cells)| (o, dir, cells)))
+    }
+
+    /// Marks the cells in a beam: those whose middle is in it, or within
+    /// half a cell of it.
+    fn beam_around(&self, object: ObjectRef, facing: Dir, cells: i32, sight: &mut Sight) {
+        let from = self.center_coord_of(object);
         let (x, y) = (
             i32::from(coord_cell(from) & 0x3F),
             i32::from(coord_cell(from) >> 6),
         );
-        for cy in (y - BEAM_CELLS).max(0)..=(y + BEAM_CELLS).min(63) {
-            for cx in (x - BEAM_CELLS).max(0)..=(x + BEAM_CELLS).min(63) {
+        for cy in (y - cells).max(0)..=(y + cells).min(63) {
+            for cx in (x - cells).max(0)..=(x + cells).min(63) {
                 let cell = (cy * 64 + cx) as CellNumber;
                 let to = cell_coord(cell);
                 let away = distance(from, to);
-                if away > BEAM_CELLS * 256 || !self.bounds.contains(i32::from(cell)) {
+                if away > cells * 256 || !self.bounds.contains(i32::from(cell)) {
                     continue;
                 }
                 // The beam's middle, as far off.
@@ -643,15 +668,18 @@ impl World {
         }
     }
 
-    /// Where an idle vehicle with a thermal sight turns its turret: to the
+    /// Where an idle vehicle with a thermal sight turns its turret (and a
+    /// rocket soldier his sight): to the
     /// nearest enemy soldier or vehicle its side sees, in the beam's reach;
     /// with none, from side to side.
-    pub(crate) fn scan(&self, unit: usize) -> Option<Dir> {
-        if !self.has_beam(unit) {
-            return None;
-        }
-        let me = ObjectRef::Unit(unit);
-        let (house, here) = (self.units[unit].house, self.center_coord_of(me));
+    pub(crate) fn scan(&self, me: ObjectRef) -> Option<Dir> {
+        let (_, cells) = self.beam(me)?;
+        let (front, number) = match me {
+            ObjectRef::Unit(i) => (self.units[i].facing.current, i),
+            ObjectRef::Infantry(i) => (self.infantry[i].rocketeer.front, i),
+            _ => return None,
+        };
+        let (house, here) = (self.owner_of(me)?, self.center_coord_of(me));
         let sight = if house == self.scenario.player {
             &self.sight
         } else {
@@ -673,27 +701,27 @@ impl World {
             .map(|(o, _)| self.center_coord_of(o))
             .filter(|&at| sight.has(coord_cell(at)))
             .map(|at| (distance(here, at), at))
-            .filter(|&(away, _)| away <= BEAM_CELLS * 256)
+            .filter(|&(away, _)| away <= cells * 256)
             .min();
         if let Some((_, at)) = found {
             return Some(direction(here, at));
         }
         // Each starts somewhere else in its sweep.
-        let at = (self.frame as i32 + unit as i32 * 97).rem_euclid(SWEEP_TICKS);
+        let at = (self.frame as i32 + number as i32 * 97).rem_euclid(SWEEP_TICKS);
         let side = (at - SWEEP_TICKS / 2).abs() * 4 * SWEEP / SWEEP_TICKS - SWEEP;
-        Some((i32::from(self.units[unit].facing.current) + side) as Dir)
+        Some((i32::from(front) + side) as Dir)
     }
 
-    /// What the beams of `of`'s vehicles see that nothing else of theirs
+    /// What the beams of `of`'s side see that nothing else of theirs
     /// does; added to `sight`.
     fn see_by_beam(&self, of: impl Fn(&World, ObjectRef) -> bool, sight: &mut Sight) -> Sight {
         let mut thermal = Sight::default();
-        for (i, _) in self.units.iter() {
-            if self.has_beam(i) && of(self, ObjectRef::Unit(i)) {
+        for (object, facing, cells) in self.beams() {
+            if of(self, object) {
                 if thermal.0.is_empty() {
                     thermal.clear();
                 }
-                self.beam_around(i, &mut thermal);
+                self.beam_around(object, facing, cells, &mut thermal);
             }
         }
         for (beam, seen) in thermal.0.iter_mut().zip(&mut sight.0) {
@@ -1117,7 +1145,11 @@ mod tests {
         assert!(world.sees(1300 + 14) && !world.sees(1300 + 15));
         // The beam is some five cells wide at its end, no more.
         assert!(world.sees(1300 + 13 + 2 * 64) && !world.sees(1300 + 13 + 4 * 64));
-        assert_eq!(world.scan(0), Some(63), "it stays on the tank");
+        assert_eq!(
+            world.scan(ObjectRef::Unit(0)),
+            Some(63),
+            "it stays on the tank"
+        );
         // Turned away, it sees no further than the rest by night.
         world.units[0].turret_facing = crate::dir::Facing::new(0);
         world.refresh_sight();
@@ -1127,7 +1159,7 @@ mod tests {
         let turns: Vec<i32> = (0..256)
             .map(|frame| {
                 world.frame = frame;
-                i32::from(world.scan(0).unwrap())
+                i32::from(world.scan(ObjectRef::Unit(0)).unwrap())
             })
             .collect();
         assert_eq!(turns.iter().min(), Some(&32));
@@ -1138,7 +1170,7 @@ mod tests {
             long_sight: true,
             ..Rules::default()
         });
-        assert_eq!(world.scan(0), None);
+        assert_eq!(world.scan(ObjectRef::Unit(0)), None);
     }
 
     #[test]

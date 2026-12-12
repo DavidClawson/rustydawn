@@ -63,7 +63,13 @@ const NEW_UNITS: [UnitType; 1] = [
     },
 ];
 
-const NEW_WEAPONS: [WeaponType; 2] = [
+/// A rocket soldier's weapons, with long guns (see td-sim's `rocket`): set up
+/// and aimed, fired from the shoulder, and for soldiers close by.
+pub const AIMED_ROCKET: i8 = EA_WEAPONS as i8 + 2;
+pub const SNAP_ROCKET: i8 = EA_WEAPONS as i8 + 3;
+pub const SIDEARM: i8 = EA_WEAPONS as i8 + 4;
+
+const NEW_WEAPONS: [WeaponType; 5] = [
     // The bullets and muzzle flashes are EA's: the tanks' shell, and the
     // machine guns'.
     WeaponType {
@@ -75,16 +81,45 @@ const NEW_WEAPONS: [WeaponType; 2] = [
         sound: "ABRAMS_GUN",
         anim: 34,
     },
-    // Each shot is a burst, about a second of it, so like the guard tower's
-    // it also catches whoever is beside the one it's aimed at.
+    // Each shot is a burst, about a second of it. It hits only who it's
+    // aimed at: with the guard tower's, which also catches whoever is beside
+    // him, no number of rocket soldiers could beat an Abrams.
     WeaponType {
         name: "COAX_50",
-        fires: 16,
+        fires: 1,
         attack: 40,
         rof: 15,
         range: 0x0400,
         sound: "FIFTY",
         anim: 50,
+    },
+    // (Long guns double these ranges.)
+    WeaponType {
+        name: "AIMED_ROCKET",
+        fires: 7,
+        attack: 90,
+        rof: 150,
+        range: 0x0600,
+        sound: "BAZOOKA",
+        anim: -1,
+    },
+    WeaponType {
+        name: "SNAP_ROCKET",
+        fires: 7,
+        attack: 45,
+        rof: 150,
+        range: 0x0280,
+        sound: "BAZOOKA",
+        anim: -1,
+    },
+    WeaponType {
+        name: "SIDEARM",
+        fires: 1,
+        attack: 8,
+        rof: 20,
+        range: 0x0180,
+        sound: "RIFLE",
+        anim: -1,
     },
 ];
 

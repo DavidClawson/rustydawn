@@ -51,6 +51,10 @@ pub struct Bullet {
     /// Not in the original: lands beside its target (see `guns`).
     #[serde(default)]
     pub is_wide: bool,
+    /// Not in the original: a missile guided all the way to its target (see
+    /// `rocket`).
+    #[serde(default)]
+    pub is_guided: bool,
     /// Puffs smoke every other tick (C++ `IsToAnimate`).
     pub is_to_animate: bool,
     /// Height above the ground, in leptons (C++ `Altitude`).
@@ -94,6 +98,7 @@ impl Bullet {
             payback: None,
             is_inaccurate: false,
             is_wide: false,
+            is_guided: false,
             is_to_animate: false,
             altitude: 0,
             riser: 0,
@@ -226,13 +231,22 @@ impl World {
             }
         }
 
+        // (The original's missiles leave the way their shooter faces.)
+        if self.bullets[id].is_guided {
+            dir = direction(coord, tcoord);
+        }
         if self.bullets[id].is_wide {
             let (least, most) = crate::guns::WIDE;
             let d = self.rand.irandom(least, most);
             tcoord = self.coord_scatter(tcoord, d as u16);
             dir = direction(coord, tcoord);
+            // A missile is sent there, or it would steer back.
+            if class.is_homing {
+                self.bullets[id].tar_com = Some(Target::Cell(coord_cell(tcoord)));
+            }
         }
 
+        let max_speed = self.flying_speed(self.bullets[id].payback, class);
         let bullet = &mut self.bullets[id];
         if class.max_speed == 255 && class.is_invisible {
             bullet.coord = tcoord;
@@ -241,17 +255,13 @@ impl World {
             if class.is_dropping {
                 0xFF
             } else {
-                distance(tcoord, bullet.coord) / i32::from(class.max_speed) + 4
+                distance(tcoord, bullet.coord) / max_speed + 4
             }
         } else {
             class.range
         };
         // MPH_LIGHT_SPEED means it doesn't fly at all.
-        let mut speed = if class.max_speed == 255 {
-            0
-        } else {
-            i32::from(class.max_speed)
-        };
+        let mut speed = if class.max_speed == 255 { 0 } else { max_speed };
         if class.is_arcing {
             speed = (i32::from(class.max_speed) + (distance(bullet.coord, tcoord) >> 5)).max(25);
         }
@@ -276,6 +286,28 @@ impl World {
         }
         bullet.facing = Facing::new(dir);
         true
+    }
+
+    /// Not in the original, whose missiles turn slowly, and go off where their
+    /// target was when they were fired: a guided one keeps straight at its
+    /// target until it's there.
+    fn guide(&mut self, id: usize) {
+        let bullet = &self.bullets[id];
+        if !bullet.is_guided || !self.target_legal(bullet.tar_com) {
+            return;
+        }
+        let to = self.target_coord(bullet.tar_com.expect("it's a legal one"));
+        let bullet = &mut self.bullets[id];
+        bullet.facing = Facing::new(direction(bullet.coord, to));
+        let away = distance(bullet.coord, to);
+        bullet.fuse_head_to = to;
+        bullet.fuse_proximity = away as i16;
+        // One more tick takes it there.
+        bullet.fuse_timer = if away <= i32::from(bullet.class().max_speed) {
+            1
+        } else {
+            u8::MAX
+        };
     }
 
     /// A projectile's turn: climb or fall, steer, fly, and explode when its
@@ -316,6 +348,7 @@ impl World {
             let bullet = &mut self.bullets[id];
             bullet.facing.desired = direction(bullet.coord, to);
         }
+        self.guide(id);
         let bullet = &mut self.bullets[id];
         let mut coord = bullet.coord;
         if class.is_flame_equipped {
@@ -364,7 +397,8 @@ impl World {
                         bullet.strength -= 1;
                     }
                 } else {
-                    if !forced && !class.is_arcing && !class.is_homing && bullet.fuse_head_to != 0 {
+                    let homes = class.is_homing && !bullet.is_guided;
+                    if !forced && !class.is_arcing && !homes && bullet.fuse_head_to != 0 {
                         bullet.coord = bullet.fuse_head_to;
                     }
                     let (at, strength, payback, tar_com) = (
@@ -395,6 +429,9 @@ impl World {
                             // Not in the original: with suppression, it pins
                             // down soldiers near it.
                             self.suppress(at, payback);
+                            // Nor this: with long guns, it shakes rocket
+                            // soldiers.
+                            self.shake_rocketeers(at, payback);
                         }
                     }
                     let mut at = at;

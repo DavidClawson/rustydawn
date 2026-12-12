@@ -86,7 +86,7 @@ impl World {
                 }
             }
             if soldier.is_prone {
-                if soldier.fear < FEAR_ANXIOUS {
+                if soldier.fear < FEAR_ANXIOUS && !soldier.rocketeer.is_set_up {
                     self.infantry_do_action(id, DO_GET_UP, false);
                 }
             } else if soldier.fear >= FEAR_ANXIOUS
@@ -97,6 +97,9 @@ impl World {
                 self.infantry_do_action(id, DO_LIE_DOWN, false);
             }
         }
+
+        // Not in the original: with long guns, a rocket soldier sets up.
+        self.rocketeer_ai(id);
 
         // A frightened civilian runs.
         let soldier = &self.infantry[id];
@@ -803,6 +806,10 @@ pub struct Infantry {
     pub stop_driver_frame: i32,
     /// The scenario trigger attached to it (C++ `ObjectClass::Trigger`).
     pub trigger: Option<usize>,
+    /// Not in the original: a rocket soldier's launcher (see
+    /// [`crate::rocket`]).
+    #[serde(default)]
+    pub rocketeer: crate::rocket::Rocketeer,
 }
 
 impl Infantry {
@@ -845,6 +852,10 @@ impl Infantry {
             comment: Countdown::new(frame, 0),
             arms: Arms::new(class.ammo, false),
             trigger: None,
+            rocketeer: crate::rocket::Rocketeer {
+                walked: frame,
+                ..Default::default()
+            },
         }
     }
 
