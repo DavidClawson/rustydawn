@@ -48,6 +48,7 @@ pub mod overlay;
 pub mod path;
 pub mod random;
 pub mod reinf;
+pub mod repair_bay;
 pub mod rocket;
 mod save;
 pub mod scenario;

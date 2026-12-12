@@ -1116,7 +1116,23 @@ impl World {
         if !self.units[id].foot.is_driving && self.units[id].door.is_closed() {
             self.commence(object);
         }
-        self.units[id].arms.is_in_recoil_state = false;
+        let unit = &mut self.units[id];
+        unit.arms.is_in_recoil_state = false;
+        // On guard on a building (a repair bay it isn't held by), it gets off.
+        if !unit.is_tethered
+            && !unit.is_firing
+            && !unit.foot.is_driving
+            && !unit.drive.is_rotating
+            && matches!(
+                unit.missions.current,
+                Some(Mission::Guard | Mission::GuardArea)
+            )
+            && unit.missions.queued.is_none()
+            && let cell = unit.cell()
+            && self.cell_building(cell).is_some()
+        {
+            self.unit_scatter(id, 0, true, true);
+        }
     }
 }
 

@@ -620,7 +620,7 @@ are parked in `docs/IDEAS.md` until one is taken up.
     - vehicles asking friends in the way to move (`Incoming`), and crushing
       soldiers;
     - attacking what blocks the way;
-    - docking and the repair bay, MCV deploying;
+    - docking and the repair bay (since done, 2026-12-12), MCV deploying;
     - the hovercraft and gunboat, the dinosaurs' walk;
     - stealth tanks;
     - the render's sub-step interpolation (`SimLeptonX`/`Y`).
@@ -1417,8 +1417,8 @@ are parked in `docs/IDEAS.md` until one is taken up.
     sign, crossed out where a click would do nothing (`Mouse_Left_Up`); a
     left click repairs or sells, a right click on the map ends the mode,
     and selling the last building ends the Sell mode.
-  - Not yet: selling a vehicle on the repair bay (nothing docks with it
-    yet), and a construction yard folding back into an MCV (an option the
+  - Not yet: selling a vehicle on the repair bay (since done, 2026-12-12),
+    and a construction yard folding back into an MCV (an option the
     campaign leaves off).
 - **Walls from the sidebar (2026-12-10):**
   - A wall the player builds never goes onto the map as a building:
@@ -2299,8 +2299,8 @@ are parked in `docs/IDEAS.md` until one is taken up.
     rearming, from `AIRORDER.CMD`) matches the real game for 3,600 ticks;
     the other test maps, the SCG01EA playthrough and the campaign maps
     (136 of 138 for 300 ticks, as before) still match.
-  - Not ported yet: the repair bay, the primary factory, and the computer
-    building aircraft.
+  - Not ported yet: the repair bay (since done, 2026-12-12), the primary
+    factory, and the computer building aircraft.
 - **Aircraft sight (2026-12-11):** opt-in, not in the original, where
   every aircraft's sight range is 0 and nothing in AIRCRAFT.CPP looks.
   `Rules::aircraft_sight` (`--aircraft-sight`, `rules aircraft-sight`,
@@ -2545,6 +2545,26 @@ are parked in `docs/IDEAS.md` until one is taken up.
   health bars, pips and placement marks are drawn by a camera of their own
   (td-game `map_camera::MarksCamera`), so the dark no longer dims them. The
   Proving Ground has every building GDI's units need, and two engineers.
+- **The repair bay (2026-12-12)** (td-sim `repair_bay`), found missing by
+  playing: the building could be built, but nothing could be sent to it.
+  - Any vehicle or helicopter of the player's can be sent there, damaged or
+    not. A vehicle is repaired 4 points at a time and a helicopter 2, each step
+    paid for: from half strength, about a fifth of the price. Out of money, it
+    waits for more. Power makes no difference.
+  - One at a time. While the bay is busy, a click on it selects it, as in the
+    original; vehicles sent together take turns, but a helicopter that finds it
+    taken lands beside it and stays there. A whole vehicle stays on the bay
+    until it's ordered off or the next one wants it; a helicopter makes way
+    for nobody.
+  - Soldiers can't use it, nor a drone, nor a vehicle stopped for good. A
+    helipad only rearms, as in the original.
+  - Selling the bay sells what stands on it first (a click on either, in the
+    Sell mode). The 1995 game has its own cursor for that; here it's the
+    ordinary one.
+  - The computer sends only its badly damaged helicopters. Its vehicles never
+    go, as in the original.
+  - Five test maps match the real game for 4,000 ticks, sounds and speech
+    included.
 - **Three kinds of drone (2026-12-12),** for the drone team, which flies one
   at a time (td-sim `drone::DroneKind`). Each has a key, then a click; the one
   that's up comes home first.

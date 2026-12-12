@@ -367,6 +367,54 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The same with a tank half repaired, and another waiting for the bay.
+    #[test]
+    fn a_saved_repair_goes_on() {
+        let dir = scratch("repair");
+        let ini = td_formats::Profile::new(
+            b"[Basic]\r\nPlayer=GoodGuy\r\n[STRUCTURES]\r\n\
+              0=GoodGuy,FIX,256,1300,0,None\r\n[UNITS]\r\n\
+              0=GoodGuy,MTNK,128,1493,0,Guard,None\r\n\
+              1=GoodGuy,JEEP,128,1495,0,Guard,None\r\n",
+        );
+        let bounds = td_sim::map::MapBounds {
+            x: 1,
+            y: 1,
+            width: 62,
+            height: 62,
+        };
+        let scenario = td_sim::scenario::ScenarioInfo::new("SCG05EA", &ini);
+        let mut world = World::new(scenario, bounds, td_data::Theater::Temperate, 1);
+        td_sim::building::read_ini(&ini, &mut world);
+        td_sim::unit::read_ini(&ini, &mut world);
+        world.credits[House::Good as usize] = 2000;
+        let log = td_sim::command::CommandLog::parse(
+            "2 select unit 0\n2 select unit 1\n2 click building 0\n",
+        )
+        .unwrap();
+        for tick in 0..400 {
+            world.tick(&log.at(tick));
+        }
+        assert!((201..400).contains(&world.units[0].strength));
+        let game = SavedGame {
+            seed: 7,
+            carry: 0,
+            ticks: 400,
+            world: world.clone(),
+            view: None,
+        };
+        let path = save_path(&dir, 1);
+        write_save(&path, &info("repair"), &game).unwrap();
+        let mut back = read_save(&path).unwrap().1.world;
+        for _ in 400..2500 {
+            world.tick(&[]);
+            back.tick(&[]);
+        }
+        assert!(world.units[0].strength >= 400 && world.units[1].strength >= 150);
+        assert!(back == world);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn the_list_has_every_save_and_the_empty_slot_the_first_gap() {
         let dir = scratch("list");

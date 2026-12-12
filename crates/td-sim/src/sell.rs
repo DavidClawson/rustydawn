@@ -16,8 +16,9 @@
 //! building may be repaired but not that it may be sold: the interface
 //! does that), and `INPUT_REQUEST_SELL_AT_POSITION` for a wall.
 //!
-//! Not ported: the repair bay selling what stands on it, and a construction
-//! yard folding back into an MCV (the `IsMCVDeploy` special option, off in
+//! The repair bay sells what stands on it first (see [`crate::repair_bay`]).
+//!
+//! Not ported: a construction yard folding back into an MCV (the `IsMCVDeploy` special option, off in
 //! the campaign).
 //!
 //! port: BUILDING.CPP BuildingClass::Repair, Sell_Back, Can_Demolish,
@@ -171,11 +172,9 @@ impl World {
         self.building_repair(id, Switch::Off);
         match self.buildings[id].missions.status {
             INITIAL => {
-                debug_assert!(
-                    !(self.buildings[id].class().name == "FIX"
-                        && self.buildings[id].radio.is_some()),
-                    "selling what stands on the repair bay isn't ported"
-                );
+                if self.sell_customer(id) {
+                    return 1;
+                }
                 self.buildings[id].ready_to_commence = false;
                 self.transmit(object, Radio::RunAway, None);
                 self.buildings[id].missions.status = HOLDING;

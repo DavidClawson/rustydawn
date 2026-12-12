@@ -31,7 +31,7 @@ const OUT_OF_REFINERY: i32 = 65;
 /// How many scoops a harvester holds, and what each is worth (C++
 /// `UnitTypeClass::STEP_COUNT`, `TIBERIUM_STEP`).
 const STEP_COUNT: u8 = 28;
-const FULL_LOAD_CREDITS: i32 = 25 * STEP_COUNT as i32;
+pub(crate) const FULL_LOAD_CREDITS: i32 = 25 * STEP_COUNT as i32;
 /// How many a transport carries (C++ `TechnoTypeClass::Max_Passengers`).
 pub(crate) const MAX_PASSENGERS: usize = 5;
 /// The C runtime's largest `rand()`.
@@ -94,6 +94,12 @@ pub enum Radio {
     Prepared,
     /// "Take this ammo, please."
     Reload,
+    /// "Repair one step."
+    Repair,
+    /// "Are you in need of service depot work?"
+    NeedRepair,
+    /// "Are you sitting on a service depot?"
+    OnDepot,
 }
 
 /// Where a harvester is in its round (C++ `Mission_Harvest`'s `Status`).
@@ -324,6 +330,7 @@ impl World {
                 *ammo += 1;
                 return Radio::Roger;
             }
+            Radio::Repair if self.repair_one_step(to) => return Radio::Roger,
             _ => {}
         }
         self.radio_receive(to, from, message)
@@ -339,6 +346,15 @@ impl World {
     ) -> Radio {
         let nav_com = self.nav_com_of(to);
         match message {
+            Radio::OnDepot => {
+                let cell = coord_cell(self.center_coord_of(to));
+                return match self.cell_building(cell) {
+                    Some(b) if self.is_repair_bay(b) => Radio::Roger,
+                    _ => Radio::Negative,
+                };
+            }
+            // Not on the move.
+            Radio::Repair if self.target_legal(nav_com) => return Radio::Negative,
             Radio::RunAway => {
                 let contact = self.radio_of(to);
                 if contact.is_some() && nav_com == contact.map(Target::Object) {
@@ -404,6 +420,15 @@ impl World {
         let object = ObjectRef::Unit(id);
         let class = self.units[id].class();
         match message {
+            Radio::NeedRepair => {
+                let unit = &self.units[id];
+                if !unit.foot.is_driving
+                    && !self.target_legal(unit.nav_com)
+                    && !self.needs_repair(object)
+                {
+                    return Radio::Negative;
+                }
+            }
             // May the sender come aboard? A transport with room says yes to
             // its own side.
             Radio::CanLoad => {
@@ -562,10 +587,9 @@ impl World {
 
     /// Whether the building would take the object in: not while going up,
     /// nor (but a refinery) while busy with another; an airstrip takes the
-    /// cargo plane, a helipad a helicopter, a refinery a harvester (one at
-    /// a time, and not the one it's talking to).
-    ///
-    /// Not ported yet: the repair bay (which takes nothing here).
+    /// cargo plane, a helipad a helicopter, a repair bay any vehicle or
+    /// aircraft (damaged or not), a refinery a harvester (one at a time, and
+    /// not the one it's talking to).
     ///
     /// port: BUILDING.CPP BuildingClass::Receive_Message (RADIO_CAN_LOAD)
     pub(crate) fn building_can_load(&self, id: usize, from: ObjectRef) -> bool {
@@ -583,6 +607,10 @@ impl World {
             }
             "HPAD" => {
                 matches!(from, ObjectRef::Aircraft(a) if !self.aircraft[a].class().is_fixed_wing)
+            }
+            // (A drone isn't the original's: its team changes its battery.)
+            "FIX" => {
+                matches!(from, ObjectRef::Unit(_) | ObjectRef::Aircraft(_)) && !self.is_drone(from)
             }
             "PROC" => {
                 matches!(from, ObjectRef::Unit(u) if self.units[u].class().name == "HARV")
@@ -612,7 +640,6 @@ impl World {
             }
             Radio::CanLoad => {
                 self.techno_receive(object, from, message, param);
-                debug_assert!(class.name != "FIX", "the repair bay isn't ported");
                 return if self.building_can_load(id, from) {
                     Radio::Roger
                 } else {
@@ -637,8 +664,10 @@ impl World {
                 if self.buildings[id].missions.current == Some(Mission::Deconstruction) {
                     return Radio::Negative;
                 }
-                debug_assert!(class.name != "FIX", "the repair bay isn't ported");
-                if class.name == "HPAD" {
+                if matches!(class.name, "HPAD" | "FIX") {
+                    if class.name == "FIX" {
+                        self.buildings[id].ready_to_commence = true;
+                    }
                     self.assign_mission(object, Mission::Repair);
                     self.assign_mission(from, Mission::Sleep);
                     return Radio::Roger;
@@ -658,13 +687,27 @@ impl World {
                 {
                     self.begin_mode(id, BSTATE_FULL, false);
                 }
-                debug_assert!(class.name != "FIX", "the repair bay isn't ported");
+                let repair_bay = class.name == "FIX";
+                // A vehicle on the bay that is whole makes way for this one.
+                if repair_bay
+                    && self.buildings[id].radio != Some(from)
+                    && self.transmit(object, Radio::OnDepot, None) == Radio::Roger
+                    && self.transmit(object, Radio::NeedRepair, None) == Radio::Negative
+                {
+                    self.transmit(object, Radio::RunAway, None);
+                    self.transmit(object, Radio::OverOut, None);
+                    return Radio::Roger;
+                }
                 if self.buildings[id].radio.is_none() {
                     self.transmit(object, Radio::Hello, Some(from));
                 }
                 if self.transmit(object, Radio::NeedToMove, None) == Radio::Roger {
                     if class.name == "HPAD" {
                         *param = Some(Target::Object(object));
+                    } else if repair_bay {
+                        self.transmit(object, Radio::Tether, None);
+                        let center = coord_cell(self.buildings[id].center_coord());
+                        *param = Some(Target::Cell(center));
                     } else {
                         let center = coord_cell(self.buildings[id].center_coord());
                         let cell =
@@ -701,7 +744,15 @@ impl World {
                 return Radio::Roger;
             }
             Radio::Unloaded => {
-                debug_assert!(class.name != "FIX", "the repair bay isn't ported");
+                // Not clear of the bay yet.
+                if class.name == "FIX"
+                    && distance(
+                        self.buildings[id].center_coord(),
+                        self.object_target_coord(from),
+                    ) < 0x0180
+                {
+                    return Radio::Roger;
+                }
                 if refinery {
                     self.begin_mode(id, BSTATE_IDLE, false);
                 }
@@ -937,9 +988,19 @@ impl World {
     /// The nearest of the house's buildings of a kind that will take the
     /// object, if the house had one at its last turn. (No refinery is ever
     /// made the leader.)
-    ///
-    /// port: TECHNO.CPP TechnoClass::Find_Docking_Bay (not friendly)
     pub(crate) fn find_docking_bay(&mut self, object: ObjectRef, name: &str) -> Option<usize> {
+        self.find_friendly_docking_bay(object, name, false)
+    }
+
+    /// [`World::find_docking_bay`], among its allies' too if `friendly`.
+    ///
+    /// port: TECHNO.CPP TechnoClass::Find_Docking_Bay
+    pub(crate) fn find_friendly_docking_bay(
+        &mut self,
+        object: ObjectRef,
+        name: &str,
+        friendly: bool,
+    ) -> Option<usize> {
         let house = self.owner_of(object).expect("technos have owners");
         let btype = td_data::BuildingType::from_name(name)
             .expect("a building type")
@@ -954,7 +1015,12 @@ impl World {
             let Some(building) = self.buildings.get(b) else {
                 continue;
             };
-            if building.house != house || building.btype != btype {
+            let its_side = if friendly {
+                self.is_ally(building.house, Some(house))
+            } else {
+                building.house == house
+            };
+            if !its_side || building.is_in_limbo || building.btype != btype {
                 continue;
             }
             if self.transmit(object, Radio::CanLoad, Some(ObjectRef::Building(b))) == Radio::Roger {

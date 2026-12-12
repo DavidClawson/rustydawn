@@ -36,7 +36,8 @@ pub(crate) enum Action {
     NoDeploy,
     /// An engineer takes the building (or empty transport helicopter).
     Capture,
-    /// A soldier boards the transport.
+    /// A soldier boards the transport; a vehicle or aircraft docks with the
+    /// building.
     Enter,
 }
 
@@ -280,10 +281,9 @@ impl World {
     /// In the Repair or Sell mode, with nothing selected, what a left click
     /// at `coord` would do: its cursor, and the command to give. A building
     /// of the player's, seen, that can be repaired or sold; or, to sell, a
-    /// wall of theirs.
-    ///
-    /// Not ported: selling a vehicle on the repair bay (nothing docks with
-    /// it yet).
+    /// wall of theirs. A vehicle or aircraft on the repair bay is sold, with
+    /// a click on it or on the bay. (As in the Remaster, it's the bay that's
+    /// told to sell; the 1995 game has a cursor of its own for it.)
     ///
     /// port: DISPLAY.CPP DisplayClass::Mouse_Left_Up (IsRepairMode,
     /// IsSellMode), DisplayClass::Mouse_Left_Release (REPAIR and SELL)
@@ -297,6 +297,7 @@ impl World {
         let player = self.scenario.player;
         let building = match object {
             Some(ObjectRef::Building(i)) if self.buildings[i].house == player => Some(i),
+            Some(o) if mode == Mode::Sell && self.owner_of(o) == Some(player) => self.sold_at(o),
             _ => None,
         };
         match mode {
@@ -518,8 +519,8 @@ impl World {
 
     /// What clicking `object` would have the selected object `me` do.
     ///
-    /// Not ported yet: a vehicle onto the repair bay, Rambo's sabotage, toggling a primary factory, and the keyboard
-    /// modifiers (force move, force fire, guard area, toggling the
+    /// Not ported yet: Rambo's sabotage, toggling a primary factory, and the
+    /// keyboard modifiers (force move, force fire, guard area, toggling the
     /// selection).
     ///
     /// port: TECHNO.CPP TechnoClass::What_Action (OBJECT), UNIT.CPP
@@ -566,14 +567,24 @@ impl World {
                         return Action::None;
                     }
                 }
-                // A harvester home to a refinery of the player's.
+                // A harvester home to a refinery of the player's, or any
+                // vehicle that can still drive to a repair bay.
                 let player = Some(self.scenario.player);
                 if self.owner_of(me) == player
                     && self.owner_of(object) == player
                     && let ObjectRef::Building(b) = object
-                    && self.building_can_load(b, me)
+                    && !self.is_stuck(me)
                 {
-                    return Action::Enter;
+                    if self.building_can_load(b, me) {
+                        return Action::Enter;
+                    }
+                    // Up to one still going up.
+                    if action == Action::Select
+                        && self.is_repair_bay(object)
+                        && self.buildings[b].radio.is_none()
+                    {
+                        return Action::Move;
+                    }
                 }
                 action
             }
@@ -624,7 +635,7 @@ impl World {
                 if action == Action::Attack && a.class().primary == td_data::WEAPON_NONE {
                     action = Action::None;
                 }
-                // Home to a friendly helipad that will take it.
+                // Home to a friendly helipad or repair bay that will take it.
                 if a.house == self.scenario.player
                     && self.is_ally(a.house, self.owner_of(object))
                     && let ObjectRef::Building(b) = object

@@ -333,8 +333,7 @@ impl World {
     /// The guard mission for a building. An armed one looks for something
     /// in range and attacks it; any other plays its idle animation.
     ///
-    /// Not ported yet: the repair bay starting on a vehicle that has driven
-    /// on.
+    /// A repair bay starts on a vehicle that has driven on.
     ///
     /// port: BUILDING.CPP BuildingClass::Mission_Guard
     pub(crate) fn building_mission_guard(&mut self, id: usize) -> i32 {
@@ -355,6 +354,9 @@ impl World {
         if self.buildings[id].missions.status == 0 {
             self.begin_mode(id, BSTATE_IDLE, false);
             self.buildings[id].missions.status = 1;
+        } else if self.customer_waits(id) {
+            self.assign_mission(object, Mission::Repair);
+            return 1;
         }
         TICKS_PER_SECOND * 5
     }

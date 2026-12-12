@@ -434,11 +434,10 @@ impl World {
     /// Guarding. In the air, one in a team waits for the team to send it
     /// somewhere; any other finds somewhere to land (an unarmed one right
     /// where it is). The player's aircraft do nothing more; the
-    /// computer's, landed, rearm at a helipad when out of ammunition,
+    /// computer's, landed, go to a repair bay when badly hurt (with money to
+    /// pay it), rearm at a helipad when out of ammunition,
     /// attack their target, and off a helipad take off again; on one they
     /// guard as soldiers do.
-    ///
-    /// Not ported yet: going to a repair bay when hurt.
     ///
     /// port: AIRCRAFT.CPP AircraftClass::Mission_Guard
     pub(crate) fn aircraft_mission_guard(&mut self, id: usize) -> i32 {
@@ -469,19 +468,20 @@ impl World {
         if self.scenario.number == 7 && a.house == House::Good {
             return TICKS_PER_SECOND * 20;
         }
-        let h = a.house as usize;
-        let fix = td_data::BuildingType::from_name("FIX")
-            .expect("the repair bay exists")
-            .id;
-        debug_assert!(
-            self.credits[h] + self.tiberium[h] < 100
-                || crate::fixed::cardinal_to_fixed(
-                    u32::from(class.strength),
-                    i32::from(a.strength) as u32
-                ) > 0x80
-                || self.bscan[h] & (1 << fix) == 0,
-            "a hurt aircraft looking for a repair bay isn't ported"
-        );
+        let strength = i32::from(a.strength) as u32;
+        if self.available_money(a.house) >= 100
+            && crate::fixed::cardinal_to_fixed(u32::from(class.strength), strength) <= 0x80
+            && a.radio
+                .is_none_or(|contact| a.altitude == 0 && !self.is_repair_bay(contact))
+            && let Some(bay) = self.find_friendly_docking_bay(object, "FIX", true)
+        {
+            let bay = Target::Object(ObjectRef::Building(bay));
+            self.assign_destination(object, Some(bay));
+            self.assign_target(object, None);
+            self.assign_mission(object, Mission::Enter);
+            return 1;
+        }
+        let a = &self.aircraft[id];
         if a.arms.ammo == 0
             && class.primary != WEAPON_NONE
             && a.radio.is_none()
@@ -584,11 +584,11 @@ impl World {
         TICKS_PER_SECOND
     }
 
-    /// Flying home to a helipad: take off if landed, make contact (giving up
-    /// if refused), fly to the pad as it directs, and land; the pad then
-    /// rearms it.
+    /// Flying home to a helipad, or to a repair bay: take off if landed, make
+    /// contact (giving up if refused), fly there as it directs, and land; the
+    /// pad then rearms it, or the bay repairs it.
     ///
-    /// Not ported yet: landing in a transport or at a repair bay.
+    /// Not ported yet: landing in a transport.
     ///
     /// port: AIRCRAFT.CPP AircraftClass::Mission_Enter
     pub(crate) fn aircraft_mission_enter(&mut self, id: usize) -> i32 {
@@ -1541,7 +1541,7 @@ impl World {
     /// and load a shot every few seconds (faster with more power) until
     /// full, then send it back to guarding.
     ///
-    /// Not ported yet: the repair bay.
+    /// The repair bay's is [`World::repair_bay_mission`].
     ///
     /// port: BUILDING.CPP BuildingClass::Mission_Repair (the construction
     /// yard, the helipad)
@@ -1562,6 +1562,9 @@ impl World {
                 }
             }
             return 1;
+        }
+        if self.is_repair_bay(object) {
+            return self.repair_bay_mission(id);
         }
         debug_assert!(
             self.buildings[id].class().name == "HPAD",

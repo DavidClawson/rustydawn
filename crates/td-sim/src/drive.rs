@@ -10,7 +10,7 @@
 //! one aims and fires as it goes (`tarcom_ai`).
 //!
 //! Not ported yet: three-point turns (an option that is off), the hovercraft,
-//! harvesters docking and the repair bay, asking friends in the way to move,
+//! harvesters docking, asking friends in the way to move,
 //! attacking what blocks the way, stealth tanks, crates, and the render's
 //! sub-step interpolation (`SimLeptonX`/`Y`).
 //!
@@ -80,8 +80,7 @@ impl Default for Drive {
 impl World {
     /// Whether a vehicle may drive into `cell`, and if not, what's in the way.
     ///
-    /// Not ported yet: radio contact (a vehicle docking with a building or
-    /// carrying another), walls a computer's vehicle could shoot through, and
+    /// Not ported yet: walls a computer's vehicle could shoot through, and
     /// trees a flame tank could burn (both taken as blocking).
     ///
     /// port: UNIT.CPP UnitClass::Can_Enter_Cell
@@ -120,6 +119,10 @@ impl World {
         for object in self.occupiers(cell as CellNumber) {
             if object == ObjectRef::Unit(id) {
                 continue;
+            }
+            // Let in by what's there: what holds it, or the repair bay.
+            if unit.radio == Some(object) && (unit.is_tethered || self.is_repair_bay(object)) {
+                return MoveType::Ok;
             }
             if self.is_ally(unit.house, self.owner_of(object)) {
                 let moving = match object {
@@ -301,8 +304,10 @@ impl World {
     /// Sets where a vehicle is heading, and sets off at once if it is
     /// standing still.
     ///
-    /// Not ported yet: docking with the repair bay, and a transport dropping
-    /// radio contact with its passengers.
+    /// One sent to a repair bay docks with it ([`World::call_repair_bay`]).
+    ///
+    /// Not ported yet: a transport dropping radio contact with its
+    /// passengers.
     ///
     /// port: DRIVE.CPP DriveClass::Assign_Destination
     pub(crate) fn drive_assign_destination(&mut self, id: usize, target: Option<Target>) {
@@ -312,9 +317,12 @@ impl World {
         if target == unit.nav_com {
             return;
         }
+        // (Docking, it has set off already.)
+        let docking = self.call_repair_bay(id, target);
+        let unit = &mut self.units[id];
         unit.nav_com = target;
         unit.foot.path[0] = END;
-        if !unit.foot.is_driving {
+        if !docking && !unit.foot.is_driving {
             self.start_of_move(id);
         }
     }
@@ -716,9 +724,10 @@ impl World {
     /// around, its mission gets a look in, and at its destination it stops
     /// heading anywhere.
     ///
-    /// Docking and leaving a refinery is in [`crate::harvest`].
+    /// Docking and leaving a refinery or repair bay is in
+    /// [`crate::harvest`].
     ///
-    /// Not ported yet: the repair bay, deploying the MCV, loaned units leaving the map, crushing soldiers,
+    /// Not ported yet: deploying the MCV, loaned units leaving the map, crushing soldiers,
     /// capture-the-flag, and artillery's defender advantage (which only
     /// delays firing).
     ///
@@ -777,8 +786,11 @@ impl World {
         }
 
         // DriveClass::Per_Cell_Process: arrived.
+        let nav_com = self.units[id].nav_com;
+        let arrived =
+            self.target_legal(nav_com) && self.target_cell(nav_com) == self.units[id].cell();
         let unit = &mut self.units[id];
-        if center && unit.nav_com == Some(Target::Cell(unit.cell())) {
+        if center && arrived {
             unit.drive.is_turret_locked_down = false;
             unit.nav_com = None;
             unit.foot.path[0] = END;
