@@ -7,7 +7,9 @@
 //! It is laid out as the original's high-resolution screen (640×400, the
 //! code's `factor` of 2), with everything on the right kept to the right
 //! edge of a screen of any size, and drawn onto a palette canvas the size of
-//! the screen (colour 0 left see-through for the map). What it shows comes
+//! the screen (colour 0 left see-through for the map). On a taller screen,
+//! which the original never had, the strips show more pictures and the power
+//! bar is longer ([`SidebarView::set_height`]). What it shows comes
 //! from the simulation (`td_sim::sidebar`); the strips' scrolling, the power
 //! bar's movement and the credits counter are the interface's own, and move
 //! once a game tick, as the original's did.
@@ -55,12 +57,22 @@ const POW_Y: i32 = RAD_Y + RAD_HEIGHT + 26;
 const POW_WIDTH: i32 = 16;
 /// Where the metal beside the power bar starts.
 const METAL_X: i32 = 20;
-const POW_HEIGHT: i32 = SCREEN_H - POW_Y;
-/// A strip (`StripClass`): pictures 64×48, four showing, 70 wide.
+/// Where its art ends, on a screen that tall.
+const POW_BOTTOM: i32 = POW_Y + 100 + 486;
+/// A strip (`StripClass`): pictures 64×48, 70 wide, four showing on the
+/// original's screen.
 const OBJECT_WIDTH: i32 = 64;
 const OBJECT_HEIGHT: i32 = 48;
 const STRIP_WIDTH: i32 = 70;
 const MAX_VISIBLE: usize = 4;
+/// The strips' top, and the height of the scroll buttons under them.
+const STRIP_Y: i32 = SIDE_Y + TOP_HEIGHT + 1;
+const SCROLL_HEIGHT: i32 = 26;
+/// Where the metal's lower part goes (`HSIDE2.SHP`): two rows of pictures'
+/// frames, the scroll buttons', and plain metal.
+const SIDE2_Y: i32 = 158 + 118;
+/// The plain metal's first row in there, and how many.
+const PLAIN_METAL: (i32, i32) = (130, 340);
 /// Pixels a picture moves each tick while a strip scrolls (not scaled for
 /// the high-resolution screen).
 const SCROLL_RATE: i32 = 8;
@@ -285,9 +297,9 @@ impl StripView {
     /// One tick of scrolling.
     ///
     /// port: SIDEBAR.CPP StripClass::AI (the scrolling)
-    fn ai(&mut self, count: usize) {
+    fn ai(&mut self, count: usize, rows: usize) {
         if !self.is_scrolling && self.scroller != 0 {
-            if count <= MAX_VISIBLE {
+            if count <= rows {
                 self.scroller = 0;
             } else if self.scroller < 0 {
                 if self.top_index == 0 {
@@ -299,7 +311,7 @@ impl StripView {
                     self.top_index -= 1;
                     self.slid = 0;
                 }
-            } else if self.top_index + MAX_VISIBLE >= count {
+            } else if self.top_index + rows >= count {
                 self.scroller = 0;
             } else {
                 self.scroller -= 1;
@@ -325,7 +337,7 @@ impl StripView {
             }
         }
         // An entry gone from the end leaves no gap at the bottom.
-        self.top_index = self.top_index.min(count.saturating_sub(MAX_VISIBLE));
+        self.top_index = self.top_index.min(count.saturating_sub(rows));
     }
 }
 
@@ -344,9 +356,10 @@ struct Gauge {
 }
 
 impl Gauge {
-    fn ai(&mut self, value: i32) {
+    /// One tick, in a bar with so much room.
+    fn ai(&mut self, value: i32, room: i32) {
         if self.recorded != Some(value) {
-            self.desired = power_height(value);
+            self.desired = power_height(value, room);
             self.recorded = Some(value);
             self.bounce = 12;
             self.dir = (self.desired - self.height).signum();
@@ -362,14 +375,23 @@ impl Gauge {
     }
 
     /// The height drawn: while bouncing, a little either side.
-    fn shown(&self) -> i32 {
+    fn shown(&self, room: i32) -> i32 {
         const MODTABLE: [i32; 13] = [0, -1, 0, 1, 0, -1, -2, -1, 0, 1, 2, 1, 0];
         let h = if self.height == self.desired {
             self.height + MODTABLE[self.bounce as usize] * self.dir
         } else {
             self.height
         };
-        h.clamp(0, POW_HEIGHT - 2)
+        h.clamp(0, room)
+    }
+
+    /// The bar has another height: it stands where it should in that.
+    fn refit(&mut self, room: i32) {
+        if let Some(value) = self.recorded {
+            self.desired = power_height(value, room);
+            self.height = self.desired;
+            self.bounce = 0;
+        }
     }
 }
 
@@ -377,8 +399,7 @@ impl Gauge {
 /// what's left.
 ///
 /// port: POWER.CPP PowerClass::Power_Height
-fn power_height(mut value: i32) -> i32 {
-    let room = POW_HEIGHT - 2;
+fn power_height(mut value: i32, room: i32) -> i32 {
     let mut height = 0;
     for _ in 0..value / POWER_STEP_LEVEL {
         height += (room - height) / POWER_STEP_FACTOR;
@@ -433,6 +454,8 @@ pub struct SidebarView {
     /// The sidebar is out. It comes out when something is added to it, and
     /// the Sidebar tab (or the Tab key) puts it away and back.
     pub active: bool,
+    /// The screen's height, if it's more than the original's.
+    height: i32,
     strips: [StripView; 2],
     /// The entries seen, to notice new ones.
     seen: Vec<(BuildKind, i8)>,
@@ -459,6 +482,39 @@ impl SidebarView {
         view
     }
 
+    /// Fits the sidebar to a screen this high: as many pictures to a strip
+    /// as there's room for, at least the original's four, and the power bar
+    /// down to the bottom.
+    pub fn set_height(&mut self, height: i32) {
+        if height == self.height {
+            return;
+        }
+        self.height = height;
+        let room = self.power_room();
+        self.power.refit(room);
+        self.drain.refit(room);
+    }
+
+    pub fn height(&self) -> i32 {
+        self.height
+    }
+
+    /// The pictures showing on each strip.
+    fn rows(&self) -> usize {
+        let room = self.height - STRIP_Y - SCROLL_HEIGHT;
+        ((room / OBJECT_HEIGHT).max(0) as usize).max(MAX_VISIBLE)
+    }
+
+    /// Where the power bar ends.
+    fn power_bottom(&self) -> i32 {
+        self.height.clamp(SCREEN_H, POW_BOTTOM)
+    }
+
+    /// How high the power bar can stand.
+    fn power_room(&self) -> i32 {
+        self.power_bottom() - POW_Y - 2
+    }
+
     /// One game tick of the interface: the sidebar comes out for something
     /// new, the strips scroll, the power bar and credits move, and the
     /// radar goes on or off. Returns the sounds to play (the effects'
@@ -478,13 +534,15 @@ impl SidebarView {
             self.active = true;
         }
         self.seen = entries;
+        let rows = self.rows();
         for (strip, column) in self.strips.iter_mut().zip(&world.sidebar.columns) {
-            strip.ai(column.buildables.len());
+            strip.ai(column.buildables.len(), rows);
         }
         let player = world.scenario.player;
         if self.active {
-            self.power.ai(world.power[player as usize]);
-            self.drain.ai(world.drain[player as usize]);
+            let room = self.power_room();
+            self.power.ai(world.power[player as usize], room);
+            self.drain.ai(world.drain[player as usize], room);
         }
         let mut sounds = Vec::new();
         if let Some(up) = self.credits.ai(world.available_money(player), false) {
@@ -547,12 +605,10 @@ impl SidebarView {
         if (rx..rx + 128).contains(&x) && (ry..ry + 128).contains(&y) {
             return Hit::Radar;
         }
+        let strip_height = self.rows() as i32 * OBJECT_HEIGHT;
         for (column, (cx, cy)) in columns().into_iter().enumerate() {
             let (cx, cy) = (cx + dx, cy);
-            let (ux, uy) = (
-                cx + BUTTON_SPACING_OFFSET + 1,
-                cy + MAX_VISIBLE as i32 * OBJECT_HEIGHT - 1,
-            );
+            let (ux, uy) = (cx + BUTTON_SPACING_OFFSET + 1, cy + strip_height - 1);
             let dnx = ux + 32 + BUTTON_SPACING_OFFSET - 2;
             if (uy..uy + 27).contains(&y) {
                 if (ux..ux + 32).contains(&x) {
@@ -562,9 +618,7 @@ impl SidebarView {
                     return Hit::Down(column);
                 }
             }
-            if (cx..cx + OBJECT_WIDTH).contains(&x)
-                && (cy..cy + MAX_VISIBLE as i32 * OBJECT_HEIGHT).contains(&y)
-            {
+            if (cx..cx + OBJECT_WIDTH).contains(&x) && (cy..cy + strip_height).contains(&y) {
                 return Hit::Cameo(column, ((y - cy) / OBJECT_HEIGHT) as usize);
             }
         }
@@ -614,15 +668,23 @@ impl SidebarView {
             }
             canvas.fill(x0, 157, w - 1, 157, 0);
             canvas.shape(&art.side1, 0, (x0, 158), all, None);
-            canvas.shape(&art.side2, 0, (x0, 158 + 118), all, None);
-            // Not in the original, whose screen ended with the power bar: on
-            // a taller one the metal goes on under the bar too, mirrored
-            // from beside it.
-            for y in (POW_Y + POW_HEIGHT)..h {
-                for x in 0..METAL_X {
-                    let at = |x: i32| (y * w + x0 + x) as usize;
-                    if matches!(canvas.pixels[at(x)], 0 | BLACK) {
-                        canvas.pixels[at(x)] = canvas.pixels[at(2 * METAL_X - x)];
+            // Not in the original, whose screen was never taller: a longer
+            // strip repeats the first picture's frame.
+            let more = (self.rows() - MAX_VISIBLE) as i32;
+            for i in 0..=more {
+                let y = SIDE2_Y + i * OBJECT_HEIGHT;
+                let end = if i < more { y + OBJECT_HEIGHT } else { h };
+                canvas.shape(&art.side2, 0, (x0, y), (0, y, w, end), None);
+            }
+            // Below the power bar's art, its plain metal again, from beside
+            // where the bar was.
+            if let Ok(metal) = art.side2.frame(0) {
+                let width = i32::from(art.side2.width());
+                for y in self.power_bottom()..h {
+                    let from = PLAIN_METAL.0 + (y - POW_BOTTOM).rem_euclid(PLAIN_METAL.1);
+                    for x in 0..METAL_X {
+                        let pixel = metal[(from * width + 2 * METAL_X - x) as usize];
+                        canvas.pixels[(y * w + x0 + x) as usize] = pixel;
                     }
                 }
             }
@@ -683,9 +745,9 @@ impl SidebarView {
 
     /// port: POWER.CPP PowerClass::Draw_It
     fn draw_power(&self, art: &SidebarArt, world: &World, canvas: &mut Canvas, x0: i32) {
-        let bottom = POW_Y + POW_HEIGHT - 1;
-        let power = self.power.shown();
-        let drain = self.drain.shown();
+        let bottom = self.power_bottom() - 1;
+        let power = self.power.shown(self.power_room());
+        let drain = self.drain.shown(self.power_room());
         let w = canvas.width;
         let above = (0, 0, w, bottom - power);
         canvas.shape(&art.power_bar, 0, (x0, POW_Y), above, None);
@@ -723,27 +785,30 @@ impl SidebarView {
         let x = x + dx;
         let all = (0, 0, canvas.width, canvas.height);
         let entries = &world.sidebar.columns[column].buildables;
-        if entries.len() < MAX_VISIBLE {
-            canvas.shape(&art.strip, column as u16, (x + 3, y0 - 1), all, None);
+        let visible = self.rows();
+        if entries.len() < visible {
+            // (On the last four rows, if there are more.)
+            let y = y0 - 1 + (visible - MAX_VISIBLE) as i32 * OBJECT_HEIGHT;
+            canvas.shape(&art.strip, column as u16, (x + 3, y), all, None);
         }
         let pressed = |hit| self.pressed == Some(hit);
         let ux = x + BUTTON_SPACING_OFFSET + 1;
-        let uy = y0 + MAX_VISIBLE as i32 * OBJECT_HEIGHT - 1;
+        let uy = y0 + visible as i32 * OBJECT_HEIGHT - 1;
         let up_frame = u16::from(pressed(Hit::Up(column)));
         canvas.shape(&art.up, up_frame, (ux, uy), all, None);
         let down_frame = u16::from(pressed(Hit::Down(column)));
         let dnx = ux + 32 + BUTTON_SPACING_OFFSET - 2;
         canvas.shape(&art.down, down_frame, (dnx, uy), all, None);
         // The pictures' window: from the column's left, under the buttons'
-        // row, four pictures high.
+        // row, as many pictures high as show.
         let window = (
             (canvas.width - SIDEBAR_WIDTH + POW_WIDTH) & !7,
-            SIDE_Y + 1 + TOP_HEIGHT,
+            STRIP_Y,
             canvas.width,
-            SIDE_Y + 1 + TOP_HEIGHT + MAX_VISIBLE as i32 * OBJECT_HEIGHT - 1,
+            STRIP_Y + visible as i32 * OBJECT_HEIGHT - 1,
         );
         let player = world.scenario.player as usize;
-        let rows = MAX_VISIBLE + usize::from(strip.is_scrolling);
+        let rows = visible + usize::from(strip.is_scrolling);
         for i in 0..rows {
             let index = i + strip.top_index;
             let Some(entry) = entries.get(index) else {
@@ -843,8 +908,7 @@ fn columns() -> [(i32, i32); 2] {
     let width = (SIDEBAR_WIDTH - POW_WIDTH) - (STRIP_WIDTH << 1);
     let spacing = width / 3;
     let x0 = SCREEN_W - SIDEBAR_WIDTH + POW_WIDTH + spacing;
-    let y = SIDE_Y + TOP_HEIGHT + 1;
-    [(x0, y), (x0 + STRIP_WIDTH + spacing - 1, y)]
+    [(x0, STRIP_Y), (x0 + STRIP_WIDTH + spacing - 1, STRIP_Y)]
 }
 
 #[cfg(test)]
@@ -892,11 +956,36 @@ mod tests {
 
     #[test]
     fn each_hundred_covers_a_sixth_of_what_is_left() {
-        assert_eq!(power_height(0), 0);
-        assert_eq!(power_height(100), 36);
-        assert_eq!(power_height(150), 36 + 30 / 2);
+        let height = |value| power_height(value, SidebarView::default().power_room());
+        assert_eq!(height(0), 0);
+        assert_eq!(height(100), 36);
+        assert_eq!(height(150), 36 + 30 / 2);
         // The steps get too small to move it before the top.
-        assert_eq!(power_height(100_000), 213);
+        assert_eq!(height(100_000), 213);
+    }
+
+    #[test]
+    fn a_taller_screen_shows_more() {
+        let mut view = SidebarView {
+            active: true,
+            ..SidebarView::default()
+        };
+        let x = columns()[0].0;
+        for (height, rows) in [(0, 4), (400, 4), (447, 4), (448, 5), (540, 6), (720, 10)] {
+            view.set_height(height);
+            assert_eq!(view.rows(), rows, "{height}");
+            let under = STRIP_Y + rows as i32 * 48;
+            assert!(under + SCROLL_HEIGHT <= height.max(400));
+            assert_eq!(view.hit(640, x + 63, under - 2), Hit::Cameo(0, rows - 1));
+            assert_eq!(view.hit(640, x + 5, under + 5), Hit::Up(0));
+        }
+        // The power bar moves there at once, not a pixel a tick.
+        view.power.ai(400, view.power_room());
+        view.set_height(540);
+        let before = view.power.height;
+        assert_eq!(before, power_height(400, 540 - POW_Y - 2));
+        view.set_height(400);
+        assert!(view.power.height < before);
     }
 
     #[test]
@@ -905,16 +994,16 @@ mod tests {
             scroller: 1,
             ..Default::default()
         };
-        strip.ai(6);
+        strip.ai(6, MAX_VISIBLE);
         assert!(strip.is_scrolling && strip.slid == OBJECT_HEIGHT - SCROLL_RATE);
         for _ in 0..5 {
-            strip.ai(6);
+            strip.ai(6, MAX_VISIBLE);
         }
         assert_eq!((strip.top_index, strip.is_scrolling), (1, false));
         // Not past the end: four show, of six.
         strip.scroller = 5;
         for _ in 0..30 {
-            strip.ai(6);
+            strip.ai(6, MAX_VISIBLE);
         }
         assert_eq!(strip.top_index, 2);
         assert_eq!(strip.scroller, 0);

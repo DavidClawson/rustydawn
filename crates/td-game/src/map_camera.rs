@@ -22,7 +22,7 @@ const DEFAULT_ZOOM: usize = 4;
 /// Keyboard pan speed, in screen pixels per second.
 const PAN_SPEED: f32 = 900.0;
 /// Pixel-based scroll (touchpads) per zoom step.
-const SCROLL_PIXELS_PER_STEP: f32 = 40.0;
+pub(crate) const SCROLL_PIXELS_PER_STEP: f32 = 40.0;
 
 pub struct MapCameraPlugin {
     /// The map picture's size in pixels. It is drawn centred on the origin.
@@ -140,18 +140,18 @@ fn spawn_camera(mut commands: Commands, zoom: Res<Zoom>) {
     ));
 }
 
+/// The map's camera, as `marks_camera` sees it.
+type MapCameraParts = (
+    &'static Camera,
+    &'static Projection,
+    &'static mut RenderLayers,
+    Has<crate::lighting::NightLight>,
+);
+
 /// Gives the marks to their own camera at night, and keeps it with the
 /// map's.
 fn marks_camera(
-    map: Single<
-        (
-            &Camera,
-            &Projection,
-            &mut RenderLayers,
-            Has<crate::lighting::NightLight>,
-        ),
-        (With<MapCamera>, Without<MarksCamera>),
-    >,
+    map: Single<MapCameraParts, (With<MapCamera>, Without<MarksCamera>)>,
     marks: Single<(&mut Camera, &mut Projection), With<MarksCamera>>,
 ) {
     let (map, map_projection, mut layers, is_night) = map.into_inner();

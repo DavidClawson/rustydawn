@@ -277,6 +277,10 @@ enum Command {
         /// map at 640×400, with the tab bar and sidebar.
         #[arg(long)]
         screen: Option<PathBuf>,
+        /// For `--screen`: a taller screen than the original's, with longer
+        /// strips on the sidebar.
+        #[arg(long, requires = "screen", default_value_t = 400)]
+        screen_height: i32,
         /// For `--screen`: the map cell at the screen's top-left (kept over
         /// the map); the map's top-left corner if not given.
         #[arg(long, requires = "screen")]
@@ -565,6 +569,7 @@ fn main() -> Result<()> {
             scale,
             unshroud,
             screen,
+            screen_height,
             view,
             cursor,
             mode,
@@ -615,6 +620,7 @@ fn main() -> Result<()> {
                 &log,
                 png.as_deref().map(|p| (p, scale, unshroud)),
                 screen.as_deref().map(|p| run::Screen {
+                    height: screen_height,
                     path: p,
                     view,
                     cursor,

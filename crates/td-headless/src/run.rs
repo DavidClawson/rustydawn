@@ -432,6 +432,8 @@ pub fn run(
 /// What `--screen` saves.
 pub struct Screen<'a> {
     pub path: &'a Path,
+    /// The screen's height, at least the original's.
+    pub height: i32,
     /// The map cell at the screen's top-left.
     pub view: Option<u16>,
     /// Where a waiting building's placement cursor shows.
@@ -452,10 +454,11 @@ fn save_screen(
     screen: &Screen,
 ) -> Result<()> {
     use td_assets::sidebar::{SCREEN_H, SidebarArt, SidebarView};
-    let (w, h) = (640, SCREEN_H);
+    let (w, h) = (640, screen.height.max(SCREEN_H));
     let ui = td_assets::ui::UiArt::load(data)?;
     let sidebar_art = SidebarArt::load(data, world, &art.palette, &ui.strings)?;
     let mut view = SidebarView::new(world);
+    view.set_height(h);
     for _ in 0..240 {
         view.ai(world);
     }

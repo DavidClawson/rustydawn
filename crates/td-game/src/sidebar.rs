@@ -2,7 +2,8 @@
 //! them), their buttons, and putting a finished building down.
 //!
 //! They are laid out as the 1995 game's 640×400 screen, scaled up to fit the
-//! window's height, with the sidebar against the window's right edge; the
+//! window's height, with the sidebar against the window's right edge, its
+//! strips as long as there's room for; the
 //! map shows in the rest, through its own camera.
 //!
 //! - Left click on a picture: build it; resume it if on hold; pick up a
@@ -35,7 +36,7 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{ClearColorConfig, Viewport};
-use bevy::input::mouse::AccumulatedMouseScroll;
+use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PrimaryWindow;
@@ -52,7 +53,7 @@ use td_sim::sidebar::Construction;
 use td_sim::world::World;
 
 use crate::live::{Game, cursor_world, map_pixel};
-use crate::map_camera::{MapCamera, MapView};
+use crate::map_camera::{MapCamera, MapView, SCROLL_PIXELS_PER_STEP};
 use crate::sound::UiSounds;
 
 /// The layer the interface (and the cursor) draw on, seen only by its
@@ -106,6 +107,7 @@ impl Sidebar {
     /// layout stay.
     pub fn reload(&mut self, world: &World, art: SidebarArt, radar_art: RadarArt) {
         self.view = SidebarView::new(world);
+        self.view.set_height(self.size.1);
         self.art = art;
         self.radar_art = radar_art;
         self.tactical = Tactical::default();
@@ -218,6 +220,10 @@ fn layout(
         (size.x / scale).ceil() as i32,
         (size.y / scale).ceil() as i32,
     );
+    if sidebar.view.height() != classic.1 {
+        sidebar.view.set_height(classic.1);
+        sidebar.dirty = true;
+    }
     if classic != sidebar.size || scale != sidebar.scale {
         sidebar.size = classic;
         sidebar.scale = scale;
@@ -256,6 +262,8 @@ fn follow_game(game: Res<Game>, mut sidebar: ResMut<Sidebar>, mut ui_sounds: Res
     let ticks = game.ticks;
     if ticks < sidebar.seen {
         sidebar.view = SidebarView::new(&game.world);
+        let height = sidebar.size.1;
+        sidebar.view.set_height(height);
         sidebar.placing = None;
     } else {
         for _ in sidebar.seen..ticks {
@@ -312,10 +320,9 @@ fn input(
     let hit = sidebar.view.hit(sidebar.size.0, x, y);
     // The wheel scrolls a strip it is over.
     if let Hit::Cameo(column, _) | Hit::Up(column) | Hit::Down(column) = hit {
-        *wheel_left += wheel.delta.y.signum();
-        while wheel_left.abs() >= 1.0 {
-            sidebar.view.scroll(column, *wheel_left > 0.0);
-            *wheel_left -= wheel_left.signum();
+        let steps = wheel_steps(&mut wheel_left, wheel.unit, wheel.delta.y);
+        for _ in 0..steps.abs() {
+            sidebar.view.scroll(column, steps > 0);
         }
     } else {
         *wheel_left = 0.0;
@@ -345,6 +352,18 @@ fn input(
     {
         right_click(&mut sidebar, &mut game, column, slot);
     }
+}
+
+/// How many pictures the wheel has been turned by, up if positive, with what
+/// it was turned before; what's left of a step is kept.
+fn wheel_steps(left: &mut f32, unit: MouseScrollUnit, turned: f32) -> i32 {
+    *left += match unit {
+        MouseScrollUnit::Line => turned,
+        MouseScrollUnit::Pixel => turned / SCROLL_PIXELS_PER_STEP,
+    };
+    let steps = left.trunc();
+    *left -= steps;
+    steps as i32
 }
 
 /// The Repair or Sell button: switches its mode on (the other off), or off.
@@ -649,4 +668,21 @@ fn draw(mut sidebar: ResMut<Sidebar>, game: Res<Game>, mut images: ResMut<Assets
         *image = blank(w as u32, h as u32);
     }
     image.data = Some(rgba);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_still_wheel_scrolls_nothing() {
+        use MouseScrollUnit::{Line, Pixel};
+        let mut left = 0.0;
+        assert!((0..100).all(|_| wheel_steps(&mut left, Line, 0.0) == 0));
+        assert_eq!(wheel_steps(&mut left, Line, -1.0), -1);
+        assert_eq!(wheel_steps(&mut left, Line, 2.0), 2);
+        // A touchpad's small moves add up.
+        let steps: i32 = (0..12).map(|_| wheel_steps(&mut left, Pixel, -10.0)).sum();
+        assert_eq!(steps, -3);
+    }
 }

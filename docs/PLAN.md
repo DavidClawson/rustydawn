@@ -2508,6 +2508,13 @@ are parked in `docs/IDEAS.md` until one is taken up.
     stop to fight what they meet first, and win 15 in 100, not 26.
   - With the option off, 17 games play out as before, and 72 of 73 test maps
     match the DLL for 1,000 ticks.
+- **The sidebar fits the window's height (2026-12-12).** Both strips show as
+  many pictures as there's room for, at least the original's four (six at
+  1080 lines), and the power bar runs down to the bottom
+  (td-assets `sidebar::SidebarView::set_height`). A 640x400 screen is as it
+  was, pixel for pixel. `td-headless run --screen --screen-height` draws one.
+  - Fixed with it: the strips couldn't be scrolled down with the mouse over
+    them, by the arrows or the wheel, since the sidebar was first shown.
 - **A stopped vehicle shows it (2026-12-12).** Selected, it has a whole box in
   red and white stripes instead of white corners, and with nothing else
   selected the cursor over the ground says it can't move. At night the boxes,
