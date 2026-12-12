@@ -280,12 +280,19 @@ pub fn gather(world: &World, map_size: Vec2, seconds: f32, fraction: f32) -> Vec
         );
         world_at(pixel, &world.bounds, map_size)
     };
-    let seen = |coord: Coordinate| world.cells[usize::from(coord_cell(coord))].is_mapped(player);
+    let seen = |coord: Coordinate| {
+        world
+            .cells
+            .get(usize::from(coord_cell(coord)))
+            .is_some_and(|c| c.is_mapped(player))
+    };
     let mut lights = Vec::new();
 
     // Gunfire, explosions and fires.
     for (id, anim) in world.anims.iter() {
-        if anim.is_invisible || anim.delay > 0 {
+        // (One to be deleted may have lost what it was stuck to, and with it
+        // its place on the map.)
+        if anim.is_invisible || anim.delay > 0 || anim.is_to_delete {
             continue;
         }
         let class = anim.class();
@@ -484,5 +491,26 @@ mod tests {
         assert_eq!(lights.len(), 1, "only the fire the player has seen");
         let expected = world_at(Vec2::new(10.5, 10.5) * CELL_PIXELS as f32, &bounds, size);
         assert_eq!(lights[0].at.truncate().truncate(), expected);
+    }
+
+    /// A fire whose tank has just blown up keeps its offset from the tank
+    /// for a tick, which names no cell of the map.
+    #[test]
+    fn a_fire_that_lost_its_tank_gives_no_light() {
+        let bounds = MapBounds {
+            x: 1,
+            y: 1,
+            width: 30,
+            height: 30,
+        };
+        let ini = td_formats::Profile::new(b"[Basic]\r\nPlayer=GoodGuy\r\n");
+        let scenario = ScenarioInfo::new("SCG01EA", &ini);
+        let mut world = World::new(scenario, bounds, Theater::Temperate, 1);
+        let fire = world.create_anim(ANIM_NAPALM1, cell_coord(650), 0, 1);
+        let fire = fire.expect("there is room for it");
+        world.anims[fire].coord = 0xffab_0000;
+        assert!(gather(&world, Vec2::splat(720.0), 0.0, 0.0).is_empty());
+        world.anims[fire].is_to_delete = true;
+        assert!(gather(&world, Vec2::splat(720.0), 0.0, 0.0).is_empty());
     }
 }

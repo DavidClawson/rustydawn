@@ -151,6 +151,9 @@ impl World {
         let center = self.center_coord_of(object);
         let anim = &mut self.anims[id];
         anim.attached = Some(object);
+        if let ObjectRef::Unit(u) = object {
+            self.units[u].is_anim_attached = true;
+        }
         // With something on it, the object spills further: its overlap is
         // marked again, which can reveal it.
         self.mark_overlap_down(object);
@@ -160,13 +163,17 @@ impl World {
     }
 
     /// Whether any animation is stuck to the object (C++ `IsAnimAttached`,
-    /// which `Attach_To` sets and the last one's destructor clears).
+    /// which `Attach_To` sets and the last one's destructor clears). A unit
+    /// being destroyed still says so after [`World::anim_detach`]: the blast
+    /// of a flame tank, which hits the dying tank too, starts no new smoke.
     pub(crate) fn has_anim_attached(&self, object: ObjectRef) -> bool {
-        self.anims.values().any(|a| a.attached == Some(object))
+        matches!(object, ObjectRef::Unit(u) if self.units[u].is_anim_attached)
+            || self.anims.values().any(|a| a.attached == Some(object))
     }
 
     /// The object the animation is stuck to is going: the animation leaves the
-    /// map, and is removed at its next turn.
+    /// map, and is removed at its next turn. Until then its coordinate is
+    /// still its offset from the object: no place on the map.
     ///
     /// port: ANIM.CPP AnimClass::Detach
     pub(crate) fn anim_detach(&mut self, id: usize) {
@@ -510,6 +517,9 @@ impl World {
             if !others {
                 if let ObjectRef::Terrain(t) = on {
                     self.terrain_fire_out(t);
+                }
+                if let ObjectRef::Unit(u) = on {
+                    self.units[u].is_anim_attached = false;
                 }
                 self.mark_overlap_down(on);
             }

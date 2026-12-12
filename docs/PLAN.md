@@ -2357,3 +2357,12 @@ are parked in `docs/IDEAS.md` until one is taken up.
   each one looking at the middle of the map. The original puts its view's
   top-left corner at waypoint 26 (DISPLAY.CPP Read_INI), kept on the map;
   td-game's window has the same middle as that 20×16-cell view.
+- **Smoking tanks that blow up (2026-12-11),** found by a tank battle made
+  in the editor (`TANKFIGHT.INI`, now a test map; the same as the real game for
+  3,000 ticks):
+  - A unit keeps `IsAnimAttached` while it is being destroyed, after its
+    smoke has let go (AnimClass::Detach doesn't clear it). A flame tank's
+    blast hits the dying tank too, and must start no new smoke.
+  - Smoke or fire that has let go keeps its offset as its coordinate until
+    its next turn. Night lighting looked that up as a cell and crashed;
+    it and the fog's check now take such a place as not on the map.

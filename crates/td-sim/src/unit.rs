@@ -78,6 +78,10 @@ pub struct Unit {
     pub radio: Option<ObjectRef>,
     /// Held in place by its radio contact while docking (C++ `IsTethered`).
     pub is_tethered: bool,
+    /// Has an animation stuck to it, smoke or fire; still set while it is
+    /// being destroyed, after they have let go (C++ `IsAnimAttached`).
+    #[serde(default)]
+    pub is_anim_attached: bool,
     /// Not in the original: the tick its next flare is ready (see
     /// [`crate::flare`]).
     #[serde(default)]
@@ -137,6 +141,7 @@ impl Unit {
             drive: Drive::default(),
             radio: None,
             is_tethered: false,
+            is_anim_attached: false,
             flare_ready: 0,
             is_returning: false,
             is_in_limbo: false,

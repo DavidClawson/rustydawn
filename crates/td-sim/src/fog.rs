@@ -50,7 +50,7 @@
 //! With none of these on (the default), none of this runs, and the game is
 //! exactly the original's.
 
-use crate::coord::coord_cell;
+use crate::coord::{Coordinate, coord_cell};
 use crate::layer::ObjectRef;
 use crate::map::{CellNumber, MAP_CELL_TOTAL};
 use crate::shroud::{RADIUS_COUNT, RADIUS_OFFSET, cell_distance};
@@ -193,12 +193,18 @@ impl World {
         match object {
             ObjectRef::Terrain(_) => true,
             ObjectRef::Building(i) => self.building_in_sight(i),
-            ObjectRef::Anim(i) => self.cells[usize::from(coord_cell(self.anim_center_coord(i)))]
-                .is_visible(self.scenario.player),
-            ObjectRef::Bullet(i) => self.cells[usize::from(coord_cell(self.bullets[i].coord))]
-                .is_visible(self.scenario.player),
+            // (An animation whose object has just gone is nowhere on the map.)
+            ObjectRef::Anim(i) => self.ground_mapped(self.anim_center_coord(i)),
+            ObjectRef::Bullet(i) => self.ground_mapped(self.bullets[i].coord),
             _ => self.sees(coord_cell(self.center_coord_of(object))),
         }
+    }
+
+    /// The player has mapped the ground at the coordinate; false off the map.
+    fn ground_mapped(&self, coord: Coordinate) -> bool {
+        self.cells
+            .get(usize::from(coord_cell(coord)))
+            .is_some_and(|c| c.is_visible(self.scenario.player))
     }
 
     /// The cells the building stands on.
