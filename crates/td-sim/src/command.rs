@@ -123,6 +123,8 @@ pub enum Event {
         target: Option<Target>,
         destination: Option<Target>,
     },
+    /// Go there and fight what's met on the way (not in the original).
+    March { whom: ObjectRef, cell: CellNumber },
     /// Stop and go idle (`IDLE`).
     Idle(ObjectRef),
     /// Get out of the way (`SCATTER`).
@@ -508,6 +510,7 @@ impl World {
                 {
                     self.infantry[i].rocketeer.watch = None;
                 }
+                self.end_march(whom);
                 self.assign_mission(whom, mission);
                 // What it is ordered to: the target, or else the destination.
                 let refinery = match target.or(destination) {
@@ -537,10 +540,22 @@ impl World {
                     self.assign_destination(whom, destination);
                 }
             }
+            Event::March { whom, cell } => {
+                if !self.can_march(whom) || self.is_tethered(whom) {
+                    return;
+                }
+                self.transmit(whom, crate::harvest::Radio::OverOut, None);
+                self.leave_team(whom);
+                if let ObjectRef::Infantry(i) = whom {
+                    self.infantry[i].rocketeer.watch = None;
+                }
+                self.start_march(whom, cell);
+            }
             Event::Idle(whom) => {
                 if !self.exists(whom) || self.in_limbo(whom) || self.is_tethered(whom) {
                     return;
                 }
+                self.end_march(whom);
                 self.assign_destination(whom, None);
                 self.assign_target(whom, None);
                 if let ObjectRef::Infantry(i) = whom {

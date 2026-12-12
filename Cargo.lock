@@ -5220,6 +5220,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "td-brains"
+version = "0.1.0"
+dependencies = [
+ "td-sim",
+]
+
+[[package]]
 name = "td-data"
 version = "0.1.0"
 dependencies = [
@@ -5256,6 +5263,7 @@ dependencies = [
  "clap",
  "png",
  "td-assets",
+ "td-brains",
  "td-data",
  "td-formats",
  "td-sim",

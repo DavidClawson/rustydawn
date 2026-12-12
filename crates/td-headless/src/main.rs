@@ -4,6 +4,7 @@
 //! scenarios headless in the oracle's output format (tools/oracle).
 
 mod bench;
+mod brains;
 mod movie;
 mod run;
 mod score;
@@ -241,6 +242,32 @@ enum Command {
         #[arg(long)]
         suppression: bool,
         /// Save every battle's figures here too, as a table (CSV).
+        #[arg(long)]
+        csv: Option<PathBuf>,
+    },
+    /// A tournament of the computer's commanders ("brains"): each against
+    /// each, with the same forces, taking turns at either side. Prints who
+    /// wins, against whom, and with what.
+    Brains {
+        /// Only these, e.g. `Hunt,Flank`.
+        #[arg(value_delimiter = ',')]
+        names: Vec<String>,
+        /// How many times to fight each battle (in eights).
+        #[arg(long, default_value_t = 32)]
+        battles: usize,
+        /// Cells between the two sides at the start.
+        #[arg(long, default_value_t = 30)]
+        apart: i32,
+        /// Fight at night (with the fog).
+        #[arg(long)]
+        night: bool,
+        /// Fight with long guns (and long sight).
+        #[arg(long)]
+        long_guns: bool,
+        /// Fight with suppression.
+        #[arg(long)]
+        suppression: bool,
+        /// Save every pairing's figures here too, as a table (CSV).
         #[arg(long)]
         csv: Option<PathBuf>,
     },
@@ -550,6 +577,32 @@ fn main() -> Result<()> {
                     rules: td_sim::fog::Rules {
                         night,
                         long_sight,
+                        long_guns,
+                        suppression,
+                        ..Default::default()
+                    },
+                    csv: csv.as_deref(),
+                },
+            )
+        }
+        Command::Brains {
+            names,
+            battles,
+            apart,
+            night,
+            long_guns,
+            suppression,
+            csv,
+        } => {
+            let mut data = open_data(cli.data)?;
+            brains::run(
+                &mut data,
+                &brains::Options {
+                    names: &names,
+                    battles,
+                    apart,
+                    rules: td_sim::fog::Rules {
+                        night,
                         long_guns,
                         suppression,
                         ..Default::default()

@@ -89,6 +89,10 @@ pub struct Foot {
     /// An MCV turning to unfold, which it does once turned (C++
     /// `IsDeploying`).
     pub is_deploying: bool,
+    /// Where it was told to go, fighting on the way (not in the original:
+    /// see [`crate::march`]).
+    #[serde(default)]
+    pub march: Option<CellNumber>,
 }
 
 impl Foot {
@@ -113,6 +117,7 @@ impl Foot {
             is_initiated: false,
             is_unloading: false,
             is_deploying: false,
+            march: None,
         }
     }
 }

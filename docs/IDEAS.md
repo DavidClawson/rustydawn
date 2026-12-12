@@ -176,3 +176,18 @@ patrols, better pathfinding, AI fixes.
   - Then learning: tuning the rules' numbers by playing thousands of games,
     before anything like a neural network.
 - The original's computer stays the default.
+- **Started** (2026-12-12): `crates/td-brains` has seven commanders, who get a
+  report of what their side knows and give orders as a player would; attack-move
+  is in the simulation (`td_sim::march`; no key in td-game yet); and
+  `td-headless brains` plays a tournament. First findings, 32 battles of each
+  on open ground:
+  - By the 1995 rules, staying together wins (60 points in a hundred), and the
+    original computer's order, everyone hunting alone, comes last (37).
+  - Standing and letting them come does well at night (56).
+  - Going round the side loses everywhere by day (36 to 41): it splits the
+    force, and the rules give nothing for a shot from the side or behind.
+  - An Abrams beats everything at its price, whoever commands.
+- **Realistic tank gunnery,** tried by changing one number in Long Guns: with
+  85 hits in a hundred at full reach instead of 35, battles of armour get
+  longer, not shorter (78 to 127 seconds), as tanks stop further out, where a
+  hit does less. Rocket soldiers then beat the Abrams at its price.

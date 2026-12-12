@@ -26,6 +26,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::{Context, Result, bail};
 use td_assets::GameData;
 use td_assets::scenario_map::TheaterArt;
+use td_brains::{Brain, Doctrine};
 use td_data::{INFANTRY, UNITS};
 use td_formats::Profile;
 use td_sim::fog::Rules;
@@ -33,7 +34,7 @@ use td_sim::house::House;
 use td_sim::world::World;
 
 /// The ways one layout is fought.
-const WAYS: usize = 4;
+pub(crate) const WAYS: usize = 4;
 
 /// Ticks in a second, at the original's usual speed.
 const SECOND: u32 = 15;
@@ -41,7 +42,7 @@ const SECOND: u32 = 15;
 /// A battle with no winner by then has none: five minutes.
 const LIMIT: u32 = 5 * 60 * SECOND;
 
-/// Cells between the two front lines.
+/// Cells between the two front lines, unless a battle has its own.
 const APART: i32 = 16;
 
 /// What fights in the duels: its name in the data, and for people.
@@ -69,23 +70,27 @@ const FIGHTERS: [(&str, &str); 20] = [
     ("MSAM", "MLRS"),
 ];
 
-type Force = Vec<(&'static str, usize)>;
+pub(crate) type Force = Vec<(&'static str, usize)>;
 
 /// What a side does.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Order {
+pub(crate) enum Order {
     Attack,
     Hold,
 }
 
-struct Battle {
-    name: String,
-    forces: [Force; 2],
-    orders: [Order; 2],
+pub(crate) struct Battle {
+    pub name: String,
+    pub forces: [Force; 2],
+    pub orders: [Order; 2],
+    /// Who commands each, if anyone does: without, they do as ordered.
+    pub brains: [Option<Doctrine>; 2],
+    /// Cells between the two front lines.
+    pub apart: i32,
 }
 
-/// Standard battles of mixed forces, of about the same cost.
-fn mixed() -> Vec<Battle> {
+/// The standard forces, GDI's and Nod's, of about the same cost.
+pub(crate) fn matches() -> Vec<(&'static str, [Force; 2])> {
     type Units = &'static [(&'static str, usize)];
     let battles: [(&str, Units, Units); 8] = [
         (
@@ -129,18 +134,28 @@ fn mixed() -> Vec<Battle> {
             &[("BGGY", 2), ("E1", 7), ("E3", 3)],
         ),
     ];
+    battles
+        .into_iter()
+        .map(|(name, gdi, nod)| (name, [gdi.to_vec(), nod.to_vec()]))
+        .collect()
+}
+
+/// Standard battles of mixed forces.
+fn mixed() -> Vec<Battle> {
     let orders = [
         ("", [Order::Attack, Order::Attack]),
         (", GDI holds", [Order::Hold, Order::Attack]),
         (", Nod holds", [Order::Attack, Order::Hold]),
     ];
     let mut all = Vec::new();
-    for (name, gdi, nod) in battles {
+    for (name, forces) in matches() {
         for (how, orders) in orders {
             all.push(Battle {
                 name: format!("{name}{how}"),
-                forces: [gdi.to_vec(), nod.to_vec()],
+                forces: forces.clone(),
                 orders,
+                brains: [None; 2],
+                apart: APART,
             });
         }
     }
@@ -263,11 +278,11 @@ fn layout(force: &Force, dice: &mut Dice) -> Vec<(&'static str, i32, i32, usize)
 
 /// How a battle went, as force 0 and force 1 (whoever they fought as).
 #[derive(Clone, Copy)]
-struct Outcome {
-    winner: Option<usize>,
-    seconds: u32,
+pub(crate) struct Outcome {
+    pub winner: Option<usize>,
+    pub seconds: u32,
     /// What's left of each, by cost and health, in percent.
-    left: [f64; 2],
+    pub left: [f64; 2],
     way: Way,
 }
 
@@ -304,9 +319,9 @@ fn map(battle: &Battle, way: Way, dark: bool, dice: &mut Dice) -> String {
         };
         for &(name, back, row, spot) in &places[f] {
             let (x, facing) = if f == way.west {
-                (32 - APART / 2 - back, 64)
+                (32 - battle.apart / 2 - back, 64)
             } else {
-                (32 + APART / 2 + back, 192)
+                (32 + battle.apart / 2 + back, 192)
             };
             let cell = row * 64 + x;
             if is_soldier(name) {
@@ -414,11 +429,28 @@ fn fight(battle: &Battle, k: usize, rules: Rules, art: &TheaterArt) -> Result<Ou
     if came != meant {
         bail!("{}: {came:?} of {meant:?} came to fight", battle.name);
     }
+    // Each commander knows which end of the map the enemy starts at.
+    let mut brains: Vec<(House, Brain)> = Vec::new();
+    for f in [way.first, 1 - way.first] {
+        if let Some(doctrine) = battle.brains[f] {
+            let house = if f == way.gdi {
+                House::Good
+            } else {
+                House::Bad
+            };
+            let side = if f == way.west { 1 } else { -1 };
+            let goal = (32 + side * battle.apart / 2, 32);
+            brains.push((house, Brain::new(doctrine, goal)));
+        }
+    }
     let mut ticks = 0;
     let standing = |alive: &[Fighter]| [0, 1].map(|f| alive.iter().any(|a| a.force == f));
     while ticks < LIMIT && standing(&alive) == [true, true] {
         // (Each tick: crews climb out of wrecks.)
         discover_all(&mut world);
+        for (house, brain) in &mut brains {
+            brain.command(&mut world, *house);
+        }
         world.tick(&[]);
         world.take_sounds();
         ticks += 1;
@@ -446,7 +478,7 @@ fn fight(battle: &Battle, k: usize, rules: Rules, art: &TheaterArt) -> Result<Ou
 }
 
 /// Fights every battle `times` times, on every core.
-fn fight_all(
+pub(crate) fn fight_all(
     battles: &[Battle],
     times: usize,
     rules: Rules,
@@ -485,7 +517,7 @@ fn fight_all(
 
 /// Of a hundred battles, how many force 0 wins, one without a winner
 /// counting as half.
-fn score(outcomes: &[Outcome]) -> f64 {
+pub(crate) fn score(outcomes: &[Outcome]) -> f64 {
     let points: f64 = outcomes
         .iter()
         .map(|o| match o.winner {
@@ -497,7 +529,7 @@ fn score(outcomes: &[Outcome]) -> f64 {
     100.0 * points / outcomes.len().max(1) as f64
 }
 
-fn mean(values: impl Iterator<Item = f64>) -> f64 {
+pub(crate) fn mean(values: impl Iterator<Item = f64>) -> f64 {
     let (sum, n) = values.fold((0.0, 0.0), |(s, n), v| (s + v, n + 1.0));
     if n > 0.0 { sum / n } else { 0.0 }
 }
@@ -632,6 +664,8 @@ fn duels(
                 name: format!("{} v {}", label(a), label(b)),
                 forces: [vec![(a, na)], vec![(b, nb)]],
                 orders: [Order::Attack; 2],
+                brains: [None; 2],
+                apart: APART,
             });
         }
     }
@@ -720,6 +754,8 @@ fn fairness(
                 name: format!("{} v itself", label(n)),
                 forces: [force.clone(), force],
                 orders: [Order::Attack; 2],
+                brains: [None; 2],
+                apart: APART,
             }
         })
         .collect();

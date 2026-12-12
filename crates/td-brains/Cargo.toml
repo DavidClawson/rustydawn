@@ -1,0 +1,13 @@
+[package]
+name = "td-brains"
+description = "Commanders for the computer: they get a report of what their side knows, and give orders as a player would."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+td-sim.workspace = true
+
+[lints]
+workspace = true

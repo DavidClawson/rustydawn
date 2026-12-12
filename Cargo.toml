@@ -8,6 +8,7 @@ default-members = [
     "crates/td-formats",
     "crates/td-data",
     "crates/td-sim",
+    "crates/td-brains",
     "crates/td-headless",
     "crates/td-assets",
 ]
@@ -22,6 +23,7 @@ publish = false
 td-formats = { path = "crates/td-formats" }
 td-data = { path = "crates/td-data" }
 td-sim = { path = "crates/td-sim" }
+td-brains = { path = "crates/td-brains" }
 td-assets = { path = "crates/td-assets" }
 thiserror = "2"
 anyhow = "1"
