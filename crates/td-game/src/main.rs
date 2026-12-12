@@ -449,7 +449,12 @@ fn edit_map(cli: &Cli, file: PathBuf, prefs: prefs::Prefs) -> Result<()> {
     let b = game.world.bounds;
     let recording = cli.screenshot.is_some() || cli.frames.is_some();
     let kept = (!recording).then(window_state::WindowState::load).flatten();
-    let mut window = Window { title, ..default() };
+    let mut window = Window {
+        title,
+        // (What a Linux desktop knows its launcher's icon by.)
+        name: Some("rustydawn".into()),
+        ..default()
+    };
     if let Some(kept) = &kept {
         window.resolution = (kept.width, kept.height).into();
     }
@@ -649,7 +654,12 @@ fn run(mut cli: Cli, boxes: bool) -> Result<()> {
     let shots = video::parse_shots(&cli.video_path, cli.zoom.unwrap_or(2.0), whole)
         .map_err(|e| anyhow::anyhow!("--video-path {e}"))?;
     let kept = (!recording).then(window_state::WindowState::load).flatten();
-    let mut window = Window { title, ..default() };
+    let mut window = Window {
+        title,
+        // (What a Linux desktop knows its launcher's icon by.)
+        name: Some("rustydawn".into()),
+        ..default()
+    };
     let mut cursor_options = bevy::window::CursorOptions::default();
     if let Some(kept) = kept {
         window.resolution = (kept.width, kept.height).into();
