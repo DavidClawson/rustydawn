@@ -3,6 +3,7 @@
 //! Inspecting the file formats in your own copy of the game, and running
 //! scenarios headless in the oracle's output format (tools/oracle).
 
+mod bench;
 mod movie;
 mod run;
 mod score;
@@ -198,6 +199,50 @@ enum Command {
         /// Clicks, `TICK:X,Y` on the 640×400 screen.
         #[arg(long = "click")]
         clicks: Vec<String>,
+    },
+    /// Fight benchmark battles, the computer against itself, and print who
+    /// wins: every unit against every other at the same cost, standard mixed
+    /// battles, and each unit against its like. All of them, if none is
+    /// picked.
+    Bench {
+        /// Every unit against every other, at the same cost.
+        #[arg(long)]
+        duels: bool,
+        /// Standard battles of mixed forces.
+        #[arg(long)]
+        mixed: bool,
+        /// Each unit against its like: whether the house, the side of the
+        /// map or the order on the map decides it.
+        #[arg(long)]
+        fair: bool,
+        /// How many times to fight each battle (in eights).
+        #[arg(long, default_value_t = 96)]
+        battles: usize,
+        /// The most a side costs in the duels.
+        #[arg(long, default_value_t = 6000)]
+        budget: u32,
+        /// Only these units in the duels, e.g. `LTNK,MTNK,ABRAMS`.
+        #[arg(long, value_delimiter = ',')]
+        units: Vec<String>,
+        /// Try out a price, e.g. `ABRAMS=1800` (as often as wanted).
+        #[arg(long = "price")]
+        prices: Vec<String>,
+        /// Fight at night (with the fog). GDI's side is then the player's,
+        /// the only way for each side to have a sight of its own.
+        #[arg(long)]
+        night: bool,
+        /// Fight with long sight.
+        #[arg(long)]
+        long_sight: bool,
+        /// Fight with long guns (and long sight).
+        #[arg(long)]
+        long_guns: bool,
+        /// Fight with suppression.
+        #[arg(long)]
+        suppression: bool,
+        /// Save every battle's figures here too, as a table (CSV).
+        #[arg(long)]
+        csv: Option<PathBuf>,
     },
     /// Play a scenario headless, printing its state each tick in the oracle
     /// driver's format (tools/oracle), e.g. `run SCG01EA 100 --objects`.
@@ -471,6 +516,43 @@ fn main() -> Result<()> {
                     Ok(())
                 }
             }
+        }
+        Command::Bench {
+            duels,
+            mixed,
+            fair,
+            battles,
+            budget,
+            units,
+            prices,
+            night,
+            long_sight,
+            long_guns,
+            suppression,
+            csv,
+        } => {
+            let mut data = open_data(cli.data)?;
+            let all = !(duels || mixed || fair);
+            bench::run(
+                &mut data,
+                &bench::Options {
+                    duels: duels || all,
+                    mixed: mixed || all,
+                    fair: fair || all,
+                    battles,
+                    budget,
+                    units: &units,
+                    prices: &prices,
+                    rules: td_sim::fog::Rules {
+                        night,
+                        long_sight,
+                        long_guns,
+                        suppression,
+                        ..Default::default()
+                    },
+                    csv: csv.as_deref(),
+                },
+            )
         }
         Command::Run {
             scenario,

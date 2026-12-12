@@ -93,6 +93,9 @@ up. It brings the long sight with it.
 own (in [`expansion/`](expansion/README.md)): so far the Abrams, which GDI can
 build from mission 9, with a machine gun beside its main gun for soldiers. The
 map editor has it too, and a map made with it has it either way.
+`td-headless bench` fights thousands of battles without graphics, the
+computer against itself, and prints which units are worth their price (with
+`--long-guns` or `--night` too, and `--help` for the rest).
 [`missions/`](missions/README.md) has new missions: `td-game
 missions/NIGHTWATCH.INI`.
 These and the night look can also be switched in the game: Options, then

@@ -2459,6 +2459,33 @@ are parked in `docs/IDEAS.md` until one is taken up.
     for 3,000, and 67 of 71 campaign maps for 1,000. The other four
     (SCB11EA, SCG12EA, SCG41EA, SCJ01EA) part at the same ticks as in
     3bf978d, from before the first of the extras' rules.
+- **Benchmark battles (2026-12-11):** `td-headless bench` (`bench`): every
+  unit against every other at the same cost, seven standard mixed battles
+  (both attacking, and either holding), and each unit against its like. About
+  18,000 battles in ten seconds on twelve cores.
+  - Both sides are the computer's, the player a bystander. In a campaign the
+    computer goes only for what the player has or has discovered, so the
+    benchmark marks everything discovered; without that the two sides ignore
+    each other. At night only the player's side and the rest have a sight of
+    their own, so there GDI is the player's.
+  - Each layout is fought with the sides of the map and the order in the map's
+    lists swapped. It matters: of two equal forces of riflemen the one listed
+    first wins 5 in 100, and Nod bikes do better from the west (not looked
+    into).
+  - It measures head-on fights on open ground, all sent to hunt: not speed,
+    scouting, sieges, or what stealth is for.
+  - The Abrams: nothing beats it at its price, in any setting (the original's
+    medium tank is next). Against tanks it would be even at about $1,300.
+    Against soldiers no price up to $2,400 makes it lose.
+  - `--price ABRAMS=1600` tries out a price; `--csv` saves every figure.
+- **A crash (2026-12-11),** found by the benchmark: a vehicle blows up and
+  kills whoever shot it, while others in the same blast have yet to react to
+  him. In the original a freed object can still be read; here units, soldiers
+  and buildings were gone at once (`Heap::retire` now, as for aircraft). Nine
+  such fights match the DLL to 200 ticks past where it stopped; one is kept as
+  `BACKFIRE.INI`.
+  - Not looked into: among those fights, one with five GDI `ARTY` three to five
+    cells from five flamethrowers parts at tick 3. Ours fires one shell more.
 - **Videos (2026-12-11):** `--video` (td-game `video`) drives the game's
   clock itself, a sixtieth of a second for each picture, so a slow computer
   makes the same film.
