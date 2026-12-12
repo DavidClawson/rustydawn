@@ -64,6 +64,11 @@ zooms the map from 0.5× to 4×, and the arrow keys, a right-button drag or the
 screen's edge move around it. The first time, the window opens maximized;
 after that it opens as you left it, at the zoom you left it.
 
+A left click selects, moves and attacks, and a right click deselects. With
+soldiers selected, a click on a transport sends them aboard; with only the
+transport selected, a click on it lets them out. With nothing selected, a
+click on an enemy shows its health.
+
 `--video FILE.mp4` records a film of a game played from a command log
 (`--commands`), 1920×1080 at 60 pictures a second with the game's sounds and no
 music; `--video-path` moves the camera, zooms and cuts (`--help` says how). It

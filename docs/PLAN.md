@@ -2508,6 +2508,21 @@ are parked in `docs/IDEAS.md` until one is taken up.
     stop to fight what they meet first, and win 15 in 100, not 26.
   - With the option off, 17 games play out as before, and 72 of 73 test maps
     match the DLL for 1,000 ticks.
+- **Clicks as in 1995 (2026-12-12),** found by playing. td-game took every
+  click on something of the player's as "select it", so soldiers couldn't be
+  sent aboard a transport with the mouse (nor a harvester to a refinery),
+  though the cursor said so. Command logs, which give the order itself, never
+  showed it.
+  - What a left click does is now td-sim's `World::left_click`, tested with
+    clicks on the map: board or dock if that's what the cursor shows, else
+    select; attack; or order.
+  - With nothing selected, or nothing that can act on it, a click on someone
+    else's unit or building shows its box and health bar (DISPLAY.CPP
+    Mouse_Left_Release). The original selects it; here the selection stays the
+    player's alone and td-game keeps what's looked at (`Game::looked_at`)
+    until it's gone or out of sight.
+  - A right click empties the selection (Mouse_Right_Press). A right-button
+    drag still moves the map.
 - **Two armoured trucks (2026-12-12),** MRAPs, with New Units (td-data
   `expansion`): GDI's, from mission 7, with a barracks.
   - 240 strength, armoured as a tank, slower than the Humvee and the APC. On

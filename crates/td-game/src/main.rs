@@ -49,7 +49,7 @@ mod window_state;
 #[derive(Parser)]
 #[command(
     version,
-    about = "rustydawn: starts at the title and main menu, or plays the scenario named; then the campaign's next missions (Escape skips a movie; OK starts a mission after its briefing; the Options tab, Space or Escape open the Options menu (save, load, restart, abort, game controls); left click selects and moves; the sidebar: left click builds, right click holds or cancels, Tab puts it away; the radar: left click looks there or sends the selection, right click or Map zooms; Repair or Sell, then a left click on a building (or wall) repairs or sells it, right click to stop; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
+    about = "rustydawn: starts at the title and main menu, or plays the scenario named; then the campaign's next missions (Escape skips a movie; OK starts a mission after its briefing; the Options tab, Space or Escape open the Options menu (save, load, restart, abort, game controls); left click selects, moves, attacks, and shows an enemy's health when nothing is selected; right click deselects; the sidebar: left click builds, right click holds or cancels, Tab puts it away; the radar: left click looks there or sends the selection, right click or Map zooms; Repair or Sell, then a left click on a building (or wall) repairs or sells it, right click to stop; P pauses; M mutes; pan with the mouse at the window's edge, the arrow keys, WASD or a right-button drag; zoom with the mouse wheel or +/-; [ and ] change the game speed)"
 )]
 struct Cli {
     /// Scenario to play, e.g. SCG01EA (GDI mission 1) or SCB05EA, or a path to
@@ -323,6 +323,7 @@ fn load(cli: &Cli, prefs: &prefs::Prefs) -> Result<Loaded> {
         ticks: 0,
         paused: false,
         speed: prefs.settings.game_speed,
+        looked_at: None,
         dirty: false,
         briefing: mission.briefing,
         movies: mission.movies,

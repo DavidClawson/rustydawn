@@ -576,7 +576,7 @@ pub fn render_view(map: &World, art: &TheaterArt, viewer: Option<House>) -> Page
             page.draw_cell(map, art, i);
         }
     }
-    for item in scene(map, art) {
+    for item in scene(map, art, None) {
         page.draw(art, &item.draw);
     }
     if let Some(house) = viewer {
@@ -657,7 +657,10 @@ pub struct Item {
 /// ground), then the top (projectiles and aircraft in flight), each
 /// selected object's box right after it. A full redraw draws these over
 /// the ground; a renderer of its own can place them in this order.
-pub fn scene(map: &World, art: &TheaterArt) -> Vec<Item> {
+///
+/// `looked_at` is someone else's object that the player clicked (see
+/// `World::left_click`): it gets a box too.
+pub fn scene(map: &World, art: &TheaterArt, looked_at: Option<ObjectRef>) -> Vec<Item> {
     let mut items = Vec::new();
     let ground = map.layer.iter().map(|entry| entry.object);
     for object in ground
@@ -672,7 +675,7 @@ pub fn scene(map: &World, art: &TheaterArt) -> Vec<Item> {
         }
         let mut push = |draw| items.push(Item { object, draw });
         object_draws(map, art, object, &mut push);
-        if map.selection.contains(&object) {
+        if map.selection.contains(&object) || looked_at == Some(object) {
             selected_draws(map, art, object, &mut push);
         }
     }
@@ -955,9 +958,11 @@ fn selected_draws(map: &World, art: &TheaterArt, object: ObjectRef, push: &mut i
     push(line(x + lx, y + ly, x + lx, y + ly - dy, WHITE));
     push(line(x - lx, y + ly, x - lx + dx, y + ly, WHITE));
     push(line(x - lx, y + ly, x - lx, y + ly - dy, WHITE));
-    // Only the player's own (and allies') are selected, so the pips always
-    // show.
-    if let Some(shape) = art.object(Art::Pips) {
+    // What an enemy carries stays hidden.
+    let player = map.scenario.player;
+    if map.is_ally(player, map.owner_of(object))
+        && let Some(shape) = art.object(Art::Pips)
+    {
         let (w, h) = (i32::from(shape.width()), i32::from(shape.height()));
         for (index, frame) in pips(map, object).into_iter().enumerate() {
             push(Draw::Shape {

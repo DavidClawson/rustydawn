@@ -6,6 +6,7 @@
 //! DisplayClass::Mouse_Left_Release; MAP.CPP MapClass::Close_Object; each
 //! type's What_Action and Active_Click_With (OBJECT)
 
+use crate::command::Command;
 use crate::coord::{Coordinate, coord_add, coord_cell, distance, pixel_to_lepton, xy_coord};
 use crate::layer::ObjectRef;
 use crate::map::CellNumber;
@@ -99,14 +100,94 @@ pub(crate) enum Subject {
     Object(ObjectRef),
 }
 
+/// What a left click on the map comes to, for the interface.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LeftClick {
+    pub orders: Vec<Command>,
+    /// Someone else's object, clicked to look at: it gets the box and the
+    /// health bar. (The original selects it like the player's own. Here the
+    /// selection is the player's alone, so it's up to the interface.)
+    pub look_at: Option<ObjectRef>,
+}
+
 impl World {
+    /// What the player's left click at `coord` does: selects what's theirs
+    /// (adding it with `shift`), unless those selected would get into it;
+    /// with nothing selected, or nothing that could act on it, looks at what
+    /// isn't; and else is an order.
+    ///
+    /// port: DISPLAY.CPP DisplayClass::Mouse_Left_Release
+    pub fn left_click(&mut self, coord: Coordinate, shift: bool) -> LeftClick {
+        let (_, object, _) = self.under(coord);
+        let nothing = self.selection.is_empty();
+        let Some(object) = object else {
+            let go = (!nothing).then(|| Command::Move(coord_cell(coord)));
+            return LeftClick {
+                orders: go.into_iter().collect(),
+                look_at: None,
+            };
+        };
+        let cursor = self.hover(coord, false);
+        let player = self.scenario.player;
+        let clear = (!nothing && !shift).then_some(Command::ClearSelection);
+        if self.owner_of(object) == Some(player) {
+            let orders = if shift || (self.selection != [object] && cursor != Cursor::Enter) {
+                let clear = (!shift).then_some(Command::ClearSelection);
+                clear.into_iter().chain([Command::Select(object)]).collect()
+            } else {
+                vec![Command::Click(object)]
+            };
+            return LeftClick {
+                orders,
+                look_at: None,
+            };
+        }
+        let cannot_act = matches!(cursor, Cursor::CanSelect | Cursor::Normal);
+        if (nothing || cannot_act) && self.can_look_at(object) {
+            return LeftClick {
+                orders: clear.into_iter().collect(),
+                look_at: Some(object),
+            };
+        }
+        LeftClick {
+            orders: vec![Command::Click(object)],
+            look_at: None,
+        }
+    }
+
+    /// Whether the object is someone else's that the player can see, to look
+    /// at: a soldier, a vehicle, a building or an aircraft.
+    pub fn can_look_at(&self, object: ObjectRef) -> bool {
+        let player = self.scenario.player;
+        let is_kind = matches!(
+            object,
+            ObjectRef::Infantry(_)
+                | ObjectRef::Unit(_)
+                | ObjectRef::Building(_)
+                | ObjectRef::Aircraft(_)
+        );
+        if !is_kind
+            || !self.exists(object)
+            || self.strength_of(object) <= 0
+            || self.owner_of(object) == Some(player)
+        {
+            return false;
+        }
+        let cell = coord_cell(self.center_coord_of(object));
+        self.is_selectable(object)
+            && !self.is_cloaked(object, player)
+            && self.player_knows(object)
+            && self.cells[usize::from(cell)].is_visible(player)
+    }
+
     /// A left click on the map at `coord`. The object nearest the click, if
     /// the player can see the cell, is what was clicked on; otherwise the
     /// cell. With nothing selected, a click on one of the player's objects
     /// selects it.
     ///
-    /// Not ported yet: selecting another house's object by clicking it,
-    /// and the keyboard modifiers but Ctrl ([`World::force_fire_at`]).
+    /// Not here: selecting another house's object by clicking it (see
+    /// [`World::left_click`]). Not ported yet: the keyboard modifiers but
+    /// Ctrl ([`World::force_fire_at`]).
     ///
     /// port: DISPLAY.CPP TacticalClass::Command_Object, DisplayClass::Mouse_Left_Release
     pub(crate) fn click(&mut self, coord: Coordinate) {
@@ -630,5 +711,94 @@ impl World {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::coord::cell_coord;
+    use td_data::Theater;
+    use td_formats::Profile;
+
+    const APC: ObjectRef = ObjectRef::Unit(0);
+    const FOE: ObjectRef = ObjectRef::Unit(2);
+
+    /// A carrier, a tank, and two riflemen of GDI's, and a tank of Nod's.
+    fn scene(carrier: &str) -> World {
+        let ini = format!(
+            "[Basic]\r\nPlayer=GoodGuy\r\n[UNITS]\r\n\
+             0=GoodGuy,{carrier},256,1300,64,Guard,None\r\n\
+             1=GoodGuy,MTNK,256,1428,64,Guard,None\r\n\
+             2=BadGuy,LTNK,256,1306,64,Sleep,None\r\n[INFANTRY]\r\n\
+             0=GoodGuy,E1,256,1302,0,Guard,0,None\r\n\
+             1=GoodGuy,E1,256,1302,1,Guard,0,None\r\n"
+        );
+        let ini = Profile::new(ini.as_bytes());
+        let mut world = World::for_scenario("SCG05EA", &ini, Theater::Temperate);
+        crate::unit::read_ini(&ini, &mut world);
+        crate::infantry::read_ini(&ini, &mut world);
+        world.fill_in_data();
+        let player = world.scenario.player;
+        world.sight_from(player, 1303, 8, false);
+        world
+    }
+
+    /// A click on the map, as the interface passes it on.
+    fn click(world: &mut World, cell: CellNumber, shift: bool) -> Option<ObjectRef> {
+        let click = world.left_click(cell_coord(cell), shift);
+        world.tick(&click.orders);
+        click.look_at
+    }
+
+    #[test]
+    fn soldiers_board_what_is_clicked() {
+        for carrier in ["APC", "MRAPMG", "MRAPGL"] {
+            let mut world = scene(carrier);
+            for soldier in [0, 1] {
+                world.tick(&[Command::Select(ObjectRef::Infantry(soldier))]);
+            }
+            assert_eq!(world.hover(cell_coord(1300), false), Cursor::Enter);
+            assert_eq!(click(&mut world, 1300, false), None);
+            for _ in 0..500 {
+                world.tick(&[]);
+            }
+            assert_eq!(world.units[0].cargo.len(), 2, "{carrier}");
+            // Clicked again it's selected, and again it lets them out.
+            click(&mut world, 1300, false);
+            assert_eq!(world.selection, [APC]);
+            click(&mut world, 1300, false);
+            for _ in 0..500 {
+                world.tick(&[]);
+            }
+            assert!(world.units[0].cargo.is_empty(), "{carrier}");
+        }
+    }
+
+    #[test]
+    fn what_soldiers_cannot_board_is_selected() {
+        let mut world = scene("APC");
+        world.tick(&[Command::Select(ObjectRef::Infantry(0))]);
+        click(&mut world, 1428, false);
+        assert_eq!(world.selection, [ObjectRef::Unit(1)]);
+        // Shift adds, even what could be boarded.
+        world.tick(&[
+            Command::ClearSelection,
+            Command::Select(ObjectRef::Infantry(0)),
+        ]);
+        click(&mut world, 1300, true);
+        assert_eq!(world.selection, [ObjectRef::Infantry(0), APC]);
+    }
+
+    #[test]
+    fn an_enemy_is_looked_at_or_attacked() {
+        let mut world = scene("APC");
+        assert_eq!(click(&mut world, 1306, false), Some(FOE));
+        assert!(world.selection.is_empty());
+        assert!(world.can_look_at(FOE) && !world.can_look_at(APC));
+        click(&mut world, 1428, false);
+        assert_eq!(click(&mut world, 1306, false), None);
+        assert_eq!(world.selection, [ObjectRef::Unit(1)]);
+        assert_eq!(world.units[1].tar_com, Some(Target::Object(FOE)));
     }
 }

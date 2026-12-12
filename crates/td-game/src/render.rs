@@ -597,7 +597,7 @@ fn place(
     let art = &game.art;
     // What to draw: an image (or a colour) of a size at a map pixel.
     let mut wanted: Vec<Wanted> = Vec::new();
-    let items = render.fog.apply(world, scene(world, art));
+    let items = render.fog.apply(world, scene(world, art, game.looked_at));
     for item in items {
         match item.draw {
             Draw::Shape {

@@ -301,6 +301,7 @@ fn advance(
     game.scenario = mission.name.clone();
     game.carry = carry;
     game.world = mission.world;
+    game.looked_at = None;
     game.art = mission.art;
     game.base_palette = base_palette;
     game.briefing = mission.briefing;

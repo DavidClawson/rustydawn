@@ -61,6 +61,8 @@ pub struct Game {
     pub paused: bool,
     /// The game speed, 0 (fastest) to 7 (slowest).
     pub speed: u8,
+    /// Someone else's object, clicked to see how it's doing.
+    pub looked_at: Option<ObjectRef>,
     /// The world changed since the picture was last drawn.
     pub dirty: bool,
     /// The world as loaded, to start again from.
@@ -78,6 +80,7 @@ impl Game {
     pub fn restart(&mut self) {
         self.world = self.initial.clone();
         self.pending.clear();
+        self.looked_at = None;
         self.ticks = 0;
         self.dirty = true;
     }
@@ -241,6 +244,11 @@ fn tick(
         recorder.write(game.ticks, &commands);
     }
     game.world.tick(&commands);
+    // Until it's gone, or out of sight, or the player selects their own.
+    if !game.world.selection.is_empty() {
+        game.looked_at = None;
+    }
+    game.looked_at = game.looked_at.filter(|&o| game.world.can_look_at(o));
     game.ticks += 1;
     game.dirty = true;
 }
@@ -282,7 +290,15 @@ fn toggle_pause(
 pub(crate) struct Drag {
     start: Option<Vec2>,
     now: Vec2,
+    /// Where on the screen the right button was pressed, over the map.
+    right: Option<Vec2>,
+    /// A building was being put down last frame: a right click then is to
+    /// put it back, and no more.
+    placing: bool,
 }
+
+/// How far the mouse can move, in screen pixels, for a press to be a click.
+const WOBBLE: f32 = 8.0;
 
 impl Drag {
     /// Far enough from where it started to be a drag rather than a click:
@@ -292,7 +308,7 @@ impl Drag {
     ///
     /// port: DISPLAY.CPP DisplayClass::Mouse_Left_Held (the 4 pixels)
     pub(crate) fn is_band(&self, scale: f32) -> bool {
-        let limit = (8.0 * scale).max(4.0);
+        let limit = (WOBBLE * scale).max(4.0);
         self.start.is_some_and(|start| {
             let moved = (self.now - start).abs();
             moved.x > limit || moved.y > limit
@@ -377,6 +393,23 @@ pub(crate) fn click(
         }
         return;
     }
+    // A right click empties the selection (a drag moves the map).
+    //
+    // port: DISPLAY.CPP DisplayClass::Mouse_Right_Press
+    let was_placing = std::mem::replace(&mut drag.placing, sidebar.placing.is_some());
+    let at = window.cursor_position();
+    if mouse.just_pressed(MouseButton::Right) {
+        let ours = map_view.over(window) && !was_placing && sidebar.placing.is_none();
+        drag.right = at.filter(|_| ours);
+    }
+    if mouse.just_released(MouseButton::Right)
+        && let (Some(from), Some(to)) = (drag.right.take(), at)
+        && (to - from).abs().max_element() <= WOBBLE
+    {
+        game.pending.push(Command::ClearSelection);
+        game.looked_at = None;
+        game.dirty = true;
+    }
     // A press over the sidebar, or while putting a building down, isn't
     // the map's.
     if mouse.just_pressed(MouseButton::Left) && map_view.over(window) && sidebar.placing.is_none() {
@@ -426,22 +459,11 @@ pub(crate) fn click(
         });
         return;
     }
-    let mine = object.filter(|&o| world.owner_of(o) == Some(player));
-    match (object, mine) {
-        // The interface selects the player's objects itself, except that a
-        // click on the only selected object is an order (deploy, unload).
-        (_, Some(o)) if shift || world.selection != [o] => {
-            if !shift {
-                game.pending.push(Command::ClearSelection);
-            }
-            game.pending.push(Command::Select(o));
-        }
-        (Some(o), _) => game.pending.push(Command::Click(o)),
-        (None, _) => {
-            if !game.world.selection.is_empty() {
-                game.pending.push(Command::Move(cell));
-            }
-        }
+    let click = game.world.left_click(coord, shift);
+    game.pending.extend(click.orders);
+    if click.look_at.is_some() {
+        game.looked_at = click.look_at;
+        game.dirty = true;
     }
 }
 
@@ -518,6 +540,7 @@ mod tests {
         Drag {
             start: Some(Vec2::ZERO),
             now: Vec2::new(x, y),
+            ..Drag::default()
         }
     }
 

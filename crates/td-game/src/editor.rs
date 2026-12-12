@@ -166,6 +166,7 @@ impl Editor {
             carry: 0,
             paused: true,
             speed: crate::live::DEFAULT_SPEED,
+            looked_at: None,
             dirty: true,
             briefing: String::new(),
             movies: td_sim::campaign::Movies::default(),
