@@ -156,7 +156,7 @@ fn spawn(mut commands: Commands, mut sidebar: ResMut<Sidebar>, mut images: ResMu
     commands.spawn((
         Camera2d,
         Camera {
-            order: 1,
+            order: 2,
             clear_color: ClearColorConfig::None,
             ..default()
         },

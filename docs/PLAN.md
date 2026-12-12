@@ -2508,6 +2508,12 @@ are parked in `docs/IDEAS.md` until one is taken up.
     stop to fight what they meet first, and win 15 in 100, not 26.
   - With the option off, 17 games play out as before, and 72 of 73 test maps
     match the DLL for 1,000 ticks.
+- **A stopped vehicle shows it (2026-12-12).** Selected, it has a whole box in
+  red and white stripes instead of white corners, and with nothing else
+  selected the cursor over the ground says it can't move. At night the boxes,
+  health bars, pips and placement marks are drawn by a camera of their own
+  (td-game `map_camera::MarksCamera`), so the dark no longer dims them. The
+  Proving Ground has every building GDI's units need, and two engineers.
 - **Three kinds of drone (2026-12-12),** for the drone team, which flies one
   at a time (td-sim `drone::DroneKind`). Each has a key, then a click; the one
   that's up comes home first.

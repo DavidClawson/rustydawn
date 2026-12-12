@@ -253,6 +253,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::click::Cursor;
     use crate::command::Command;
     use crate::coord::cell_coord;
     use crate::unit::Unit;
@@ -294,6 +295,22 @@ mod tests {
 
     fn me(world: &World) -> &Unit {
         &world.units[0]
+    }
+
+    #[test]
+    fn the_cursor_says_it_cant_move() {
+        let mut world = scene("MTNK", true);
+        let ground = cell_coord(1302);
+        for cell in &mut world.cells {
+            cell.visible = u16::MAX;
+        }
+        world.tick(&[Command::Select(ME)]);
+        assert_eq!(world.hover(ground, false), Cursor::CanMove);
+        world.units[0].is_stuck = true;
+        assert_eq!(world.hover(ground, false), Cursor::NoMove);
+        // Others that are selected with it can still go.
+        world.select_object(ObjectRef::Infantry(0));
+        assert_eq!(world.hover(ground, false), Cursor::CanMove);
     }
 
     /// Of a hundred hits on whole vehicles, how many stop them.

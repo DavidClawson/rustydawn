@@ -965,14 +965,18 @@ fn selected_draws(map: &World, art: &TheaterArt, object: ObjectRef, push: &mut i
     let (lx, ly, dx, dy) = (width / 2, height / 2, width / 5, height / 5);
     let fudge = if show_health_bar { 4 } else { 0 };
     let top = fudge + y - ly;
-    push(line(x - lx, top, x - lx + dx, top, WHITE));
-    push(line(x - lx, top, x - lx, top + dy, WHITE));
-    push(line(x + lx, top, x + lx - dx, top, WHITE));
-    push(line(x + lx, top, x + lx, top + dy, WHITE));
-    push(line(x + lx, y + ly, x + lx - dx, y + ly, WHITE));
-    push(line(x + lx, y + ly, x + lx, y + ly - dy, WHITE));
-    push(line(x - lx, y + ly, x - lx + dx, y + ly, WHITE));
-    push(line(x - lx, y + ly, x - lx, y + ly - dy, WHITE));
+    if map.is_stuck(object) {
+        striped_box(x - lx, top, x + lx, y + ly, push);
+    } else {
+        push(line(x - lx, top, x - lx + dx, top, WHITE));
+        push(line(x - lx, top, x - lx, top + dy, WHITE));
+        push(line(x + lx, top, x + lx - dx, top, WHITE));
+        push(line(x + lx, top, x + lx, top + dy, WHITE));
+        push(line(x + lx, y + ly, x + lx - dx, y + ly, WHITE));
+        push(line(x + lx, y + ly, x + lx, y + ly - dy, WHITE));
+        push(line(x - lx, y + ly, x - lx + dx, y + ly, WHITE));
+        push(line(x - lx, y + ly, x - lx, y + ly - dy, WHITE));
+    }
     // What an enemy carries stays hidden.
     let player = map.scenario.player;
     if map.is_ally(player, map.owner_of(object))
@@ -1025,7 +1029,7 @@ fn pips(map: &World, object: ObjectRef) -> Vec<u16> {
                     let class = map.infantry[p].class();
                     if class.is_civilian {
                         PIP_CIVILIAN
-                    } else if class.name == "E7" {
+                    } else if class.name == "E6" {
                         PIP_ENGINEER
                     } else if class.name == "RMBO" {
                         PIP_COMMANDO
@@ -1091,6 +1095,26 @@ fn fill_rect(x1: i32, y1: i32, x2: i32, y2: i32, color: u8) -> Draw {
         x2,
         y2,
         color,
+    }
+}
+
+/// A box in red and white stripes, running on round its corners: not in the
+/// original, for a vehicle that's been stopped for good (`td_sim::stuck`).
+fn striped_box(x1: i32, y1: i32, x2: i32, y2: i32, push: &mut impl FnMut(Draw)) {
+    const STRIPE: i32 = 3;
+    let (w, h) = (x2 - x1, y2 - y1);
+    for at in 0..2 * (w + h) {
+        let (x, y) = if at < w {
+            (x1 + at, y1)
+        } else if at < w + h {
+            (x2, y1 + at - w)
+        } else if at < 2 * w + h {
+            (x2 - (at - w - h), y2)
+        } else {
+            (x1, y2 - (at - 2 * w - h))
+        };
+        let color = if at / STRIPE % 2 == 0 { RED } else { WHITE };
+        push(fill_rect(x, y, x, y, color));
     }
 }
 

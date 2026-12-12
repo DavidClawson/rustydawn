@@ -547,7 +547,7 @@ fn spawn(mut commands: Commands, mut editor: ResMut<Editor>, mut images: ResMut<
     commands.spawn((
         Camera2d,
         Camera {
-            order: 1,
+            order: 2,
             clear_color: ClearColorConfig::None,
             ..default()
         },

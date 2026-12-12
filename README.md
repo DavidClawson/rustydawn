@@ -100,7 +100,7 @@ round; select him, press `F` and click to have him watch one way instead.
 Everyone also picks their targets better, by who does the most harm and how soon they can be stopped. A
 rocket or shell that doesn't destroy a vehicle may still stop it: it stays
 there smoking, its gun still working, and whoever it carried gets out, until an
-engineer is sent to it. It brings the long sight with it.
+engineer is sent to it. Selected, it has a red and white striped box. It brings the long sight with it.
 `--new-units` adds units the original never had, with art and sounds of their
 own (in [`expansion/`](expansion/README.md)). GDI has the Abrams, from
 mission 9, with a machine gun beside its main gun for soldiers; and, from

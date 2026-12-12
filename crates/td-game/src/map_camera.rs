@@ -10,6 +10,8 @@
 //! - The view stays over the map; when the window is bigger than the map, the map
 //!   is centred.
 
+use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{CameraUpdateSystems, ClearColorConfig};
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -38,6 +40,7 @@ impl Plugin for MapCameraPlugin {
             .init_resource::<MapView>()
             .add_systems(Startup, spawn_camera)
             .init_resource::<EdgeScroll>()
+            .add_systems(PostUpdate, marks_camera.before(CameraUpdateSystems))
             .add_systems(Update, (fullscreen, zoom, pan, edge_scroll, clamp).chain());
     }
 }
@@ -48,6 +51,17 @@ pub(crate) struct MapSize(pub(crate) Vec2);
 /// The camera that shows the map.
 #[derive(Component)]
 pub(crate) struct MapCamera;
+
+/// The layer of what's marked on the map: selections' boxes, health bars and
+/// pips, and where a building would go.
+pub(crate) const MARKS_LAYER: usize = 2;
+
+/// At night, the camera that shows the marks, over the map and looking where
+/// its camera does, so that the dark (see [`crate::lighting`]) leaves them
+/// alone. In daylight the map's own camera shows them, each in its place
+/// among the rest, as the original did.
+#[derive(Component)]
+struct MarksCamera;
 
 /// The part of the window the map shows in (logical pixels), beside and
 /// under the sidebar and tabs; empty until laid out.
@@ -102,14 +116,58 @@ fn scale_for(zoom: usize) -> f32 {
 }
 
 fn spawn_camera(mut commands: Commands, zoom: Res<Zoom>) {
+    let projection = Projection::Orthographic(OrthographicProjection {
+        scale: scale_for(zoom.0),
+        ..OrthographicProjection::default_2d()
+    });
     commands.spawn((
         Camera2d,
         MapCamera,
-        Projection::Orthographic(OrthographicProjection {
-            scale: scale_for(zoom.0),
-            ..OrthographicProjection::default_2d()
-        }),
+        projection.clone(),
+        RenderLayers::from_layers(&[0, MARKS_LAYER]),
+        children![(
+            Camera2d,
+            Camera {
+                order: 1,
+                clear_color: ClearColorConfig::None,
+                is_active: false,
+                ..default()
+            },
+            MarksCamera,
+            projection,
+            RenderLayers::layer(MARKS_LAYER),
+        )],
     ));
+}
+
+/// Gives the marks to their own camera at night, and keeps it with the
+/// map's.
+fn marks_camera(
+    map: Single<
+        (
+            &Camera,
+            &Projection,
+            &mut RenderLayers,
+            Has<crate::lighting::NightLight>,
+        ),
+        (With<MapCamera>, Without<MarksCamera>),
+    >,
+    marks: Single<(&mut Camera, &mut Projection), With<MarksCamera>>,
+) {
+    let (map, map_projection, mut layers, is_night) = map.into_inner();
+    let (mut camera, mut projection) = marks.into_inner();
+    if camera.is_active != is_night {
+        camera.is_active = is_night;
+        *layers = if is_night {
+            RenderLayers::layer(0)
+        } else {
+            RenderLayers::from_layers(&[0, MARKS_LAYER])
+        };
+    }
+    if is_night {
+        camera.viewport = map.viewport.clone();
+        *projection = map_projection.clone();
+    }
 }
 
 pub(crate) fn set_scale(projection: &mut Projection, scale: f32) {

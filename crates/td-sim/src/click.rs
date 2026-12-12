@@ -364,6 +364,14 @@ impl World {
                 _ => Cursor::CanMove,
             };
         }
+        // Not in the original: nothing that's selected can move any more.
+        if action == Action::None
+            && matches!(subject, Subject::Cell(_))
+            && !self.selection.is_empty()
+            && self.selection.iter().all(|&o| self.is_stuck(o))
+        {
+            return Cursor::NoMove;
+        }
         match action {
             Action::Select => Cursor::CanSelect,
             Action::Move => Cursor::CanMove,

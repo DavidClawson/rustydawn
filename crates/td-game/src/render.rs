@@ -27,6 +27,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use std::sync::Mutex;
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
@@ -41,7 +42,7 @@ use td_sim::sprites::Ghost;
 
 use crate::campaign::map_image;
 use crate::live::Game;
-use crate::map_camera::MapSize;
+use crate::map_camera::{MARKS_LAYER, MapSize};
 
 /// Cells along each side of a chunk.
 const CHUNK: i32 = 8;
@@ -117,6 +118,8 @@ struct Wanted {
     /// crop, which changes from frame to frame).
     anchor: Vec2,
     object: Option<ObjectRef>,
+    /// A selection's box, health bar or pips, or a placement mark.
+    is_mark: bool,
 }
 
 /// A shape's frame in the Remastered art, as drawn: its image, its size
@@ -324,6 +327,14 @@ fn mip_chain(width: u32, height: u32, rgba: Vec<u8>) -> (u32, Vec<u8>) {
 #[derive(Component)]
 pub(crate) struct PoolSprite;
 
+/// What's set on the pool's sprites each tick.
+type PoolParts = (
+    &'static mut Sprite,
+    &'static mut Transform,
+    &'static mut Visibility,
+    &'static mut RenderLayers,
+);
+
 /// A ground or shroud chunk's sprite, or the classic picture's.
 #[derive(Component)]
 struct MapPart;
@@ -353,7 +364,7 @@ pub(crate) fn draw(
     mut render: ResMut<MapRender>,
     mut images: ResMut<Assets<Image>>,
     map_size: Res<MapSize>,
-    mut sprites: Query<(&mut Sprite, &mut Transform, &mut Visibility), With<PoolSprite>>,
+    mut sprites: Query<PoolParts, With<PoolSprite>>,
 ) {
     let world = &game.world;
     let b = world.bounds;
@@ -591,7 +602,7 @@ fn place(
     game: &Game,
     sidebar: &crate::sidebar::Sidebar,
     size: Vec2,
-    sprites: &mut Query<(&mut Sprite, &mut Transform, &mut Visibility), With<PoolSprite>>,
+    sprites: &mut Query<PoolParts, With<PoolSprite>>,
 ) {
     let world = &game.world;
     let art = &game.art;
@@ -627,6 +638,7 @@ fn place(
                             at: anchor + found.offset,
                             anchor,
                             object: Some(item.object),
+                            is_mark: shape == ShapeRef::Object(td_sim::sprites::Art::Pips),
                         });
                         continue;
                     }
@@ -662,6 +674,7 @@ fn place(
                         at: anchor,
                         anchor,
                         object: Some(item.object),
+                        is_mark: shape == ShapeRef::Object(td_sim::sprites::Art::Pips),
                     });
                 }
             }
@@ -684,6 +697,7 @@ fn place(
                     at,
                     anchor: at,
                     object: Some(item.object),
+                    is_mark: true,
                 });
             }
         }
@@ -715,6 +729,7 @@ fn place(
                 at: corner,
                 anchor: corner,
                 object: None,
+                is_mark: true,
             });
         }
     }
@@ -761,8 +776,10 @@ fn place(
             color,
             size: size_px,
             at,
+            is_mark,
             ..
         } = w;
+        let layer = RenderLayers::layer(if is_mark { MARKS_LAYER } else { 0 });
         render.placed.push(Placed {
             at,
             part,
@@ -786,7 +803,10 @@ fn place(
         let transform = Transform::from_xyz(w.x, w.y, z);
         match render.pool.get(i) {
             Some(&entity) => {
-                if let Ok((mut s, mut t, mut v)) = sprites.get_mut(entity) {
+                if let Ok((mut s, mut t, mut v, mut l)) = sprites.get_mut(entity) {
+                    if *l != layer {
+                        *l = layer;
+                    }
                     *s = sprite;
                     *t = transform;
                     *v = Visibility::Visible;
@@ -799,6 +819,7 @@ fn place(
                         Anchor::TOP_LEFT,
                         transform,
                         Visibility::Visible,
+                        layer,
                         PoolSprite,
                     ))
                     .id();
@@ -807,7 +828,7 @@ fn place(
         }
     }
     for &entity in &render.pool[render.placed.len()..] {
-        if let Ok((_, _, mut visibility)) = sprites.get_mut(entity) {
+        if let Ok((_, _, mut visibility, _)) = sprites.get_mut(entity) {
             *visibility = Visibility::Hidden;
         }
     }

@@ -7,7 +7,7 @@ the game like everything else.
 | Mission | Play it | What |
 |---|---|---|
 | Night Watch | `td-game missions/NIGHTWATCH.INI` | GDI holds a village by a river at night, with a few soldiers, a Humvee and its flares. Nod comes over both fords. Two Abrams, with thermal sights, are on the way |
-| Proving Ground | `td-game missions/PROVING.INI` | A place to try the new units, with nothing to win or lose. GDI has a base, $20,000, two armoured trucks, ten soldiers and a drone team; Nod waits at the edges: riflemen to the north, buggies and bikes to the east, light tanks to the south, rocket soldiers to the west |
+| Proving Ground | `td-game missions/PROVING.INI` | A place to try the new units, with nothing to win or lose. GDI has a base that can build everything GDI has, $20,000, two armoured trucks, ten soldiers, two engineers and a drone team; Nod waits at the edges: riflemen to the north, buggies and bikes to the east, light tanks to the south, rocket soldiers to the west |
 
 To see how one works, or change it, open it in the editor: `td-game --edit
 missions/NIGHTWATCH.INI`.
