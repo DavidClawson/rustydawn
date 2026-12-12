@@ -174,11 +174,20 @@ impl World {
         {
             return false;
         }
-        strip.buildables.push(Buildable {
+        let entry = Buildable {
             kind,
             id,
             factory: None,
-        });
+        };
+        // Not in the original: new units go to the top, where they're seen
+        // without scrolling.
+        let is_new = |b: &Buildable| b.product().is_some_and(Product::is_new);
+        let at = if is_new(&entry) {
+            strip.buildables.iter().take_while(|b| is_new(b)).count()
+        } else {
+            strip.buildables.len()
+        };
+        strip.buildables.insert(at, entry);
         if self.scenario_init == 0 {
             self.speak("NEW_CONSTRUCT");
         }
@@ -730,7 +739,7 @@ mod tests {
                  1=BadGuy,E1,256,2217,0,Guard,0,None\r\n[STRUCTURES]\r\n\
                  0=GoodGuy,WEAP,256,1300,0,None\r\n1=GoodGuy,NUKE,256,1305,0,None\r\n\
                  2=BadGuy,AFLD,256,2280,0,None\r\n3=BadGuy,NUKE,256,2286,0,None\r\n\
-                 4=GoodGuy,PYLE,256,1310,0,None\r\n5=BadGuy,HAND,256,2290,0,None\r\n"
+                 4=GoodGuy,PYLE,256,1108,0,None\r\n5=BadGuy,HAND,256,2085,0,None\r\n"
             )
         };
         for (player, scenario, has) in [("GoodGuy", "SCG12EA", true), ("BadGuy", "SCB12EA", false)]
@@ -754,6 +763,14 @@ mod tests {
                 assert_eq!(after.contains(&name), has, "{player} {name}");
             }
             assert_eq!(after.len(), before.len() + if has { new.len() } else { 0 });
+            // At the top, and the drone team for either side.
+            let top = |n: usize| {
+                let strip = &world.sidebar.columns[1].buildables;
+                strip[n].product().is_some_and(Product::is_new)
+            };
+            let count = if has { 4 } else { 1 };
+            assert!((0..count).all(top) && !top(count), "{player}");
+            assert!(listed(&world, BuildKind::Infantry).contains(&"UAVTEAM"));
             rules.new_units = false;
             world.set_rules(rules);
             assert_eq!(listed(&world, BuildKind::Unit), before);

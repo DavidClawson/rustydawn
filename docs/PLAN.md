@@ -2523,6 +2523,8 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - Soldiers' and vehicles' rockets can't hit it. Rifles and machine guns can,
     and shoot at it when there's nobody else to shoot at; so can SAM sites and
     advanced guard towers. Another takes 60 seconds to make.
+  - New units now go at the top of the sidebar's strip; at its end, they took
+    scrolling past everything else to find.
   - The computer doesn't build or fly them yet, and they have no sounds of
     their own.
   - Checked: 28 campaign missions play out as before, with the options off, with
