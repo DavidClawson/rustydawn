@@ -813,6 +813,24 @@ fn place(
     }
 }
 
+impl MapRender {
+    /// How far an object still has to glide to where it is, in map pixels,
+    /// this far into the tick.
+    pub(crate) fn still_to_go(&self, object: ObjectRef, fraction: f32) -> Vec2 {
+        match self.moves.get(&(object, 0)) {
+            Some(&(before, now)) => {
+                let step = now - before;
+                if step.abs().max_element() as i32 > MAX_GLIDE {
+                    Vec2::ZERO
+                } else {
+                    step * (1.0 - fraction)
+                }
+            }
+            None => Vec2::ZERO,
+        }
+    }
+}
+
 /// Between ticks, things glide from where they were to where they are.
 pub(crate) fn glide(
     settings: Res<Settings>,

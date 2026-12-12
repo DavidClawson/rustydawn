@@ -197,6 +197,10 @@ pub struct World {
     /// With fog of war: what the player's side sees now only by its flash.
     #[serde(default)]
     pub glimpsed: Vec<ObjectRef>,
+    /// What the player's side sees now only through thermal sights (a part
+    /// of `sight`).
+    #[serde(default)]
+    pub thermal: crate::fog::Sight,
     /// With fog of war and long sight: what the computer's side sees now.
     #[serde(default)]
     pub foe_sight: crate::fog::Sight,
@@ -305,6 +309,7 @@ impl World {
             flashes: Vec::new(),
             blind: Vec::new(),
             glimpsed: Vec::new(),
+            thermal: Default::default(),
             foe_sight: Default::default(),
             foe_glimpsed: Vec::new(),
             allow_voice: true,

@@ -42,6 +42,7 @@ mod shadows;
 mod sidebar;
 mod sound;
 mod start;
+mod thermal;
 mod video;
 mod window_state;
 
@@ -156,9 +157,10 @@ struct Cli {
     /// for GDI. (A map made with them has them either way.)
     #[arg(long)]
     new_units: bool,
-    /// Long sight, which the original never had: both sides see about twice
-    /// as far, the Abrams by night as well as by day; and in fog or at night
-    /// the computer's side fires only at what it can see.
+    /// Long sight, which the original never had: both sides see some
+    /// three times as far; and in fog or at night the Abrams has a thermal
+    /// sight where its turret points, and the computer's side fires only at
+    /// what it can see.
     #[arg(long)]
     long_sight: bool,
     /// With `--lighting`: light in whole map pixels and a few steps, like

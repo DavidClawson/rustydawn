@@ -978,6 +978,11 @@ impl World {
     pub(crate) fn turret_ai(&mut self, id: usize) {
         let coord = self.units[id].coord;
         let nav = self.units[id].nav_com.map(|t| self.target_coord(t));
+        let scan = if nav.is_none() && self.units[id].tar_com.is_none() {
+            self.scan(id)
+        } else {
+            None
+        };
         let unit = &mut self.units[id];
         let class = unit.class();
         if class.is_radar_equipped {
@@ -994,10 +999,12 @@ impl World {
         }
         if unit.turret_facing.is_rotating() {
             unit.turret_facing.rotation_adjust(i32::from(class.rot) + 1);
-            unit.drive.is_rotating = unit.turret_facing.is_rotating();
+            // (A thermal sight's sweep holds nothing else up.)
+            unit.drive.is_rotating = scan.is_none() && unit.turret_facing.is_rotating();
         } else if !unit.drive.is_turret_locked_down && unit.tar_com.is_none() {
             unit.turret_facing.desired = match nav {
-                None => unit.facing.current,
+                // Not in the original: a thermal sight keeps looking.
+                None => scan.unwrap_or(unit.facing.current),
                 Some(to) => direction(coord, to),
             };
         }

@@ -276,7 +276,7 @@ enum Command {
         /// Play with new units to build (`rules new-units`).
         #[arg(long)]
         new_units: bool,
-        /// Play with long sight: both sides see about twice as far (`rules
+        /// Play with long sight: both sides see much further (`rules
         /// long-sight`).
         #[arg(long)]
         long_sight: bool,

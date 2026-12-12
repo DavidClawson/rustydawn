@@ -151,7 +151,8 @@ impl UnitType {
         self.name == "ABRAMS"
     }
 
-    /// Sees as far by night as by day (with td-sim's `Rules::long_sight`).
+    /// Its gunner has a thermal sight, which looks where the turret points
+    /// (with td-sim's `Rules::long_sight`).
     pub fn has_thermal_sights(&self) -> bool {
         self.name == "ABRAMS"
     }

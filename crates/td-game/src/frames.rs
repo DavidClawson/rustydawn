@@ -77,9 +77,9 @@ fn record(
         game.paused = false;
     }
     let tick = game.ticks;
-    // The camera stays on its spot all through the recording.
+    // The camera stays on its spot from the start, so whoever watches the
+    // window sees what the pictures will show.
     if let Some((x, y)) = frames.look
-        && tick + 2 >= frames.from
         && tick <= frames.to
     {
         let cell = CELL_PIXELS as f32;

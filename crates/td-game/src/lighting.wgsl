@@ -12,6 +12,14 @@ struct Light {
     color: vec4<f32>,
 }
 
+// A thermal sight's beam: see thermal.rs.
+struct Beam {
+    // Where it starts (world units), and which way it points.
+    at: vec4<f32>,
+    // Its reach, how much wider it gets with distance, unused.
+    shape: vec4<f32>,
+}
+
 struct Night {
     // The camera's centre (world units), world units per logical pixel, and
     // physical pixels per logical pixel.
@@ -25,6 +33,9 @@ struct Night {
     // The light everywhere (rgb), and how much colour is left in it (a).
     ambient: vec4<f32>,
     lights: array<Light, 128>,
+    // How many beams, unused.
+    thermal: vec4<f32>,
+    beams: array<Beam, 8>,
 }
 
 struct FullscreenVertexOutput {
@@ -42,6 +53,17 @@ fn hash(p: vec2<f32>) -> f32 {
 
 fn luminance(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+
+// How much of a beam there is at a point: as `Beam::strength`.
+fn beam_at(b: Beam, p: vec2<f32>) -> f32 {
+    let to = p - b.at.xy;
+    let along = dot(to, b.at.zw);
+    let across = abs(to.x * b.at.w - to.y * b.at.z);
+    let edge = along * b.shape.y + 8.0;
+    return (1.0 - smoothstep(edge - 6.0, edge + 4.0, across))
+        * smoothstep(8.0, 30.0, along)
+        * (1.0 - smoothstep(0.9, 1.0, length(to) / b.shape.x));
 }
 
 @fragment
@@ -92,6 +114,20 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let lit = night.ambient.rgb + light;
     let colour = clamp(max(max(light.r, light.g), light.b) + night.ambient.a, 0.0, 1.0);
     let grey = vec3<f32>(luminance(scene.rgb));
-    let rgb = mix(grey, scene.rgb, colour) * lit;
+    var rgb = mix(grey, scene.rgb, colour) * lit;
+
+    // In a thermal sight: the ground a dim grey-green, the warm (drawn far
+    // brighter than the ground ever is) white. Light to see by overrules it.
+    var beam = 0.0;
+    for (var i = 0; i < i32(night.thermal.x); i++) {
+        beam = max(beam, beam_at(night.beams[i], world));
+    }
+    beam *= 1.0 - smoothstep(0.1, 0.5, max(max(light.r, light.g), light.b));
+    if beam > 0.0 {
+        let l = luminance(scene.rgb);
+        let ground = vec3<f32>(0.62, 1.0, 0.74) * (0.5 * l / (1.0 + l));
+        let sight = mix(ground, vec3<f32>(0.95, 1.0, 0.96), smoothstep(0.45, 0.95, l));
+        rgb = mix(rgb, sight, beam);
+    }
     return vec4<f32>(rgb, scene.a);
 }

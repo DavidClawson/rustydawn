@@ -824,7 +824,7 @@ const EXTRA_HELP: [[&str; 2]; EXTRA_ROWS] = [
         "sidebar: the Abrams, for GDI.",
     ],
     [
-        "Both sides see about twice as far. In the",
+        "Both sides see much further. In the",
         "dark, the enemy must see you to hit you.",
     ],
 ];

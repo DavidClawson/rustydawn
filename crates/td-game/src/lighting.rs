@@ -30,6 +30,7 @@ use td_sim::world::World;
 use crate::live::Game;
 use crate::map_camera::{MapCamera, MapSize};
 use crate::render::world_at;
+use crate::thermal::{Beam, MAX_BEAMS, Thermal};
 
 /// The most lights drawn at once (the shader's array): the strongest on
 /// screen are kept.
@@ -66,7 +67,8 @@ impl Plugin for LightingPlugin {
         app.add_plugins(FullscreenMaterialPlugin::<NightLight>::default())
             .insert_resource(self.0)
             .add_systems(Update, toggle)
-            .add_systems(PostUpdate, light_the_map);
+            .init_resource::<Thermal>()
+            .add_systems(PostUpdate, (light_the_map, crate::thermal::warm).chain());
     }
 }
 
@@ -87,6 +89,13 @@ impl Light {
         }
     }
 
+    /// Its brightness at a point, as the shader has it.
+    pub fn brightness(&self, p: Vec2) -> f32 {
+        let d = (p - self.at.truncate().truncate()).length() / self.at.z;
+        let f = (1.0 - d * d).max(0.0);
+        self.color.truncate().max_element() * self.color.w * f * f
+    }
+
     fn weight(&self) -> f32 {
         self.color.w * self.at.z
     }
@@ -101,6 +110,9 @@ pub struct NightLight {
     params: Vec4,
     ambient: Vec4,
     lights: [Light; MAX_LIGHTS],
+    /// How many beams, unused.
+    thermal: Vec4,
+    beams: [Beam; MAX_BEAMS],
 }
 
 impl Default for NightLight {
@@ -111,6 +123,8 @@ impl Default for NightLight {
             params: Vec4::ZERO,
             ambient: Vec4::ZERO,
             lights: [Light::default(); MAX_LIGHTS],
+            thermal: Vec4::ZERO,
+            beams: [Beam::default(); MAX_BEAMS],
         }
     }
 }
@@ -170,6 +184,8 @@ fn light_the_map(
     fixed: Res<Time<Fixed>>,
     ending: Res<crate::ending::Ending>,
     window: Single<&Window>,
+    render: Res<crate::render::MapRender>,
+    mut thermal: ResMut<Thermal>,
     camera: Single<MapCameraLight, With<MapCamera>>,
 ) {
     let (entity, camera, transform, projection, current) = camera.into_inner();
@@ -177,6 +193,7 @@ fn light_the_map(
         return;
     };
     if mode == Lighting::Off {
+        thermal.clear();
         if current.is_some() {
             commands.entity(entity).remove::<NightLight>();
         }
@@ -205,6 +222,18 @@ fn light_the_map(
     lights.retain(|l| view.inflate(l.at.z).contains(l.at.truncate().truncate()));
     lights.sort_by(|a, b| b.weight().total_cmp(&a.weight()));
     lights.truncate(MAX_LIGHTS);
+    // (Things stand where they are when the game does.)
+    let running = ending.is_playing() && !game.paused && game.world.game_over.is_none();
+    let glided = if running { fraction } else { 1.0 };
+    let beams = thermal.look(&game.world, time.delta_secs(), view, &lights, |object| {
+        let (x, y) = td_sim::sprites::coord_pixel(game.world.center_coord_of(object));
+        let back = render.still_to_go(object, glided);
+        world_at(
+            Vec2::new(x as f32, y as f32) - back,
+            &game.world.bounds,
+            map_size.0,
+        )
+    });
 
     let mut night = NightLight {
         view: centre.extend(scale).extend(factor),
@@ -220,9 +249,11 @@ fn light_the_map(
             lights.len() as f32,
         ),
         ambient: AMBIENT.extend(AMBIENT_COLOUR),
+        thermal: Vec4::new(beams.len() as f32, 0.0, 0.0, 0.0),
         ..default()
     };
     night.lights[..lights.len()].copy_from_slice(&lights);
+    night.beams[..beams.len()].copy_from_slice(beams);
     match current {
         Some(mut current) => *current = night,
         None => {

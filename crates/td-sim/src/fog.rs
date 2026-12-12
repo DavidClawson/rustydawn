@@ -48,18 +48,26 @@
 //! and a click).
 //!
 //! [`Rules::long_sight`] is for today's screens. Everything on the ground,
-//! on both sides, sees twice as far as in the original, or [`LONG_REACH`]
-//! cells past its main weapon's reach (up to [`FOG_REACH`]) if that's
-//! further; mapping too. Thermal sights (the Abrams's) see as far by night
-//! as by day. And with the fog or at night, the computer's side is in the
-//! dark as well: it fires only at what it sees, whether by its own sight,
-//! a flare or the flash of a shot, and closes in until it does. It still knows
-//! where the player's buildings are, and where to go looking for the rest.
+//! on both sides, sees three times as far as in the original, or
+//! [`LONG_REACH`] cells past its main weapon's reach (up to [`FOG_REACH`])
+//! if that's further, and at most 10 cells; mapping too. With the fog or at
+//! night, the computer's side is in the dark as well: it fires only at what
+//! it sees, whether by its own sight, a flare or the flash of a shot, and
+//! closes in until it does. It still knows where the player's buildings
+//! are, and where to go looking for the rest.
+//!
+//! The Abrams also has a thermal sight, with the fog or at night: a beam
+//! [`BEAM_CELLS`] long and some 20 degrees wide, where its turret points,
+//! which sees by day and night alike. With nothing to do the turret sweeps
+//! from side to side, until there's an enemy in sight to keep it on.
 //!
 //! With none of these on (the default), none of this runs, and the game is
 //! exactly the original's.
 
-use crate::coord::{Coordinate, coord_cell};
+use crate::coord::{
+    Coordinate, cell_coord, coord_cell, coord_x, coord_y, direction, distance, move_delta,
+};
+use crate::dir::Dir;
 use crate::house::House;
 use crate::layer::ObjectRef;
 use crate::map::{CellNumber, MAP_CELL_TOTAL};
@@ -103,7 +111,19 @@ pub const FOG_REACH: u8 = 5;
 
 /// With [`Rules::long_sight`], how far past its weapon's reach, in cells, a
 /// thing sees at least.
-pub const LONG_REACH: u8 = 2;
+pub const LONG_REACH: u8 = 4;
+
+/// How far a thermal sight's beam reaches, in cells.
+pub const BEAM_CELLS: i32 = 14;
+
+/// Half the beam's width at a distance, in 256ths of it: the sine of 10
+/// degrees.
+const BEAM_SLOPE: i32 = 45;
+
+/// The idle turret's sweep: how far to each side (45 degrees), and the ticks
+/// there and back.
+const SWEEP: i32 = 32;
+const SWEEP_TICKS: i32 = 256;
 
 /// The options that change how the game plays, beyond the original's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -399,6 +419,7 @@ impl World {
         }
         if !rules.fog_of_war() {
             self.sight = Sight::default();
+            self.thermal = Sight::default();
             self.flashes.clear();
             self.glimpsed.clear();
             self.blind.clear();
@@ -501,8 +522,7 @@ impl World {
     /// a flare's light). By day: its sight, or as far as its main weapon
     /// reaches (up to [`FOG_REACH`]) if that's further, and at least its own
     /// and the next cells. At night, half that (three quarters with
-    /// goggles), except for buildings while their house has the power, and
-    /// thermal sights.
+    /// goggles), except for buildings while their house has the power.
     fn fog_sight(&self, object: ObjectRef) -> (u8, u8) {
         let sight = match object {
             ObjectRef::Unit(i) => self.units[i].class().sight_range,
@@ -517,7 +537,7 @@ impl World {
         });
         let day = if self.rules.long_sight {
             let past = if reach > 0 { reach + LONG_REACH } else { 0 };
-            (sight * 2).max(past)
+            (sight * 3).max(past)
         } else {
             sight.max(reach)
         }
@@ -526,9 +546,6 @@ impl World {
             ObjectRef::Building(i) => {
                 let h = self.buildings[i].house as usize;
                 self.power[h] >= self.drain[h]
-            }
-            ObjectRef::Unit(i) => {
-                self.rules.long_sight && self.units[i].class().has_thermal_sights()
             }
             _ => false,
         };
@@ -571,6 +588,108 @@ impl World {
             .collect()
     }
 
+    /// The vehicle's thermal sight is in use.
+    pub fn has_beam(&self, unit: usize) -> bool {
+        let unit = &self.units[unit];
+        self.rules.long_sight
+            && self.rules.fog_of_war()
+            && unit.class().has_thermal_sights()
+            && !unit.is_in_limbo
+            && unit.strength > 0
+    }
+
+    /// Marks the cells in a vehicle's beam: those whose middle is in it, or
+    /// within half a cell of it.
+    fn beam_around(&self, unit: usize, sight: &mut Sight) {
+        let from = self.center_coord_of(ObjectRef::Unit(unit));
+        let facing = self.units[unit].turret_facing.current;
+        let (x, y) = (
+            i32::from(coord_cell(from) & 0x3F),
+            i32::from(coord_cell(from) >> 6),
+        );
+        for cy in (y - BEAM_CELLS).max(0)..=(y + BEAM_CELLS).min(63) {
+            for cx in (x - BEAM_CELLS).max(0)..=(x + BEAM_CELLS).min(63) {
+                let cell = (cy * 64 + cx) as CellNumber;
+                let to = cell_coord(cell);
+                let away = distance(from, to);
+                if away > BEAM_CELLS * 256 || !self.bounds.contains(i32::from(cell)) {
+                    continue;
+                }
+                // The beam's middle, as far off.
+                let (dx, dy) = move_delta(facing, away as u16);
+                let off = |to: i16, from: i16, d: i16| {
+                    (i32::from(to) - i32::from(from) - i32::from(d)).abs()
+                };
+                let dx = off(coord_x(to), coord_x(from), dx);
+                let dy = off(coord_y(to), coord_y(from), dy);
+                if dx.max(dy) + dx.min(dy) / 2 <= away * BEAM_SLOPE / 256 + 128 {
+                    sight.set(cell);
+                }
+            }
+        }
+    }
+
+    /// Where an idle vehicle with a thermal sight turns its turret: to the
+    /// nearest enemy soldier or vehicle its side sees, in the beam's reach;
+    /// with none, from side to side.
+    pub(crate) fn scan(&self, unit: usize) -> Option<Dir> {
+        if !self.has_beam(unit) {
+            return None;
+        }
+        let me = ObjectRef::Unit(unit);
+        let (house, here) = (self.units[unit].house, self.center_coord_of(me));
+        let sight = if house == self.scenario.player {
+            &self.sight
+        } else {
+            &self.foe_sight
+        };
+        let movers = self
+            .units
+            .iter()
+            .filter(|(_, u)| !u.is_in_limbo && u.strength > 0)
+            .map(|(i, u)| (ObjectRef::Unit(i), u.house));
+        let soldiers = self
+            .infantry
+            .iter()
+            .filter(|(_, s)| s.strength > 0)
+            .map(|(i, s)| (ObjectRef::Infantry(i), s.house));
+        let found = movers
+            .chain(soldiers)
+            .filter(|&(_, h)| h != House::Neutral && !self.is_ally(house, Some(h)))
+            .map(|(o, _)| self.center_coord_of(o))
+            .filter(|&at| sight.has(coord_cell(at)))
+            .map(|at| (distance(here, at), at))
+            .filter(|&(away, _)| away <= BEAM_CELLS * 256)
+            .min();
+        if let Some((_, at)) = found {
+            return Some(direction(here, at));
+        }
+        // Each starts somewhere else in its sweep.
+        let at = (self.frame as i32 + unit as i32 * 97).rem_euclid(SWEEP_TICKS);
+        let side = (at - SWEEP_TICKS / 2).abs() * 4 * SWEEP / SWEEP_TICKS - SWEEP;
+        Some((i32::from(self.units[unit].facing.current) + side) as Dir)
+    }
+
+    /// What the beams of `of`'s vehicles see that nothing else of theirs
+    /// does; added to `sight`.
+    fn see_by_beam(&self, of: impl Fn(&World, ObjectRef) -> bool, sight: &mut Sight) -> Sight {
+        let mut thermal = Sight::default();
+        for (i, _) in self.units.iter() {
+            if self.has_beam(i) && of(self, ObjectRef::Unit(i)) {
+                if thermal.0.is_empty() {
+                    thermal.clear();
+                }
+                self.beam_around(i, &mut thermal);
+            }
+        }
+        for (beam, seen) in thermal.0.iter_mut().zip(&mut sight.0) {
+            let eyes = *seen;
+            *seen |= *beam;
+            *beam &= !eyes;
+        }
+        thermal
+    }
+
     /// Marks in `sight` what each of them sees: around itself, and by day's
     /// reach what's `lit`.
     fn see_around(&self, lookers: &[ObjectRef], lit: Option<&Sight>, sight: &mut Sight) {
@@ -611,7 +730,7 @@ impl World {
 
     /// Works out what the player's side sees now, at the end of each tick,
     /// and notes the enemy buildings they've seen. Ground seen in a flare's
-    /// light is mapped too, if it wasn't.
+    /// light or through a thermal sight is mapped too, if it wasn't.
     pub(crate) fn refresh_sight(&mut self) {
         if !self.rules.fog_of_war() {
             return;
@@ -647,14 +766,16 @@ impl World {
         let mut sight = std::mem::take(&mut self.sight);
         sight.clear();
         self.see_around(&lookers, by_flare, &mut sight);
+        self.thermal = self.see_by_beam(|w, o| w.owner_of(o) == Some(player), &mut sight);
         self.sight = sight;
         if self.rules.long_sight {
             let mut sight = std::mem::take(&mut self.foe_sight);
             sight.clear();
             self.see_around(&foes, by_flare, &mut sight);
+            self.see_by_beam(Self::is_foe, &mut sight);
             self.foe_sight = sight;
         }
-        if !flares.is_empty() {
+        if !flares.is_empty() || !self.thermal.0.is_empty() {
             for cell in 0..MAP_CELL_TOTAL as CellNumber {
                 if self.sight.has(cell)
                     && self.bounds.contains(i32::from(cell))
@@ -943,12 +1064,12 @@ mod tests {
         assert!(!world.fog_spoils_aim(tank, Target::Object(turret)));
     }
 
-    /// GDI's Abrams and, five cells east of it, Nod's light tank, at night
-    /// with long sight; no flare.
+    /// GDI's Abrams and, nine cells east of it, Nod's light tank, at night
+    /// with long sight; the Abrams looks east. No flare.
     fn tanks_at_night() -> World {
         let ini = b"[Basic]\r\nPlayer=GoodGuy\r\n[UNITS]\r\n\
               0=GoodGuy,ABRAMS,256,1300,64,Sleep,None\r\n\
-              1=BadGuy,LTNK,256,1305,192,Sleep,None\r\n";
+              1=BadGuy,LTNK,256,1309,192,Sleep,None\r\n";
         let mut world = explored(false, ini);
         crate::unit::read_ini(&Profile::new(ini), &mut world);
         world.set_rules(Rules {
@@ -961,24 +1082,49 @@ mod tests {
     }
 
     #[test]
-    fn long_sight_is_twice_the_originals_or_past_the_weapons_reach() {
+    fn long_sight_is_three_times_the_originals_or_past_the_weapons_reach() {
         let mut world = standoff(true);
         let rifleman = ObjectRef::Infantry(0);
         assert_eq!(world.fog_sight(rifleman), (2, 2));
         world.rules.long_sight = true;
-        assert_eq!(world.fog_sight(rifleman), (4, 4));
-        assert_eq!(world.mapping_sight(rifleman, 1), 4);
+        assert_eq!(world.fog_sight(rifleman), (6, 6));
+        assert_eq!(world.mapping_sight(rifleman, 1), 6);
         world.rules.night = true;
-        assert_eq!(world.fog_sight(rifleman), (2, 4));
+        assert_eq!(world.fog_sight(rifleman), (3, 6));
     }
 
     #[test]
-    fn thermal_sights_see_by_night_as_by_day() {
-        let world = tanks_at_night();
+    fn a_thermal_sight_looks_where_the_turret_points() {
+        let mut world = tanks_at_night();
         let (abrams, light) = (ObjectRef::Unit(0), ObjectRef::Unit(1));
-        assert_eq!(world.fog_sight(abrams), (8, 8));
-        assert_eq!(world.fog_sight(light), (3, 6));
-        assert!(world.in_plain_sight(light), "the Abrams sees it");
+        assert_eq!(world.fog_sight(abrams), (5, 10));
+        assert!(world.in_plain_sight(light), "it's in the beam");
+        assert!(world.thermal.has(1309) && !world.thermal.has(1303));
+        assert!(world.sees(1300 + 14) && !world.sees(1300 + 15));
+        // The beam is some five cells wide at its end, no more.
+        assert!(world.sees(1300 + 13 + 2 * 64) && !world.sees(1300 + 13 + 4 * 64));
+        assert_eq!(world.scan(0), Some(63), "it stays on the tank");
+        // Turned away, it sees no further than the rest by night.
+        world.units[0].turret_facing = crate::dir::Facing::new(0);
+        world.refresh_sight();
+        assert!(!world.in_plain_sight(light));
+        assert!(world.sees(1300 - 10 * 64));
+        // With no one in sight it sweeps, 45 degrees to each side.
+        let turns: Vec<i32> = (0..256)
+            .map(|frame| {
+                world.frame = frame;
+                i32::from(world.scan(0).unwrap())
+            })
+            .collect();
+        assert_eq!(turns.iter().min(), Some(&32));
+        assert_eq!(turns.iter().max(), Some(&96));
+        assert!(turns.windows(2).all(|t| (t[0] - t[1]).abs() <= 1));
+        // By day without fog there's nothing for it to do.
+        world.set_rules(Rules {
+            long_sight: true,
+            ..Rules::default()
+        });
+        assert_eq!(world.scan(0), None);
     }
 
     #[test]
@@ -986,7 +1132,7 @@ mod tests {
         let mut world = tanks_at_night();
         let (abrams, light) = (ObjectRef::Unit(0), ObjectRef::Unit(1));
         assert!(!world.foe_knows(abrams) && !world.fog_allows(light, abrams));
-        assert_eq!(world.weapon_range(light, 0), 3 * 256, "it has to close in");
+        assert_eq!(world.range_in_the_dark(light, 8 * 256), 5 * 256);
         // A shot gives the Abrams away, for a while.
         world.note_flash(abrams);
         world.refresh_sight();
@@ -1001,7 +1147,7 @@ mod tests {
         });
         world.refresh_sight();
         assert!(world.fog_allows(light, abrams));
-        assert_eq!(world.weapon_range(light, 0), 4 * 256);
+        assert_eq!(world.range_in_the_dark(light, 8 * 256), 8 * 256);
     }
 
     #[test]
