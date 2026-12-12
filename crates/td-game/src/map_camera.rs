@@ -64,16 +64,17 @@ pub(crate) const MARKS_LAYER: usize = 2;
 struct MarksCamera;
 
 /// The part of the window the map shows in (logical pixels), beside and
-/// under the sidebar and tabs; empty until laid out.
+/// under the sidebar and tabs, empty until laid out; and the part of that
+/// the interface lies over (the Remastered sidebar's top, when put away).
 #[derive(Resource, Default, Clone, Copy)]
-pub(crate) struct MapView(pub(crate) Rect);
+pub(crate) struct MapView(pub(crate) Rect, pub(crate) Rect);
 
 impl MapView {
     /// Whether the mouse is over the map.
     pub(crate) fn over(&self, window: &Window) -> bool {
         window
             .cursor_position()
-            .is_some_and(|c| self.0.is_empty() || self.0.contains(c))
+            .is_some_and(|c| self.0.is_empty() || (self.0.contains(c) && !self.1.contains(c)))
     }
 
     /// The view's size, or the window's before it is laid out.

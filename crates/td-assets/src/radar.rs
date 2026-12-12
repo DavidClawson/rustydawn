@@ -63,7 +63,7 @@ const CYCLE_COLOR_COUNT: u8 = 7;
 /// A house's radar colours: its buildings, and its soldiers and vehicles.
 ///
 /// port: HDATA.CPP (`COLOR_GOOD` and the rest)
-fn house_colors(house: House) -> (u8, u8) {
+pub(crate) fn house_colors(house: House) -> (u8, u8) {
     match house {
         House::Good => (180, 176),
         House::Bad => (123, 127),
@@ -219,7 +219,7 @@ impl Tactical {
     /// The view's top-left cell and its size in cells.
     ///
     /// port: FUNCTION.H Lepton_To_Cell (the size)
-    fn cells(&self) -> (i32, i32, i32, i32) {
+    pub(crate) fn cells(&self) -> (i32, i32, i32, i32) {
         let to_cell = |l: i32| (l + 0x80) >> 8;
         (
             self.x >> 8,
@@ -257,17 +257,17 @@ pub enum RadarSpot {
 pub struct RadarView {
     /// It has opened once (C++ `DoesRadarExist`): it reopens from the shut
     /// frame rather than from nothing.
-    exists: bool,
+    pub(crate) exists: bool,
     /// It is showing the map (C++ `IsRadarActive`).
     pub active: bool,
-    activating: bool,
-    deactivating: bool,
-    frame: u16,
+    pub(crate) activating: bool,
+    pub(crate) deactivating: bool,
+    pub(crate) frame: u16,
     /// Zoomed in (C++ `IsZoomed`).
     pub zoomed: bool,
     /// The view's corners close in for a few ticks after a click moves
     /// it.
-    special_frame: i32,
+    pub(crate) special_frame: i32,
 }
 
 impl RadarView {
@@ -371,6 +371,24 @@ impl RadarView {
                 None
             }
         }
+    }
+
+    /// How far it has opened, out of 1, while opening or closing; none when
+    /// it's showing the map or shut.
+    pub fn opening(&self) -> Option<f32> {
+        if !self.activating && !self.deactivating {
+            return None;
+        }
+        let open = f32::from(RADAR_ACTIVATED_FRAME);
+        let shut = f32::from(MAX_RADAR_FRAMES);
+        let frame = f32::from(self.frame);
+        // Opening for the first time counts up to open; after that, opening
+        // counts down to it from shut, and closing counts up to shut.
+        Some(if self.frame <= RADAR_ACTIVATED_FRAME {
+            frame / open
+        } else {
+            (shut - frame) / (shut - open)
+        })
     }
 
     /// The Map button: zooms in or out.
@@ -643,7 +661,7 @@ fn window(width: i32) -> (i32, i32) {
 
 /// Each cell's trees: those whose occupy or overlap list covers it (the
 /// original's occupier and overlappers).
-fn terrain_by_cell(world: &World) -> Vec<Vec<usize>> {
+pub(crate) fn terrain_by_cell(world: &World) -> Vec<Vec<usize>> {
     let mut cells = vec![Vec::new(); 64 * 64];
     for (id, t) in world.terrains.iter() {
         let class = t.class();
@@ -785,21 +803,35 @@ fn render_terrain(
     }
 }
 
+/// Whose colour an object's dot on the radar is, if it has one: soldiers,
+/// vehicles and aircraft do, but not cloaked enemies.
+///
+/// port: RADAR.CPP RadarClass::Render_Infantry
+pub(crate) fn dot_of(world: &World, object: ObjectRef) -> Option<House> {
+    let house = world.owner_of(object)?;
+    // Not in the original: with fog of war, nothing the player can't see.
+    if !world.player_knows(object) {
+        return None;
+    }
+    match object {
+        ObjectRef::Infantry(_) | ObjectRef::Aircraft(_) => Some(house),
+        ObjectRef::Unit(u) => {
+            let ally = world.is_ally(world.scenario.player, Some(house));
+            (world.units[u].cloak != Cloak::Cloaked || ally).then_some(house)
+        }
+        _ => None,
+    }
+}
+
 /// Soldiers as a dot where they stand in the cell; vehicles and aircraft
 /// fill it. Cloaked enemies don't show.
 ///
 /// port: RADAR.CPP RadarClass::Render_Infantry
 fn render_objects(canvas: &mut Canvas, world: &World, cell: CellNumber, x: i32, y: i32, size: i32) {
-    let player = world.scenario.player;
     for object in world.occupiers(cell) {
-        let Some(house) = world.owner_of(object) else {
+        let Some(house) = dot_of(world, object) else {
             continue;
         };
-        // Not in the original: with fog of war, nothing the player can't
-        // see.
-        if !world.player_knows(object) {
-            continue;
-        }
         let color = house_colors(house).1;
         match object {
             ObjectRef::Infantry(i) => {
@@ -819,15 +851,7 @@ fn render_objects(canvas: &mut Canvas, world: &World, cell: CellNumber, x: i32, 
                 };
                 canvas.put(x + xoff, y + yoff, color);
             }
-            ObjectRef::Unit(u) => {
-                let unit = &world.units[u];
-                if unit.cloak == Cloak::Cloaked && !world.is_ally(player, Some(house)) {
-                    continue;
-                }
-                fat_pixel(canvas, x, y, color, size);
-            }
-            ObjectRef::Aircraft(_) => fat_pixel(canvas, x, y, color, size),
-            _ => {}
+            _ => fat_pixel(canvas, x, y, color, size),
         }
     }
 }

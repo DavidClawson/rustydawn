@@ -272,16 +272,8 @@ fn update_cursor(
         .flatten()
         .and_then(|w| map_pixel(w, size));
     // Over the radar's map.
-    let (ux, uy) = (
-        (mouse.x / sidebar.scale) as i32,
-        (mouse.y / sidebar.scale) as i32,
-    );
     let spot = if sidebar.view.active && sidebar.placing.is_none() {
-        let width = sidebar.size.0;
-        sidebar
-            .view
-            .radar
-            .spot(&game.world, &sidebar.tactical, width, ux, uy)
+        sidebar.radar_spot(&game.world, mouse)
     } else {
         None
     };

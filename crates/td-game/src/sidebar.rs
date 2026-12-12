@@ -25,6 +25,12 @@
 //!   stops repairing it), or sells it or a wall; a right click on the map
 //!   ends the mode. Selling the last building ends the Sell mode.
 //!
+//! With `--art remastered` it's the Remastered Collection's sidebar instead
+//! ([`td_assets::hd_sidebar`]), drawn in the screen's own pixels, with the
+//! map the window's whole height beside it: the same clicks do the same
+//! things, the pictures are in tabs, and a note beside the panel says what
+//! the mouse is over.
+//!
 //! port: SIDEBAR.CPP StripClass::SelectClass::Action (what a click on a
 //! picture does), SidebarClass::AI (the Tab key), TAB.CPP TabClass
 //! (the Sidebar tab); DISPLAY.CPP DisplayClass::Set_Cursor_Pos (the
@@ -40,6 +46,8 @@ use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PrimaryWindow;
+use td_assets::hd_sidebar::{HdHit, HdSidebar};
+use td_assets::picture::Picture;
 use td_assets::radar::{RadarArt, RadarSpot, Tactical};
 use td_assets::sidebar::{Hit, SCREEN_H, SidebarArt, SidebarView};
 use td_assets::ui::Canvas;
@@ -49,7 +57,7 @@ use td_sim::click::{Cursor, Mode};
 use td_sim::command::Command;
 use td_sim::coord::cell_coord;
 use td_sim::map::CellNumber;
-use td_sim::sidebar::Construction;
+use td_sim::sidebar::{Buildable, Construction};
 use td_sim::world::World;
 
 use crate::live::{Game, cursor_world, map_pixel};
@@ -82,6 +90,16 @@ pub struct Sidebar {
     /// The game tick the interface last moved on.
     seen: u32,
     pub(crate) dirty: bool,
+    /// The Remastered sidebar, if that's the one shown.
+    hd: Option<HdSidebar>,
+    /// Where its panel is in the window, and the screen's pixels to one of
+    /// the window's.
+    panel: Rect,
+    factor: f32,
+    /// What the mouse is over on it.
+    hover: Option<HdHit>,
+    wheel_left: f32,
+    tip: Handle<Image>,
 }
 
 impl Sidebar {
@@ -99,7 +117,59 @@ impl Sidebar {
             zone: None,
             seen: 0,
             dirty: true,
+            hd: None,
+            panel: Rect::default(),
+            factor: 1.0,
+            hover: None,
+            wheel_left: 0.0,
+            tip: Handle::default(),
         }
+    }
+
+    /// Shows the Remastered sidebar from here on.
+    pub fn remaster(&mut self, hd: HdSidebar) {
+        self.hd = Some(hd);
+        self.whole_radar();
+        self.dirty = true;
+    }
+
+    /// The Remastered radar is big enough to start with the whole map.
+    fn whole_radar(&mut self) {
+        if self.hd.is_some() {
+            self.view.radar.zoomed = false;
+        }
+    }
+
+    /// A point of the window in the Remastered panel's pixels, if it's on
+    /// the panel.
+    fn on_panel(&self, at: Vec2) -> Option<(i32, i32)> {
+        let on = (at - self.panel.min) * self.factor;
+        self.panel
+            .contains(at)
+            .then_some((on.x as i32, on.y as i32))
+    }
+
+    /// Whether a point of the window is on the button for the options.
+    pub(crate) fn over_options(&self, world: &World, at: Vec2) -> bool {
+        if let Some(hd) = &self.hd {
+            return self
+                .on_panel(at)
+                .is_some_and(|on| hd.hit(world, self.view.active, on) == HdHit::Menu);
+        }
+        let (x, y) = ((at.x / self.scale) as i32, (at.y / self.scale) as i32);
+        self.view.hit(self.size.0, x, y) == Hit::OptionsTab
+    }
+
+    /// What a point of the window is over on the radar's map.
+    pub(crate) fn radar_spot(&self, world: &World, at: Vec2) -> Option<RadarSpot> {
+        if let Some(hd) = &self.hd {
+            let on = self.on_panel(at)?;
+            return hd.spot(&self.view, world, &self.tactical, on);
+        }
+        let (x, y) = ((at.x / self.scale) as i32, (at.y / self.scale) as i32);
+        self.view
+            .radar
+            .spot(world, &self.tactical, self.size.0, x, y)
     }
 
     /// Starts over for another mission (maybe in another theater): its
@@ -115,6 +185,11 @@ impl Sidebar {
         self.zone = None;
         self.seen = 0;
         self.dirty = true;
+        self.hover = None;
+        if let Some(hd) = &mut self.hd {
+            hd.reload();
+        }
+        self.whole_radar();
     }
 
     /// Draws the placement cursor onto the map's page, if a building is
@@ -138,6 +213,10 @@ pub(crate) struct UiCamera;
 /// The sprite the tabs and sidebar are drawn on.
 #[derive(Component)]
 struct Overlay;
+
+/// The sprite the note beside the Remastered sidebar is drawn on.
+#[derive(Component)]
+struct Tip;
 
 pub struct SidebarPlugin;
 
@@ -172,6 +251,15 @@ fn spawn(mut commands: Commands, mut sidebar: ResMut<Sidebar>, mut images: ResMu
         Transform::from_xyz(0.0, 0.0, 0.0),
         RenderLayers::layer(UI_LAYER),
         Overlay,
+    ));
+    sidebar.tip = images.add(blank(1, 1));
+    commands.spawn((
+        Sprite::from_image(sidebar.tip.clone()),
+        bevy::sprite::Anchor::CENTER_RIGHT,
+        Transform::from_xyz(0.0, 0.0, 1.0),
+        Visibility::Hidden,
+        RenderLayers::layer(UI_LAYER),
+        Tip,
     ));
 }
 
@@ -229,15 +317,35 @@ fn layout(
         sidebar.scale = scale;
         sidebar.dirty = true;
     }
-    let (left, top, right, bottom) = sidebar.view.map_rect(classic.0, classic.1);
-    let rect = Rect::new(
-        left as f32 * scale,
-        top as f32 * scale,
-        (right as f32 * scale).min(size.x),
-        (bottom as f32 * scale).min(size.y),
-    );
-    map_view.0 = rect;
     let factor = window.scale_factor();
+    let out = sidebar.view.active;
+    let fitted = sidebar.hd.as_mut().map(|hd| {
+        let physical = (
+            window.physical_width() as i32,
+            window.physical_height() as i32,
+        );
+        (hd.fit(physical), hd.size(out))
+    });
+    let rect = if let Some((changed, (w, h))) = fitted {
+        let panel = Vec2::new(w as f32, h as f32) / factor;
+        let corner = Vec2::new(size.x - panel.x, 0.0);
+        let panel = Rect::from_corners(corner, corner + panel);
+        sidebar.dirty |= changed || panel != sidebar.panel;
+        sidebar.panel = panel;
+        sidebar.factor = factor;
+        // Put away, its top lies over the map.
+        map_view.1 = if out { Rect::default() } else { panel };
+        Rect::new(0.0, 0.0, if out { panel.min.x } else { size.x }, size.y)
+    } else {
+        let (left, top, right, bottom) = sidebar.view.map_rect(classic.0, classic.1);
+        Rect::new(
+            left as f32 * scale,
+            top as f32 * scale,
+            (right as f32 * scale).min(size.x),
+            (bottom as f32 * scale).min(size.y),
+        )
+    };
+    map_view.0 = rect;
     let viewport = Viewport {
         physical_position: (rect.min * factor).as_uvec2(),
         physical_size: (rect.size() * factor).max(Vec2::ONE).as_uvec2(),
@@ -251,8 +359,16 @@ fn layout(
         camera.viewport = Some(viewport);
     }
     let (sprite, transform) = &mut *overlay;
-    sprite.custom_size = Some(Vec2::new(classic.0 as f32, classic.1 as f32) * scale);
-    transform.translation = Vec3::new(-size.x / 2.0, size.y / 2.0, 0.0);
+    let place = if fitted.is_some() {
+        sidebar.panel
+    } else {
+        Rect::from_corners(
+            Vec2::ZERO,
+            Vec2::new(classic.0 as f32, classic.1 as f32) * scale,
+        )
+    };
+    sprite.custom_size = Some(place.size());
+    transform.translation = Vec3::new(place.min.x - size.x / 2.0, size.y / 2.0 - place.min.y, 0.0);
 }
 
 /// Moves the interface on with the game: once a tick, as the original's
@@ -264,6 +380,7 @@ fn follow_game(game: Res<Game>, mut sidebar: ResMut<Sidebar>, mut ui_sounds: Res
         sidebar.view = SidebarView::new(&game.world);
         let height = sidebar.size.1;
         sidebar.view.set_height(height);
+        sidebar.whole_radar();
         sidebar.placing = None;
     } else {
         for _ in sidebar.seen..ticks {
@@ -276,6 +393,9 @@ fn follow_game(game: Res<Game>, mut sidebar: ResMut<Sidebar>, mut ui_sounds: Res
     if ticks != sidebar.seen {
         sidebar.seen = ticks;
         sidebar.dirty = true;
+        if let Some(hd) = &mut sidebar.hd {
+            hd.settle(&game.world);
+        }
     }
     // No buildings left, nothing to sell.
     let player = game.world.scenario.player as usize;
@@ -303,6 +423,9 @@ fn input(
     ending: Res<crate::ending::Ending>,
 ) {
     if game.world.game_over.is_some() || !ending.is_playing() {
+        if sidebar.hover.take().is_some() {
+            sidebar.dirty = true;
+        }
         return;
     }
     if keys.just_pressed(KeyCode::Tab) {
@@ -311,6 +434,13 @@ fn input(
     }
     if mouse.just_released(MouseButton::Left) && sidebar.view.pressed.take().is_some() {
         sidebar.dirty = true;
+    }
+    if sidebar.hd.is_some() {
+        let turned = (wheel.unit, wheel.delta.y);
+        let cursor = window.cursor_position();
+        let sounds = &mut ui_sounds;
+        input_remastered(&mut sidebar, &mut game, sounds, cursor, &mouse, turned);
+        return;
     }
     let Some(cursor) = window.cursor_position() else {
         return;
@@ -341,7 +471,9 @@ fn input(
             Hit::RepairButton => mode_control(&mut sidebar, &mut game, Mode::Repair),
             Hit::SellButton => mode_control(&mut sidebar, &mut game, Mode::Sell),
             Hit::Cameo(column, slot) => {
-                left_click(&mut sidebar, &mut game, &mut ui_sounds, column, slot)
+                if let Some(entry) = sidebar.view.entry(&game.world, column, slot) {
+                    left_click(&mut sidebar, &mut game, &mut ui_sounds, entry);
+                }
             }
             _ => {}
         }
@@ -349,8 +481,70 @@ fn input(
     }
     if mouse.just_pressed(MouseButton::Right)
         && let Hit::Cameo(column, slot) = hit
+        && let Some(entry) = sidebar.view.entry(&game.world, column, slot)
     {
-        right_click(&mut sidebar, &mut game, column, slot);
+        right_click(&mut sidebar, &mut game, entry);
+    }
+}
+
+/// The mouse on the Remastered sidebar. (Its options button is
+/// [`crate::options`]'s, and the radar [`radar_input`]'s, as the classic
+/// one's are.)
+fn input_remastered(
+    sidebar: &mut Sidebar,
+    game: &mut Game,
+    ui_sounds: &mut UiSounds,
+    cursor: Option<Vec2>,
+    mouse: &ButtonInput<MouseButton>,
+    (unit, turned): (MouseScrollUnit, f32),
+) {
+    let on = cursor.and_then(|at| sidebar.on_panel(at));
+    let out = sidebar.view.active;
+    let Some(hd) = &mut sidebar.hd else {
+        return;
+    };
+    let world = &game.world;
+    let hit = on.map(|on| hd.hit(world, out, on));
+    if hit != sidebar.hover {
+        sidebar.hover = hit;
+        sidebar.dirty = true;
+    }
+    let Some(hit) = hit else {
+        return;
+    };
+    // The wheel scrolls the pictures, over them or beside them.
+    if let HdHit::Slot(_) | HdHit::PageUp | HdHit::PageDown | HdHit::Panel = hit {
+        let rows = wheel_steps(&mut sidebar.wheel_left, unit, turned);
+        if rows != 0 {
+            hd.scroll(world, -rows);
+            sidebar.dirty = true;
+        }
+    } else {
+        sidebar.wheel_left = 0.0;
+    }
+    let left = mouse.just_pressed(MouseButton::Left);
+    if left {
+        sidebar.dirty = true;
+    }
+    match hit {
+        HdHit::Tab(tab) if left => hd.choose(world, tab),
+        HdHit::PageUp if left => hd.scroll(world, -hd.page()),
+        HdHit::PageDown if left => hd.scroll(world, hd.page()),
+        HdHit::PutAway if left => sidebar.view.active = !out,
+        HdHit::Map if left => sidebar.view.radar.toggle_zoom(),
+        HdHit::Repair if left => mode_control(sidebar, game, Mode::Repair),
+        HdHit::Sell if left => mode_control(sidebar, game, Mode::Sell),
+        HdHit::Slot(index) => {
+            let Some(entry) = hd.entry(world, index) else {
+                return;
+            };
+            if left {
+                left_click(sidebar, game, ui_sounds, entry);
+            } else if mouse.just_pressed(MouseButton::Right) {
+                right_click(sidebar, game, entry);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -390,17 +584,8 @@ fn mode_control(sidebar: &mut Sidebar, game: &mut Game, mode: Mode) {
 /// building in progress".
 ///
 /// port: SIDEBAR.CPP StripClass::SelectClass::Action (LEFTPRESS)
-fn left_click(
-    sidebar: &mut Sidebar,
-    game: &mut Game,
-    ui_sounds: &mut UiSounds,
-    column: usize,
-    slot: usize,
-) {
+fn left_click(sidebar: &mut Sidebar, game: &mut Game, ui_sounds: &mut UiSounds, entry: Buildable) {
     let world = &game.world;
-    let Some(entry) = sidebar.view.entry(world, column, slot) else {
-        return;
-    };
     let player = world.scenario.player as usize;
     let busy = world.houses[player].production[entry.kind as usize].is_some();
     let command = |c| Command::Sidebar(c, entry.kind, entry.id);
@@ -423,11 +608,8 @@ fn left_click(
 /// cancel it (and put down any building picked up).
 ///
 /// port: SIDEBAR.CPP StripClass::SelectClass::Action (RIGHTPRESS)
-fn right_click(sidebar: &mut Sidebar, game: &mut Game, column: usize, slot: usize) {
+fn right_click(sidebar: &mut Sidebar, game: &mut Game, entry: Buildable) {
     let world = &game.world;
-    let Some(entry) = sidebar.view.entry(world, column, slot) else {
-        return;
-    };
     let Some(f) = entry.factory.and_then(|f| world.factories.get(f)) else {
         return;
     };
@@ -602,12 +784,8 @@ fn radar_input(
     let Some(cursor) = window.cursor_position() else {
         return;
     };
-    let scale = sidebar.scale;
-    let (x, y) = ((cursor.x / scale) as i32, (cursor.y / scale) as i32);
-    let width = sidebar.size.0;
     let tactical = sidebar.tactical;
-    let Some(RadarSpot::Cell(cell)) = sidebar.view.radar.spot(&game.world, &tactical, width, x, y)
-    else {
+    let Some(RadarSpot::Cell(cell)) = sidebar.radar_spot(&game.world, cursor) else {
         return;
     };
     if !game.world.selection.is_empty() {
@@ -649,11 +827,49 @@ fn radar_input(
     sidebar.dirty = true;
 }
 
-fn draw(mut sidebar: ResMut<Sidebar>, game: Res<Game>, mut images: ResMut<Assets<Image>>) {
+fn draw(
+    mut sidebar: ResMut<Sidebar>,
+    game: Res<Game>,
+    mut images: ResMut<Assets<Image>>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut tip: Single<(&mut Sprite, &mut Transform, &mut Visibility), With<Tip>>,
+) {
     if !sidebar.dirty || sidebar.size.0 == 0 {
         return;
     }
     sidebar.dirty = false;
+    let s = &mut *sidebar;
+    if let Some(hd) = &mut s.hd {
+        let world = &game.world;
+        let art = (&s.art, &game.art);
+        let panel = hd.draw(&s.view, art, world, &s.tactical, s.hover);
+        show(&mut images, &s.image, panel);
+        let note = s.hover.and_then(|hit| hd.tip(&s.view, world, hit));
+        let (sprite, transform, visibility) = &mut *tip;
+        let Some((note, y)) = note else {
+            **visibility = Visibility::Hidden;
+            return;
+        };
+        let size = Vec2::new(note.width as f32, note.height as f32) / s.factor;
+        // Beside the panel, and all of it in the window; with the panel put
+        // away, under its top.
+        let half = window.size() / 2.0;
+        let (right, middle) = if s.view.active {
+            (s.panel.min.x - 6.0, y as f32 / s.factor)
+        } else {
+            (s.panel.max.x, s.panel.max.y + 6.0 + size.y / 2.0)
+        };
+        let middle = middle.clamp(size.y / 2.0, half.y * 2.0 - size.y / 2.0);
+        // (On whole pixels, or the letters blur.)
+        let whole = |v: f32| (v * s.factor).round() / s.factor;
+        let top = whole(middle - size.y / 2.0);
+        transform.translation.x = whole(right) - half.x;
+        transform.translation.y = half.y - top - size.y / 2.0;
+        sprite.custom_size = Some(size);
+        show(&mut images, &s.tip, note);
+        **visibility = Visibility::Visible;
+        return;
+    }
     let (w, h) = sidebar.size;
     let mut canvas = Canvas::new(w, h, (0, 0));
     let radar = (&sidebar.radar_art, &game.art, &sidebar.tactical);
@@ -668,6 +884,20 @@ fn draw(mut sidebar: ResMut<Sidebar>, game: Res<Game>, mut images: ResMut<Assets
         *image = blank(w as u32, h as u32);
     }
     image.data = Some(rgba);
+}
+
+/// Puts a picture where a sprite shows it.
+fn show(images: &mut Assets<Image>, handle: &Handle<Image>, picture: Picture) {
+    let (w, h) = (picture.width.max(1) as u32, picture.height.max(1) as u32);
+    let Some(mut image) = images.get_mut(handle) else {
+        return;
+    };
+    if image.size() != UVec2::new(w, h) {
+        *image = blank(w, h);
+    }
+    if !picture.rgba.is_empty() {
+        image.data = Some(picture.rgba);
+    }
 }
 
 #[cfg(test)]

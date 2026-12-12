@@ -2515,6 +2515,30 @@ are parked in `docs/IDEAS.md` until one is taken up.
   was, pixel for pixel. `td-headless run --screen --screen-height` draws one.
   - Fixed with it: the strips couldn't be scrolled down with the mouse over
     them, by the arrows or the wheel, since the sidebar was first shown.
+- **The Remastered sidebar (2026-12-12),** with `--art remastered` only; the
+  classic one is as it was, pixel for pixel (td-assets `hd_sidebar`, `hd_radar`,
+  `picture`).
+  - The interface's pieces, the build pictures, the list of which is whose and
+    the lettering are read from the player's install as the game starts
+    (`TEXTURES_SRGB.MEG`, `CONFIG.MEG`); nothing of them is in the repo. If
+    they can't be read, it's the classic sidebar. The Remaster's own layout
+    files aren't readable, so the places were measured from the pieces and
+    may not be the same to the pixel.
+  - Three pictures wide, in tabs: structures, infantry, vehicles (with
+    aircraft) and support, which is empty until special weapons are ported. A
+    tab shows how far its work is, and glows when a building is ready to put
+    down and another tab is open.
+  - It's as high as the window, in the screen's own pixels. The map has the
+    window's whole height beside it, and all of it when the panel is put away.
+  - The radar is drawn finer, and starts with the whole map instead of zoomed
+    in. A note beside the panel gives a price, the power made and used, or
+    what a button does.
+  - New units' pictures are our own, at the same size
+    (`expansion/ICONS/*_HD.png`). A redraw, once a tick, takes about 4 ms at
+    2560x1080 and 11 ms at 4K.
+  - Fixed with it, on both sidebars: a click on the Options button opened the
+    menu and closed it again at once, as the menu took it for a click beside
+    itself.
 - **A stopped vehicle shows it (2026-12-12).** Selected, it has a whole box in
   red and white stripes instead of white corners, and with nothing else
   selected the cursor over the ground says it can't move. At night the boxes,

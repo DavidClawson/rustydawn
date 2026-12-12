@@ -28,6 +28,8 @@ struct Pack {
     size: f32,
     /// Its picture for the sidebar, if it can be built.
     icon: Option<&'static [u8]>,
+    /// The same for the Remastered sidebar, whose pictures are bigger.
+    large_icon: Option<&'static [u8]>,
 }
 
 static UNITS: [Pack; 7] = [
@@ -39,6 +41,7 @@ static UNITS: [Pack; 7] = [
         // long as the mammoth's.
         size: 0.88,
         icon: Some(include_bytes!("../../../expansion/ICONS/ABRAMS.png")),
+        large_icon: Some(include_bytes!("../../../expansion/ICONS/ABRAMS_HD.png")),
     },
     Pack {
         name: "MRAPMG",
@@ -46,6 +49,7 @@ static UNITS: [Pack; 7] = [
         drawn_as: "MRAPMG",
         size: MRAP_SIZE,
         icon: Some(include_bytes!("../../../expansion/ICONS/MRAPMG.png")),
+        large_icon: Some(include_bytes!("../../../expansion/ICONS/MRAPMG_HD.png")),
     },
     Pack {
         name: "MRAPGL",
@@ -53,6 +57,7 @@ static UNITS: [Pack; 7] = [
         drawn_as: "MRAPGL",
         size: MRAP_SIZE,
         icon: Some(include_bytes!("../../../expansion/ICONS/MRAPGL.png")),
+        large_icon: Some(include_bytes!("../../../expansion/ICONS/MRAPGL_HD.png")),
     },
     Pack {
         name: "UAVTEAM",
@@ -60,6 +65,7 @@ static UNITS: [Pack; 7] = [
         drawn_as: "UAVTEAM",
         size: 1.0,
         icon: Some(include_bytes!("../../../expansion/ICONS/UAVTEAM.png")),
+        large_icon: Some(include_bytes!("../../../expansion/ICONS/UAVTEAM_HD.png")),
     },
     Pack {
         name: "UAV",
@@ -67,6 +73,7 @@ static UNITS: [Pack; 7] = [
         drawn_as: "UAV",
         size: 1.1,
         icon: None,
+        large_icon: None,
     },
     // (The same picture, a little smaller and a little bigger, until each
     // has its own.)
@@ -76,6 +83,7 @@ static UNITS: [Pack; 7] = [
         drawn_as: "UAV",
         size: 0.95,
         icon: None,
+        large_icon: None,
     },
     Pack {
         name: "UAVBOMB",
@@ -83,6 +91,7 @@ static UNITS: [Pack; 7] = [
         drawn_as: "UAV",
         size: 1.35,
         icon: None,
+        large_icon: None,
     },
 ];
 
@@ -446,6 +455,11 @@ pub fn shape(name: &str, palette: &Palette) -> Option<Shp> {
         })
         .collect();
     Shp::from_frames(small.size, &frames).ok()
+}
+
+/// A new unit's picture for the Remastered sidebar.
+pub fn large_icon(name: &str) -> Option<crate::picture::Picture> {
+    crate::picture::Picture::from_png(pack(name)?.large_icon?)
 }
 
 /// A new unit's picture for the sidebar, in a theater's palette, with what

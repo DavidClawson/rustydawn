@@ -126,8 +126,9 @@ missions/NIGHTWATCH.INI`, and `missions/PROVING.INI` to try things out on.
 These and the night look can also be switched in the game: Options, then
 Extras. The choices are kept for next time.
 `--art remastered` draws the map in the Remastered Collection's HD art, read
-from your install (so it needs the Remaster, not only its classic files);
-anything it has no HD art for yet is drawn in the classic art.
+from your install (so it needs the Remaster, not only its classic files), with
+its sidebar too, the pictures in tabs; anything it has no HD art for yet is
+drawn in the classic art.
 `--edit MYMAP.INI` opens the map editor instead. The panel's groups (click
 the group's name for all of them) have terrain, trees, Tiberium and walls,
 buildings, vehicles, soldiers and waypoints, and pages for the triggers, the

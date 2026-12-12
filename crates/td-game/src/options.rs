@@ -26,7 +26,6 @@ use td_assets::GameData;
 use td_assets::controls::Controls;
 use td_assets::options::{Choice, Mission, OptionsArt, Playing, game_options};
 use td_assets::save::{FORMAT, SaveInfo, SavedGame};
-use td_assets::sidebar::Hit;
 use td_assets::theme::Song;
 use td_assets::ui::UiArt;
 
@@ -104,10 +103,9 @@ fn open(
         return;
     }
     let on_tab = mouse.just_pressed(MouseButton::Left)
-        && window.cursor_position().is_some_and(|at| {
-            let (x, y) = ((at.x / sidebar.scale) as i32, (at.y / sidebar.scale) as i32);
-            sidebar.view.hit(sidebar.size.0, x, y) == Hit::OptionsTab
-        });
+        && window
+            .cursor_position()
+            .is_some_and(|at| sidebar.over_options(&game.world, at));
     // Escape first stops aiming a flare.
     if flare_aim.active && !on_tab && keys.just_pressed(KeyCode::Escape) {
         flare_aim.active = false;

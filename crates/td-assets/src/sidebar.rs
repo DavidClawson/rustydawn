@@ -212,7 +212,7 @@ impl SidebarArt {
         Ok(Self { cameos, ..art })
     }
 
-    fn cameo(&self, kind: BuildKind, id: i8) -> Option<&Shp> {
+    pub(crate) fn cameo(&self, kind: BuildKind, id: i8) -> Option<&Shp> {
         self.cameos
             .iter()
             .find(|(k, i, _)| *k == kind && *i == id)
@@ -497,6 +497,19 @@ impl SidebarView {
 
     pub fn height(&self) -> i32 {
         self.height
+    }
+
+    /// How far up its bar the power stands, and the power drained, out of
+    /// 1.
+    pub(crate) fn power_shown(&self) -> (f32, f32) {
+        let room = self.power_room();
+        let part = |gauge: &Gauge| gauge.shown(room) as f32 / room.max(1) as f32;
+        (part(&self.power), part(&self.drain))
+    }
+
+    /// The credits as they're shown, counting up or down to what there is.
+    pub(crate) fn credits_shown(&self) -> i32 {
+        self.credits.current
     }
 
     /// The pictures showing on each strip.

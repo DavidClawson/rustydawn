@@ -119,8 +119,9 @@ struct Cli {
     /// edges through its colour tables, stepping each tick.
     #[arg(long)]
     classic_drawing: bool,
-    /// The art the map is drawn in: the 1995 game's (the default), or the
-    /// Remastered Collection's, read from its install, where it has it.
+    /// The art the map and the sidebar are drawn in: the 1995 game's (the
+    /// default), or the Remastered Collection's, read from its install, where
+    /// it has it. The Remastered sidebar has its pictures in tabs.
     #[arg(long, value_enum, default_value_t = render::ArtSet::Classic)]
     art: render::ArtSet,
     /// An extra the original never had: the map at night, lit by gunfire,
@@ -439,6 +440,24 @@ fn remastered_art(cli: &Cli) -> Result<Option<td_assets::remaster::RemasterArt>>
     }
 }
 
+/// The Remastered sidebar, to go with its art; the classic one stays if it
+/// can't be read.
+fn remastered_sidebar(
+    cli: &Cli,
+    sidebar: &mut sidebar::Sidebar,
+    strings: &td_formats::StringTable,
+) -> Result<()> {
+    let classic = td_assets::locate_data(cli.data.as_deref())?;
+    let Some(dir) = td_assets::remaster::RemasterArt::find(&classic) else {
+        return Ok(());
+    };
+    match td_assets::hd_sidebar::HdSidebar::open(&dir, strings) {
+        Ok(hd) => sidebar.remaster(hd),
+        Err(e) => eprintln!("the Remastered sidebar can't be read, so it's the classic one: {e:#}"),
+    }
+    Ok(())
+}
+
 /// Saves a screenshot after a while, then quits.
 fn screenshot_to(app: &mut App, path: PathBuf, after: f32) -> Result<()> {
     // The screenshot counts as saved once the file exists, so an old one would
@@ -500,7 +519,7 @@ fn run(mut cli: Cli, boxes: bool) -> Result<()> {
         cursors,
         ending,
         mut sound,
-        sidebar,
+        mut sidebar,
         front: front_art,
     } = load(&cli, &prefs)?;
     let mut queue = movie::MovieQueue::default();
@@ -539,6 +558,9 @@ fn run(mut cli: Cli, boxes: bool) -> Result<()> {
         )
     };
     let remastered = remastered_art(&cli)?;
+    if remastered.is_some() {
+        remastered_sidebar(&cli, &mut sidebar, &ending.ui.strings)?;
+    }
     let title = match &cli.scenario {
         Some(name) => format!("rustydawn: {}", name.to_ascii_uppercase()),
         None => "rustydawn".to_string(),

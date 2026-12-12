@@ -354,6 +354,12 @@ fn input(
         typed.clear();
         return;
     };
+    // Just started: what's pressed is what it was opened with, and a click
+    // beside the options menu would close it again.
+    if running.is_added() {
+        typed.clear();
+        return;
+    }
     for event in typed.read() {
         if event.state != ButtonState::Pressed {
             continue;

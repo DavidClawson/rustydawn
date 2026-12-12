@@ -27,7 +27,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -76,14 +76,14 @@ pub struct TeamColor {
 }
 
 /// An archive of the Remaster's.
-struct Archive {
+pub(crate) struct Archive {
     meg: Meg,
     by_name: HashMap<String, usize>,
     file: BufReader<File>,
 }
 
 impl Archive {
-    fn open(path: &Path) -> Result<Self> {
+    pub(crate) fn open(path: &Path) -> Result<Self> {
         let mut file = BufReader::new(
             File::open(path).with_context(|| format!("opening {}", path.display()))?,
         );
@@ -97,9 +97,22 @@ impl Archive {
         Ok(Self { meg, by_name, file })
     }
 
-    fn read(&mut self, path: &str) -> Option<Vec<u8>> {
+    pub(crate) fn read(&mut self, path: &str) -> Option<Vec<u8>> {
         let &i = self.by_name.get(&normal(path))?;
         Meg::read(&self.meg.entries[i], &mut self.file).ok()
+    }
+
+    /// Part of a file, for one too big to read whole.
+    pub(crate) fn read_part(&mut self, path: &str, at: u64, length: usize) -> Option<Vec<u8>> {
+        let &i = self.by_name.get(&normal(path))?;
+        let entry = &self.meg.entries[i];
+        if at + length as u64 > entry.size {
+            return None;
+        }
+        self.file.seek(SeekFrom::Start(entry.start + at)).ok()?;
+        let mut bytes = vec![0; length];
+        self.file.read_exact(&mut bytes).ok()?;
+        Some(bytes)
     }
 }
 
