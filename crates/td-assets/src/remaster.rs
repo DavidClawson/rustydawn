@@ -97,6 +97,14 @@ impl Archive {
         Ok(Self { meg, by_name, file })
     }
 
+    /// Each file's name, and where its bytes are in the archive.
+    pub(crate) fn files(&self) -> impl Iterator<Item = (&str, u64, u64)> {
+        self.meg
+            .entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.start, e.size))
+    }
+
     pub(crate) fn read(&mut self, path: &str) -> Option<Vec<u8>> {
         let &i = self.by_name.get(&normal(path))?;
         Meg::read(&self.meg.entries[i], &mut self.file).ok()

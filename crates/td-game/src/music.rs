@@ -6,6 +6,11 @@
 //! track at the music volume option (full, as CONQUER.INI's default). M
 //! mutes it with the sounds.
 //!
+//! Not in the original: with `--music`, or the Extras dialog's Music, the
+//! Remaster's recordings play instead, in random order (see
+//! [`td_assets::jukebox`]). They're read from its install, and decoded as
+//! they play.
+//!
 //! port: THEME.CPP ThemeClass; CONQUER.CPP Main_Loop (a piece picked when
 //! none is playing), Play_Movie (`Theme.Queue_Song`); SCENARIO.CPP
 //! Start_Scenario (`THEME_AOI`)
@@ -16,8 +21,10 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use bevy::prelude::*;
 use td_assets::GameData;
 use td_assets::audio::Pcm;
-use td_assets::theme::{AOI, Song, THEMES, Theme, file_name};
-use td_formats::Aud;
+use td_assets::controls::ListedTune;
+use td_assets::jukebox::{Jukebox, Playlist};
+use td_assets::theme::{Song, THEMES, Theme, file_name};
+use td_formats::{Aud, MsAdpcm};
 use td_sim::campaign::Movies;
 use td_sim::scenario::ScenarioInfo;
 
@@ -33,7 +40,17 @@ pub struct Music {
     theme: Theme,
     /// The current piece is to fade out.
     fade: bool,
-    loading: Option<Mutex<Receiver<Pcm>>>,
+    loading: Option<Mutex<Receiver<Sound>>>,
+    /// The Remaster's music, if it's there.
+    jukebox: Option<Jukebox>,
+    playlist: Playlist,
+}
+
+/// A piece ready to play.
+enum Sound {
+    Classic(Pcm),
+    /// With its loudness.
+    Remastered(MsAdpcm, f32),
 }
 
 impl Music {
@@ -45,7 +62,39 @@ impl Music {
             theme: Theme::new(|name| data.has(name), seed),
             fade: false,
             loading: None,
+            jukebox: None,
+            playlist: Playlist::Classic,
         }
+    }
+
+    /// The Remaster's music, to choose from.
+    pub fn set_jukebox(&mut self, jukebox: Option<Jukebox>) {
+        self.jukebox = jukebox;
+    }
+
+    /// Whether the Remaster's music is there.
+    pub fn has_tunes(&self) -> bool {
+        self.jukebox.is_some()
+    }
+
+    /// The Remaster's music, for the sound controls.
+    pub fn listed(&self) -> Vec<ListedTune> {
+        self.jukebox.as_ref().map_or_else(Vec::new, ListedTune::all)
+    }
+
+    /// Which music plays from the next piece on (the classic, if the
+    /// Remaster's isn't there).
+    pub fn set_playlist(&mut self, playlist: Playlist) {
+        self.playlist = playlist;
+        let tunes = self.jukebox.as_ref().map_or(&[][..], |j| &j.tunes);
+        let picked = (0..tunes.len()).filter(|&i| playlist.has(&tunes[i]));
+        self.theme.pick_from(picked.collect());
+    }
+
+    /// Plays what a mission with no music of its own starts with.
+    pub fn queue_opening(&mut self) {
+        let song = self.theme.opening();
+        self.queue(song);
     }
 
     /// The music's state.
@@ -68,6 +117,15 @@ impl Music {
     pub fn queue(&mut self, song: Song) {
         if self.theme.queue(song) {
             self.fade = true;
+        }
+    }
+
+    /// Plays whatever comes next. (Of the Remaster's, even after a piece
+    /// that always plays again, as the map of the world's does.)
+    pub fn queue_another(&mut self) {
+        match self.playlist {
+            Playlist::Classic => self.queue(Song::PickAnother),
+            _ => self.queue_opening(),
         }
     }
 
@@ -95,7 +153,7 @@ impl Music {
             }
             self.queue(transit);
             if transit == Song::None {
-                self.queue(Song::Theme(AOI));
+                self.queue_opening();
             }
         } else {
             self.queue(Song::None);
@@ -103,7 +161,7 @@ impl Music {
             // NEWMENU: after the briefing box, for a mission without a
             // briefing movie.
             if !briefed && transit == Song::None {
-                self.queue(Song::Theme(AOI));
+                self.queue_opening();
             }
         }
     }
@@ -113,7 +171,19 @@ pub struct MusicPlugin;
 
 impl Plugin for MusicPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, play.after(EndingSet));
+        app.add_systems(Update, (follow_choice, play).chain().after(EndingSet));
+    }
+}
+
+/// The Extras dialog's choice of music, at once: what's playing fades out
+/// for a piece of the new choice.
+fn follow_choice(prefs: Res<crate::prefs::Prefs>, mut music: ResMut<Music>) {
+    let wanted = prefs.extras.music;
+    if wanted != music.playlist {
+        music.set_playlist(wanted);
+        if music.has_tunes() {
+            music.queue_opening();
+        }
     }
 }
 
@@ -143,8 +213,11 @@ fn play(
             .map_or(Err(TryRecvError::Disconnected), |r| r.try_recv())
     });
     match received {
-        Some(Ok(pcm)) => {
-            mixer.play_music(&pcm, volume);
+        Some(Ok(piece)) => {
+            match piece {
+                Sound::Classic(pcm) => mixer.play_music(&pcm, volume),
+                Sound::Remastered(sound, loudness) => mixer.play_tune(sound, volume, loudness),
+            }
             music.loading = None;
         }
         Some(Err(TryRecvError::Disconnected)) => music.loading = None,
@@ -156,11 +229,30 @@ fn play(
         return;
     }
     let playing = mixer.music_playing() || music.loading.is_some();
-    let Some(index) = music.theme.ai(playing) else {
+    let Some(song) = music.theme.ai(playing) else {
         return;
     };
     mixer.stop_music();
     drop(mixer);
+    let index = match song {
+        Song::Theme(index) => index,
+        Song::Tune(tune) => {
+            let Some(jukebox) = music.jukebox.clone() else {
+                return;
+            };
+            info!("music {}", jukebox.tunes[tune].title);
+            let (to_main, from_thread) = channel();
+            std::thread::spawn(move || match jukebox.read(tune) {
+                Ok(sound) => {
+                    let _ = to_main.send(Sound::Remastered(sound, jukebox.tunes[tune].loudness));
+                }
+                Err(e) => warn!("can't play it: {e:#}"),
+            });
+            music.loading = Some(Mutex::new(from_thread));
+            return;
+        }
+        Song::None | Song::PickAnother => return,
+    };
     let name = file_name(THEMES[index]);
     let bytes = match sound.data.try_read(&name) {
         Ok(Some(bytes)) => bytes,
@@ -174,7 +266,7 @@ fn play(
     let (to_main, from_thread) = channel();
     std::thread::spawn(move || match Aud::from_bytes(&bytes) {
         Ok(aud) => {
-            let _ = to_main.send(Pcm::from_aud(&aud));
+            let _ = to_main.send(Sound::Classic(Pcm::from_aud(&aud)));
         }
         Err(e) => warn!("can't play {name}: {e}"),
     });

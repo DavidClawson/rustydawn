@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use td_data::SOUND_EFFECTS;
-use td_formats::Aud;
+use td_formats::{Aud, MsAdpcm};
 use td_sim::coord::{Coordinate, coord_cell};
 use td_sim::fixed::{cardinal_to_fixed, fixed_to_cardinal};
 use td_sim::map::CellNumber;
@@ -28,9 +28,9 @@ use crate::game_data::GameData;
 
 /// How many sounds play at once (the Westwood library's `MAX_SFX`).
 pub const CHANNELS: usize = 5;
-/// The samples a second the mixer makes, in stereo. The game's sounds are
-/// recorded at about this rate.
-pub const OUTPUT_RATE: u32 = 22050;
+/// The samples a second the mixer makes, in stereo: the Remaster's music's
+/// rate, twice the rate of the game's sounds.
+pub const OUTPUT_RATE: u32 = 44100;
 /// The announcer's priority: above every sound effect.
 const SPEECH_PRIORITY: u8 = 254;
 /// The map's width in cells (C++ `MAP_CELL_W`).
@@ -272,17 +272,65 @@ struct Voice {
     speech: bool,
 }
 
+/// A track's sound.
+#[derive(Debug, Clone)]
+enum Samples {
+    /// Samples, interleaved if stereo, at full scale 1.0.
+    Whole(Arc<Vec<f32>>),
+    /// Decoded a block at a time, as it plays: the block's number and its
+    /// samples.
+    Packed {
+        sound: Arc<MsAdpcm>,
+        block: Option<usize>,
+        samples: Vec<i16>,
+    },
+}
+
+impl Samples {
+    /// How many sample frames it has.
+    fn frames(&self, stereo: bool) -> usize {
+        match self {
+            Samples::Whole(samples) => samples.len() / if stereo { 2 } else { 1 },
+            Samples::Packed { sound, .. } => sound.frames(),
+        }
+    }
+
+    /// A frame's left and right.
+    fn frame(&mut self, at: usize, stereo: bool) -> [f32; 2] {
+        let width = if stereo { 2 } else { 1 };
+        match self {
+            Samples::Whole(samples) => [samples[at * width], samples[at * width + width - 1]],
+            Samples::Packed {
+                sound,
+                block,
+                samples,
+            } => {
+                let wanted = at / sound.block_frames;
+                if *block != Some(wanted) {
+                    sound.decode(wanted, samples);
+                    *block = Some(wanted);
+                }
+                let i = at % sound.block_frames * width;
+                [samples[i], samples[i + width - 1]].map(|s| f32::from(s) / 32768.0)
+            }
+        }
+    }
+}
+
 /// A movie's sound or a piece of music, played beside the channels.
 #[derive(Debug, Clone)]
 struct Track {
-    /// Samples, interleaved if stereo, at full scale 1.0.
-    samples: Arc<Vec<f32>>,
+    samples: Samples,
     stereo: bool,
     rate: u32,
     /// Where in the sound, in its own sample frames.
     at: f64,
+    /// The frame there and the one after, to play what's between them.
+    near: Option<(usize, [[f32; 2]; 2])>,
     /// 1.0 at full volume, 0.0 muted.
     gain: f32,
+    /// How loud the recording is to be, whatever the volume.
+    loudness: f32,
     /// How far through a fade it is: 1.0 until a fade starts, down to 0.0
     /// where it stops.
     level: f32,
@@ -291,13 +339,15 @@ struct Track {
 }
 
 impl Track {
-    fn new(samples: Arc<Vec<f32>>, rate: u32, stereo: bool, gain: f32) -> Self {
+    fn new(samples: Samples, rate: u32, stereo: bool, gain: f32) -> Self {
         Track {
             samples,
             stereo,
             rate: rate.max(1),
             at: 0.0,
+            near: None,
             gain,
+            loudness: 1.0,
             level: 1.0,
             fade: 0.0,
         }
@@ -305,17 +355,29 @@ impl Track {
 
     /// Adds the track into `out`; false once it has ended.
     fn render(&mut self, out: &mut [f32]) -> bool {
-        let width = if self.stereo { 2 } else { 1 };
-        let frames = self.samples.len() / width;
+        let frames = self.samples.frames(self.stereo);
         let step = f64::from(self.rate) / f64::from(OUTPUT_RATE);
         for frame in out.as_chunks_mut::<2>().0 {
             let i = self.at as usize;
             if i >= frames || self.level <= 0.0 {
                 return false;
             }
-            let gain = self.gain * self.level;
-            frame[0] += self.samples[i * width] * gain;
-            frame[1] += self.samples[i * width + width - 1] * gain;
+            let [from, to] = match self.near {
+                Some((at, pair)) if at == i => pair,
+                _ => {
+                    let from = self.samples.frame(i, self.stereo);
+                    let to = match i + 1 {
+                        next if next < frames => self.samples.frame(next, self.stereo),
+                        _ => from,
+                    };
+                    self.near = Some((i, [from, to]));
+                    [from, to]
+                }
+            };
+            let gain = self.gain * self.loudness * self.level;
+            let t = (self.at - i as f64) as f32;
+            frame[0] += (from[0] + (to[0] - from[0]) * t) * gain;
+            frame[1] += (from[1] + (to[1] - from[1]) * t) * gain;
             self.at += step;
             self.level -= self.fade;
         }
@@ -390,7 +452,7 @@ impl Mixer {
     /// `stereo`), stopping any other movie's.
     pub fn play_movie(&mut self, samples: &[i16], rate: u32, stereo: bool) {
         let samples = Arc::new(samples.iter().map(|&s| f32::from(s) / 32768.0).collect());
-        self.movie = Some(Track::new(samples, rate, stereo, 1.0));
+        self.movie = Some(Track::new(Samples::Whole(samples), rate, stereo, 1.0));
     }
 
     /// Starts a piece of music at `volume` (out of 255), stopping any
@@ -400,11 +462,25 @@ impl Mixer {
     pub fn play_music(&mut self, pcm: &Pcm, volume: u8) {
         let samples = Arc::new(pcm.samples.clone());
         self.music = Some(Track::new(
-            samples,
+            Samples::Whole(samples),
             pcm.rate,
             false,
             f32::from(volume) / 255.0,
         ));
+    }
+
+    /// Starts a piece of the Remaster's music at `volume` (out of 255),
+    /// stopping any other, at that `loudness` at full volume. It's decoded
+    /// as it plays.
+    pub fn play_tune(&mut self, sound: MsAdpcm, volume: u8, loudness: f32) {
+        let (rate, stereo) = (sound.rate, sound.stereo);
+        let samples = Samples::Packed {
+            sound: Arc::new(sound),
+            block: None,
+            samples: Vec::new(),
+        };
+        let track = Track::new(samples, rate, stereo, f32::from(volume) / 255.0);
+        self.music = Some(Track { loudness, ..track });
     }
 
     /// The music's volume (out of 255), as the option changes.
@@ -539,6 +615,34 @@ mod tests {
         mixer.render(&mut out);
         assert_eq!(out, [0.5, -0.5, 0.0, 0.0]);
         assert_eq!(mixer.movie_time(), None);
+    }
+
+    #[test]
+    fn a_tune_is_decoded_as_it_plays() {
+        // Two mono blocks, each 50 and then 100 held; at half the rate, so
+        // there's a sample between each two.
+        let block = [0u8, 16, 0, 100, 0, 50, 0, 0];
+        let mut wav = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
+        wav.extend(26u32.to_le_bytes());
+        let half = (OUTPUT_RATE / 2) as u16;
+        for v in [2, 1, half, 0, 0, 0, 8, 4, 8, 4, 1, 256, 0] {
+            wav.extend(v.to_le_bytes());
+        }
+        wav.extend(b"data\x10\0\0\0");
+        wav.extend([block, block].concat());
+        let sound = MsAdpcm::from_wav(wav).unwrap();
+        assert_eq!(sound.frames(), 8);
+        let mut mixer = Mixer::default();
+        mixer.play_tune(sound, 255, 0.5);
+        let mut out = [0.0f32; 34];
+        mixer.render(&mut out);
+        let left: Vec<f32> = out.iter().step_by(2).map(|s| s * 65536.0).collect();
+        let once = [50.0, 75.0, 100.0, 100.0, 100.0, 100.0, 100.0];
+        assert_eq!(left[..7], once);
+        assert_eq!(left[7], 75.0, "on into the next block");
+        assert_eq!(left[8..15], once);
+        assert_eq!(left[15..], [100.0, 0.0]);
+        assert!(!mixer.music_playing());
     }
 
     #[test]

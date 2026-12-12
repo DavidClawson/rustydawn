@@ -2565,6 +2565,27 @@ are parked in `docs/IDEAS.md` until one is taken up.
     go, as in the original.
   - Five test maps match the real game for 4,000 ticks, sounds and speech
     included.
+  - A helipad there from a mission's start is put into its cells over the
+    helicopter it brings, which then isn't in its cell's list until it has
+    flown once, and couldn't be clicked. EA's code has the same order (the
+    Remaster's own client does its picking). Only the click was changed
+    (td-sim `click::close_object`); the lists are the original's.
+- **The Remaster's music (2026-12-12),** opt-in (`--music remastered|all`, or
+  Music in the Extras; td-assets `jukebox`, td-formats `ms_adpcm`). Read from
+  `MUSIC.MEG` in the player's install as it plays; none of it is in the
+  repository.
+  - 113 pieces, seven hours: 54 of this game's (39 remastered, 15 bonus) and
+    59 of Red Alert's (44 and 15). Left out: the classic recordings, which the
+    game data has, and the short ones for maps and scores.
+  - In random order, each once before any comes again. The Repeat setting
+    still holds one; Shuffle shows as on. The score screen and the map of the
+    world keep their own 1995 pieces.
+  - The titles are from the Remaster's table of text. Decoded a block at a
+    time as it plays; two whole pieces are the same as ffmpeg's decoding.
+  - Played at 0.7 (remastered) and 0.55 (bonus) of full, which makes them on
+    average as loud as the 1995 music.
+  - The mixer now makes 44,100 samples a second, not 22,050, and fills in
+    between a track's samples in a straight line, as it did for sounds.
 - **Three kinds of drone (2026-12-12),** for the drone team, which flies one
   at a time (td-sim `drone::DroneKind`). Each has a key, then a click; the one
   that's up comes home first.

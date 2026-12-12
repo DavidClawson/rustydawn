@@ -11,6 +11,10 @@
 //! here (which follows the DLL) doesn't draw for it; shuffling, when it is
 //! offered, uses a generator of its own.
 //!
+//! Not in the original: the Remaster's recordings (see [`crate::jukebox`])
+//! can be picked from instead, always at random, each once before any comes
+//! again. The score screen and the map of the world keep their own.
+//!
 //! port: THEME.CPP ThemeClass
 
 /// One piece of music (C++ `ThemeControl`).
@@ -117,6 +121,8 @@ pub enum Song {
     PickAnother,
     /// One of [`THEMES`].
     Theme(usize),
+    /// Not in the original: one of [`crate::jukebox::Jukebox::tunes`].
+    Tune(usize),
 }
 
 impl Song {
@@ -152,6 +158,11 @@ pub struct Theme {
     pub shuffle: bool,
     /// For shuffling.
     random: u32,
+    /// Not in the original: the Remaster's pieces to pick from instead of
+    /// the playlist, if any.
+    tunes: Vec<usize>,
+    /// Those of them still to come before any comes again, last first.
+    to_come: Vec<usize>,
 }
 
 impl Theme {
@@ -170,7 +181,47 @@ impl Theme {
             repeat: false,
             shuffle: false,
             random: seed | 1,
+            tunes: Vec::new(),
+            to_come: Vec::new(),
         }
+    }
+
+    /// Not in the original: picks from these pieces of the Remaster's from
+    /// now on, or with none, from the playlist.
+    pub fn pick_from(&mut self, tunes: Vec<usize>) {
+        self.tunes = tunes;
+        self.to_come.clear();
+    }
+
+    /// What a mission that names no music of its own starts with: "Act on
+    /// Instinct", or any of the Remaster's pieces if it's they that play.
+    pub fn opening(&mut self) -> Song {
+        self.pick_tune().unwrap_or(Song::Theme(AOI))
+    }
+
+    /// The next of the Remaster's pieces, if it's they that play.
+    fn pick_tune(&mut self) -> Option<Song> {
+        if self.to_come.is_empty() {
+            self.to_come.clone_from(&self.tunes);
+            for i in (1..self.to_come.len()).rev() {
+                let other = self.roll() % (i + 1);
+                self.to_come.swap(i, other);
+            }
+            // Not the last one again, the first of the new round.
+            if let [first, .., last] = &mut self.to_come[..]
+                && self.score == Song::Tune(*last)
+            {
+                std::mem::swap(first, last);
+            }
+        }
+        self.to_come.pop().map(Song::Tune)
+    }
+
+    fn roll(&mut self) -> usize {
+        self.random ^= self.random << 13;
+        self.random ^= self.random >> 17;
+        self.random ^= self.random << 5;
+        self.random as usize
     }
 
     /// The piece last started, whether or not it is still heard (C++
@@ -200,7 +251,7 @@ impl Theme {
     /// not while a movie plays.
     ///
     /// port: THEME.CPP ThemeClass::AI, ThemeClass::Play_Song
-    pub fn ai(&mut self, playing: bool) -> Option<usize> {
+    pub fn ai(&mut self, playing: bool) -> Option<Song> {
         if self.volume == 0 || playing || self.pending == Song::None {
             return None;
         }
@@ -210,10 +261,7 @@ impl Theme {
         let song = self.pending;
         self.score = song;
         self.pending = Song::PickAnother;
-        match song {
-            Song::Theme(index) => Some(index),
-            _ => None,
-        }
+        matches!(song, Song::Theme(_) | Song::Tune(_)).then_some(song)
     }
 
     /// Stops the music for good (C++ `Stop`): nothing is playing or queued.
@@ -236,16 +284,18 @@ impl Theme {
                 }
                 Some(index)
             }
+            Song::Tune(_) if self.repeat => return song,
+            Song::Tune(_) => None,
         };
+        if let Some(tune) = self.pick_tune() {
+            return tune;
+        }
         if !(0..THEMES.len()).any(|i| self.is_allowed(i)) {
             return Song::None;
         }
         if self.shuffle {
             loop {
-                self.random ^= self.random << 13;
-                self.random ^= self.random >> 17;
-                self.random ^= self.random << 5;
-                let pick = self.random as usize % THEMES.len();
+                let pick = self.roll() % THEMES.len();
                 if Some(pick) != current && self.is_allowed(pick) {
                     return Song::Theme(pick);
                 }
@@ -299,12 +349,16 @@ mod tests {
         let mut theme = all();
         assert!(theme.queue(Song::Theme(AOI)));
         assert_eq!(theme.ai(true), None);
-        assert_eq!(theme.ai(false), Some(AOI));
+        assert_eq!(theme.ai(false), Some(Song::Theme(AOI)));
         assert_eq!(theme.what_is_playing(), Song::Theme(AOI));
         // While it plays nothing changes; then the next in the list.
         assert_eq!(theme.ai(true), None);
-        assert_eq!(theme.ai(false), Some(15));
-        assert_eq!(theme.ai(false), Some(17), "DIE isn't in the playlist");
+        assert_eq!(theme.ai(false), Some(Song::Theme(15)));
+        assert_eq!(
+            theme.ai(false),
+            Some(Song::Theme(17)),
+            "DIE isn't in the playlist"
+        );
     }
 
     #[test]
@@ -316,7 +370,7 @@ mod tests {
         // Something queued already keeps its place.
         assert!(theme.queue(Song::Theme(WIN1)));
         assert!(!theme.queue(Song::Theme(MAP1)));
-        assert_eq!(theme.ai(false), Some(WIN1));
+        assert_eq!(theme.ai(false), Some(Song::Theme(WIN1)));
         assert!(theme.queue(Song::None));
         assert_eq!(theme.ai(false), None);
         // The faded piece is still what was playing.
@@ -327,19 +381,19 @@ mod tests {
     fn some_pieces_repeat() {
         let mut theme = all();
         theme.queue(Song::Theme(MAP1));
-        assert_eq!(theme.ai(false), Some(MAP1));
-        assert_eq!(theme.ai(false), Some(MAP1));
+        assert_eq!(theme.ai(false), Some(Song::Theme(MAP1)));
+        assert_eq!(theme.ai(false), Some(Song::Theme(MAP1)));
     }
 
     #[test]
     fn the_first_pick_is_the_first_allowed_piece() {
         let mut theme = all();
         theme.queue(Song::PickAnother);
-        assert_eq!(theme.ai(false), Some(2));
+        assert_eq!(theme.ai(false), Some(Song::Theme(2)));
         // Without the Covert Operations music, HEAVYG.
         let mut theme = Theme::new(|name| !name.contains("226M"), 1);
         theme.queue(Song::PickAnother);
-        assert_eq!(theme.ai(false), Some(9));
+        assert_eq!(theme.ai(false), Some(Song::Theme(9)));
         // The list wraps round after WARFARE.
         assert_eq!(theme.next_song(Song::Theme(31)), Song::Theme(9));
     }
@@ -356,6 +410,35 @@ mod tests {
             assert!(theme.is_allowed(index));
             song = next;
         }
+    }
+
+    #[test]
+    fn the_remaster_s_pieces_each_come_once_before_any_comes_again() {
+        let mut theme = all();
+        theme.pick_from(vec![3, 5, 8, 13]);
+        let first = theme.opening();
+        theme.queue(first);
+        let mut heard = vec![theme.ai(false).unwrap()];
+        for _ in 1..40 {
+            heard.push(theme.ai(false).unwrap());
+        }
+        assert_eq!(heard[0], first);
+        assert!(heard.windows(2).all(|w| w[0] != w[1]));
+        for round in heard.chunks(4) {
+            for tune in [3, 5, 8, 13] {
+                assert!(round.contains(&Song::Tune(tune)), "{round:?}");
+            }
+        }
+        // The map of the world's still plays on, and the repeat option
+        // holds for these too.
+        assert_eq!(theme.next_song(Song::Theme(MAP1)), Song::Theme(MAP1));
+        theme.repeat = true;
+        assert_eq!(theme.next_song(Song::Tune(5)), Song::Tune(5));
+        // Back to the playlist.
+        theme.repeat = false;
+        theme.pick_from(Vec::new());
+        assert_eq!(theme.opening(), Song::Theme(AOI));
+        assert_eq!(theme.next_song(Song::Tune(5)), Song::Theme(2));
     }
 
     #[test]

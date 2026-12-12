@@ -14,6 +14,7 @@ pub mod front;
 pub mod game_data;
 pub mod hd_radar;
 pub mod hd_sidebar;
+pub mod jukebox;
 pub mod locate;
 pub mod map_select;
 pub mod movie;

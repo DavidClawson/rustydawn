@@ -351,8 +351,9 @@ pub fn options(
     shots: &[u32],
     clicks: &[String],
     extras: bool,
+    jukebox: Option<&td_assets::jukebox::Jukebox>,
 ) -> Result<()> {
-    use td_assets::controls::Controls;
+    use td_assets::controls::{Controls, ListedTune};
     use td_assets::options::{Choice, Mission, OptionsArt, Playing, game_options};
     use td_assets::save::{FORMAT, SaveInfo, SavedGame};
     use td_assets::settings::Settings;
@@ -417,7 +418,9 @@ pub fn options(
     );
     if extras {
         let map = game.world.scenario.rules;
+        controls.tunes = jukebox.map_or_else(Vec::new, ListedTune::all);
         controls.extras = Some(td_assets::controls::Extras {
+            has_tunes: jukebox.is_some(),
             by_map: [
                 false,
                 map.fog_of_war(),
@@ -427,6 +430,7 @@ pub fn options(
                 map.new_units,
                 map.sees_far(),
                 map.long_guns,
+                false,
             ],
             ..Default::default()
         });

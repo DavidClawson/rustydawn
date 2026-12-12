@@ -171,6 +171,12 @@ struct Cli {
     /// stop, and everyone shoots at the worst threat first. They bring long sight with them.
     #[arg(long)]
     long_guns: bool,
+    /// The music: the 1995 game's (classic), or the Remastered Collection's
+    /// recordings and bonus tracks in random order, read from its install;
+    /// all has Red Alert's too. Without it, as last chosen in the Options
+    /// menu's Extras (classic, to start with).
+    #[arg(long, value_parser = ["classic", "remastered", "all"])]
+    music: Option<String>,
     /// With `--lighting`: light in whole map pixels and a few steps, like
     /// the art, instead of smooth gradients (Shift+`L` while playing).
     #[arg(long)]
@@ -526,6 +532,18 @@ fn run(mut cli: Cli, boxes: bool) -> Result<()> {
     let mut music = music::Music::new(&sound.data);
     let s = prefs.settings;
     music.set_options(s.score_volume, s.repeat, s.shuffle);
+    if let Some(word) = &cli.music {
+        prefs.extras.music = td_assets::jukebox::Playlist::from_word(word);
+    }
+    let classic = td_assets::locate_data(cli.data.as_deref())?;
+    music.set_jukebox(td_assets::jukebox::Jukebox::find(&classic));
+    if cli.music.is_some() && !music.has_tunes() {
+        eprintln!(
+            "--music: no MUSIC.MEG in the folders above {}",
+            classic.display()
+        );
+    }
+    music.set_playlist(prefs.extras.music);
     // The look to start with.
     let look = cli
         .lighting
@@ -546,7 +564,7 @@ fn run(mut cli: Cli, boxes: bool) -> Result<()> {
     } else if front_art.is_some() {
         front::start(&mut queue, &sound.data)
     } else if cli.no_briefing {
-        music.queue(td_assets::theme::Song::Theme(td_assets::theme::AOI));
+        music.queue_opening();
         ending::Ending::Playing
     } else {
         queue.mission_start(

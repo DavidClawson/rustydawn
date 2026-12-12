@@ -129,6 +129,9 @@ Extras. The choices are kept for next time.
 from your install (so it needs the Remaster, not only its classic files), with
 its sidebar too, the pictures in tabs; anything it has no HD art for yet is
 drawn in the classic art.
+`--music remastered` plays the Remaster's recordings and bonus tracks in random
+order, and `--music all` Red Alert's as well, read from your install too. It's
+also under Options, then Extras; the Sound Controls list them to pick from.
 `--edit MYMAP.INI` opens the map editor instead. The panel's groups (click
 the group's name for all of them) have terrain, trees, Tiberium and walls,
 buildings, vehicles, soldiers and waypoints, and pages for the triggers, the

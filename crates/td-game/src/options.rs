@@ -153,7 +153,10 @@ fn open(
     );
     // The extras as the game has them now (`L`, the flags), which the
     // dialog starts from.
-    let extras = crate::fog::current_extras(world, &rules.0, lighting.mode);
+    let mut extras = crate::fog::current_extras(world, &rules.0, lighting.mode);
+    extras.music = prefs.extras.music;
+    extras.has_tunes = music.has_tunes();
+    controls.tunes = music.listed();
     controls.extras = Some(extras);
     let art = art.0.clone();
     let dir = saves_dir();
@@ -207,7 +210,7 @@ fn finish(
                 movies.action.clone()
             };
             *ending = queue.play(&sound.data, vec![name], Ending::Playing);
-            music.queue(Song::PickAnother);
+            music.queue_another();
         }
         Choice::Load(loaded) => {
             campaign.load = Some(loaded);

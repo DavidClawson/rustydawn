@@ -21,6 +21,7 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use td_assets::controls::Extras;
+use td_assets::jukebox::Playlist;
 use td_assets::settings::Settings;
 
 use crate::cursor::{CursorShapes, cursor_frames};
@@ -71,6 +72,7 @@ fn read_extras(text: &str) -> Extras {
             Some(("new-units", v)) => extras.new_units = v.trim() == "on",
             Some(("long-sight", v)) => extras.long_sight = v.trim() == "on",
             Some(("long-guns", v)) => extras.long_guns = v.trim() == "on",
+            Some(("music", v)) => extras.music = Playlist::from_word(v.trim()),
             _ => {}
         }
     }
@@ -88,14 +90,15 @@ fn write_extras(extras: &Extras) -> String {
     format!(
         "# rustydawn's extras, as last chosen in the Options menu's Extras.\n\
          look={look}\nfog={}\nnight={}\nsuppression={}\naircraft-sight={}\nnew-units={}\n\
-         long-sight={}\nlong-guns={}\n",
+         long-sight={}\nlong-guns={}\nmusic={}\n",
         on_off(extras.fog),
         level(extras.night),
         on_off(extras.suppression),
         on_off(extras.aircraft_sight),
         on_off(extras.new_units),
         on_off(extras.long_sight),
-        on_off(extras.long_guns)
+        on_off(extras.long_guns),
+        extras.music.word()
     )
 }
 
@@ -218,6 +221,7 @@ mod tests {
                 new_units: true,
                 long_sight: true,
                 long_guns: true,
+                music: Playlist::All,
                 ..Extras::default()
             },
         ] {

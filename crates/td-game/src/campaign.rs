@@ -312,7 +312,7 @@ fn advance(
     game.dirty = true;
     if resumed {
         // A saved game goes on where it was, with whatever music comes.
-        music.queue(td_assets::theme::Song::PickAnother);
+        music.queue_another();
         *ending = Ending::Playing;
         return;
     }

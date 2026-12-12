@@ -73,7 +73,8 @@ pub(crate) fn extras_look(extras: &Extras) -> Lighting {
 }
 
 /// The Extras dialog's choices, from the game as it is.
-/// (The map's own rules are shown as that, unless they're also `chosen`.)
+/// (The map's own rules are shown as that, unless they're also `chosen`.
+/// The music isn't the game's: that's left to the caller.)
 pub(crate) fn current_extras(world: &World, chosen: &Rules, look: Lighting) -> Extras {
     let map = world.scenario.rules;
     let rules = world.rules.chosen_of(map, *chosen);
@@ -94,6 +95,8 @@ pub(crate) fn current_extras(world: &World, chosen: &Rules, look: Lighting) -> E
         new_units: rules.new_units,
         long_sight: rules.long_sight,
         long_guns: rules.long_guns,
+        music: td_assets::jukebox::Playlist::Classic,
+        has_tunes: false,
         by_map: [
             false,
             map.fog_of_war(),
@@ -103,6 +106,7 @@ pub(crate) fn current_extras(world: &World, chosen: &Rules, look: Lighting) -> E
             map.new_units,
             map.sees_far(),
             map.long_guns,
+            false,
         ],
     }
 }

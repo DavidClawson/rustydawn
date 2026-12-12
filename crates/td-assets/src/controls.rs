@@ -18,6 +18,7 @@
 use td_data::text::*;
 use td_formats::Palette;
 
+use crate::jukebox::{Jukebox, Playlist};
 use crate::options::{FACTOR, ListBox, Look, inside, to_cardinal, to_fixed};
 use crate::settings::Settings;
 use crate::show::{Host, Key};
@@ -26,6 +27,29 @@ use crate::ui::{
     BoxStyle, Canvas, GREEN_BRIGHT, Ornament, SCREEN, Text, caption_box, draw_box, green_text,
     text_button,
 };
+
+/// A piece of the Remaster's music, as the sound controls list it.
+#[derive(Debug, Clone)]
+pub struct ListedTune {
+    pub song: Song,
+    pub title: String,
+    pub seconds: u16,
+    /// The playlists it's in, by [`Playlist::EACH`].
+    pub lists: [bool; 3],
+}
+
+impl ListedTune {
+    /// All there is.
+    pub fn all(jukebox: &Jukebox) -> Vec<Self> {
+        let listed = |(i, tune): (usize, &crate::jukebox::Tune)| Self {
+            song: Song::Tune(i),
+            title: tune.title.clone(),
+            seconds: tune.seconds,
+            lists: Playlist::EACH.map(|list| list.has(tune)),
+        };
+        jukebox.tunes.iter().enumerate().map(listed).collect()
+    }
+}
 
 /// The player's settings as the controls change them, and what they show
 /// them with.
@@ -38,6 +62,9 @@ pub struct Controls {
     /// The music the game data has, as the sound controls list it
     /// (indices into [`THEMES`]).
     pub tracks: Vec<usize>,
+    /// Not in the original: the Remaster's music, if it's there, listed
+    /// instead when it's that that plays.
+    pub tunes: Vec<ListedTune>,
     /// The piece playing, picked in the list to start with.
     pub playing: Song,
     /// Not in the original: the extras as they are, if the Options menu
@@ -52,6 +79,7 @@ impl Controls {
             settings,
             base,
             tracks,
+            tunes: Vec::new(),
             playing,
             extras: None,
         }
@@ -567,27 +595,43 @@ fn sound_controls(look: &Look, controls: &mut Controls, host: &mut dyn Host) {
         slider(28 * FACTOR, controls.settings.score_volume),
         slider(40 * FACTOR, controls.settings.volume),
     ];
-    let entries: Vec<Vec<u8>> = controls
-        .tracks
+    let list = controls.extras.map_or(Playlist::Classic, |e| e.music);
+    let mut pieces: Vec<(Song, u16, &[u8])> = controls
+        .tunes
+        .iter()
+        .filter(|t| t.lists[list as usize])
+        .map(|t| (t.song, t.seconds, t.title.as_bytes()))
+        .collect();
+    // The Remaster's always come in random order.
+    let always_shuffled = !pieces.is_empty();
+    if pieces.is_empty() {
+        pieces = controls
+            .tracks
+            .iter()
+            .map(|&i| {
+                let name = ui.strings.get(THEME_NAMES[i]);
+                (Song::Theme(i), THEMES[i].duration, name)
+            })
+            .collect();
+    }
+    let entries: Vec<Vec<u8>> = pieces
         .iter()
         .enumerate()
-        .map(|(n, &i)| {
-            let seconds = THEMES[i].duration;
+        .map(|(n, (_, seconds, title))| {
             let mut line =
                 format!("Track {}\t{}:{:02}\t", n + 1, seconds / 60, seconds % 60).into_bytes();
-            line.extend_from_slice(ui.strings.get(THEME_NAMES[i]));
+            line.extend_from_slice(title);
             line
         })
         .collect();
+    let songs: Vec<Song> = pieces.into_iter().map(|p| p.0).collect();
     let count = entries.len();
     let mut list = ListBox::new(
         (x + FACTOR, y + 54 * FACTOR, 290 * FACTOR, 73 * FACTOR),
         &text,
     );
     list.tabs = Some([55 * FACTOR, 72 * FACTOR, 90 * FACTOR]);
-    if let Song::Theme(playing) = controls.playing
-        && let Some(i) = controls.tracks.iter().position(|&t| t == playing)
-    {
+    if let Some(i) = songs.iter().position(|&s| s == controls.playing) {
         list.select(i as isize, count);
     }
     let mut held: Option<(usize, i32)> = None;
@@ -636,7 +680,8 @@ fn sound_controls(look: &Look, controls: &mut Controls, host: &mut dyn Host) {
                 let frame = u16::from(pressed == Some(press));
                 canvas.shape(shape, frame, (rect.0, rect.1), all, None);
             }
-            for (rect, on) in [(shuffle, settings.shuffle), (repeat, settings.repeat)] {
+            let shuffled = settings.shuffle || always_shuffled;
+            for (rect, on) in [(shuffle, shuffled), (repeat, settings.repeat)] {
                 let label = ui.strings.get(if on { TXT_ON } else { TXT_OFF });
                 text_button(&mut canvas, ui, rect, label, on, false, true);
             }
@@ -661,6 +706,9 @@ fn sound_controls(look: &Look, controls: &mut Controls, host: &mut dyn Host) {
                     } else if inside(play, cx, cy) {
                         pressed = Some(Press::Play);
                     } else if inside(shuffle, cx, cy) {
+                        if always_shuffled {
+                            continue;
+                        }
                         controls.settings.shuffle = !controls.settings.shuffle;
                         controls.changed(host);
                     } else if inside(repeat, cx, cy) {
@@ -720,9 +768,9 @@ fn sound_controls(look: &Look, controls: &mut Controls, host: &mut dyn Host) {
             Press::Back => done = true,
             Press::Stop => host.theme(Song::None),
             Press::Play => {
-                if let Some(&track) = controls.tracks.get(list.selected) {
-                    host.theme(Song::Theme(track));
-                    controls.playing = Song::Theme(track);
+                if let Some(&song) = songs.get(list.selected) {
+                    host.theme(song);
+                    controls.playing = song;
                 }
             }
         }
@@ -754,13 +802,17 @@ pub struct Extras {
     pub long_sight: bool,
     /// Long guns, which bring long sight.
     pub long_guns: bool,
+    /// Which music plays.
+    pub music: Playlist,
+    /// The Remaster's music is there to choose (as found, not a choice).
+    pub has_tunes: bool,
     /// The rows that this map has on whatever is chosen (and the choice is
     /// for others).
     pub by_map: [bool; EXTRA_ROWS],
 }
 
 /// The Extras dialog's rows, then its button.
-const EXTRA_ROWS: usize = 8;
+const EXTRA_ROWS: usize = 9;
 
 /// The dialog's text for an extra's row: what it is, then how it is set.
 fn extra_label(extras: &Extras, row: usize) -> Vec<u8> {
@@ -799,7 +851,16 @@ fn extra_label(extras: &Extras, row: usize) -> Vec<u8> {
                 "Off"
             },
         ),
-        _ => ("Long Guns", if extras.long_guns { "On" } else { "Off" }),
+        7 => ("Long Guns", if extras.long_guns { "On" } else { "Off" }),
+        _ => (
+            "Music",
+            match extras.music {
+                _ if !extras.has_tunes => "Classic (No Remaster)",
+                Playlist::Classic => "Classic",
+                Playlist::Remastered => "Remastered",
+                Playlist::All => "Remastered and Red Alert",
+            },
+        ),
     };
     let map = match row {
         _ if !extras.by_map[row] => "",
@@ -843,6 +904,10 @@ const EXTRA_HELP: [[&str; 2]; EXTRA_ROWS] = [
         "Guns reach further. They miss more at long",
         "range, and hit hardest close up.",
     ],
+    [
+        "The Remaster's music and bonus tracks, in",
+        "random order; or those and Red Alert's.",
+    ],
 ];
 
 /// Steps an extra's row on (or back).
@@ -856,6 +921,11 @@ fn step_extra(extras: &mut Extras, row: usize, back: bool) {
         5 => extras.new_units = !extras.new_units,
         6 => extras.long_sight = !extras.long_sight,
         7 => extras.long_guns = !extras.long_guns,
+        8 => {
+            if extras.has_tunes {
+                extras.music = Playlist::EACH[usize::from(cycle(extras.music as u8))];
+            }
+        }
         _ => {
             let was = extras.night;
             extras.night = cycle(extras.night);
@@ -999,5 +1069,19 @@ mod extras_tests {
         assert_eq!(extra_label(&extras, 1), b"Fog of War: With Night");
         step_extra(&mut extras, 0, true);
         assert_eq!(extra_label(&extras, 0), b"Look: Day");
+    }
+
+    #[test]
+    fn the_remaster_s_music_only_where_it_is() {
+        let mut extras = Extras::default();
+        step_extra(&mut extras, 8, false);
+        assert_eq!(extras.music, Playlist::Classic);
+        assert_eq!(extra_label(&extras, 8), b"Music: Classic (No Remaster)");
+        extras.has_tunes = true;
+        for list in [Playlist::Remastered, Playlist::All, Playlist::Classic] {
+            step_extra(&mut extras, 8, false);
+            assert_eq!(extras.music, list);
+        }
+        assert_eq!(extra_label(&extras, 8), b"Music: Classic");
     }
 }

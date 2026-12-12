@@ -716,9 +716,19 @@ fn main() -> Result<()> {
             clicks,
             extras,
         } => {
+            let classic = td_assets::locate_data(cli.data.as_deref())?;
+            let jukebox = td_assets::jukebox::Jukebox::find(&classic);
             let mut data = open_data(cli.data)?;
             score::options(
-                &mut data, &scenario, ticks, &saves, &png, &at, &clicks, extras,
+                &mut data,
+                &scenario,
+                ticks,
+                &saves,
+                &png,
+                &at,
+                &clicks,
+                extras,
+                jukebox.as_ref(),
             )
         }
         Command::Finale { png, at, clicks } => {
