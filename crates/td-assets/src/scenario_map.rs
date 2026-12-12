@@ -32,6 +32,7 @@ pub const CELL_PIXELS: usize = 24;
 /// overlay, smudge, terrain, building, unit and infantry shapes (indexed by type),
 /// the palette and the shadow table built from it.
 pub struct TheaterArt {
+    pub theater: Theater,
     sets: Vec<Option<IconSet>>,
     /// Templates listed for this theater whose file isn't in the archives.
     pub missing: Vec<String>,
@@ -211,6 +212,7 @@ impl TheaterArt {
         let shroud_table = shroud_shadow(&palette);
         let shade = TranslucentTable::uniform(&palette, td_formats::fading::color::BLACK, 100);
         Ok(Self {
+            theater,
             sets,
             missing,
             overlays,

@@ -5,8 +5,11 @@ use std::path::Path;
 use anyhow::Result;
 use td_assets::GameData;
 use td_assets::editor::MapDoc;
+use td_assets::editor_objects::Kind;
 use td_assets::scenario_map::{CELL_PIXELS, TheaterArt, load_map, render_map};
 use td_data::Theater;
+use td_sim::coord::coord_cell;
+use td_sim::world::World;
 
 use crate::shapes::write_png;
 
@@ -88,7 +91,7 @@ pub fn check(data: &mut GameData) -> Result<()> {
         );
     }
     let scenarios = scenario_names(data);
-    let (mut ok, mut same) = (0, 0);
+    let (mut ok, mut same, mut things) = (0, 0, 0);
     let (mut units, mut infantry, mut buildings) = (0, 0, 0);
     for s in &scenarios {
         match load_map(data, s, 0) {
@@ -108,6 +111,23 @@ pub fn check(data: &mut GameData) -> Result<()> {
                 } else {
                     println!("{s}: the editor writes it back differently");
                 }
+                // And it sees the things on it that the game does.
+                for (kind, editor, game) in things_in_both(&doc, &map) {
+                    things += game.len();
+                    if editor != game {
+                        let only = |a: &[(String, i32)], b: &[(String, i32)]| {
+                            let mut a = a.to_vec();
+                            a.retain(|t| !b.contains(t));
+                            a
+                        };
+                        println!(
+                            "{s}: {}: only the editor has {:?}, only the game {:?}",
+                            kind.section(),
+                            only(&editor, &game),
+                            only(&game, &editor)
+                        );
+                    }
+                }
             }
             Err(e) => println!("FAIL {s}: {e:#}"),
         }
@@ -118,7 +138,72 @@ pub fn check(data: &mut GameData) -> Result<()> {
         scenarios.len()
     );
     println!("{same} of them are the same after the editor opens and writes them");
+    println!("{things} units, soldiers, buildings and trees on them compared with the editor's");
     Ok(())
+}
+
+/// Things on a map: each one's type and cell.
+type Placed = Vec<(String, i32)>;
+
+/// The units, soldiers, buildings and trees on a map, as the editor reads
+/// them from its files and as the game has loaded them.
+fn things_in_both(doc: &MapDoc, map: &World) -> [(Kind, Placed, Placed); 4] {
+    let editor = |kind: Kind| -> Placed {
+        let mut things: Placed = doc
+            .things(kind)
+            .into_iter()
+            .map(|t| (t.name, t.y * 64 + t.x))
+            .collect();
+        things.sort();
+        things
+    };
+    let sorted = |mut things: Placed| {
+        things.sort();
+        things
+    };
+    let cell = |coord| i32::from(coord_cell(coord));
+    let units = map.units.values();
+    let soldiers = map.infantry.values();
+    let buildings = map.buildings.values();
+    let trees = map.terrains.values();
+    [
+        (
+            Kind::Vehicle,
+            editor(Kind::Vehicle),
+            sorted(
+                units
+                    .map(|u| (u.class().name.into(), cell(u.coord)))
+                    .collect(),
+            ),
+        ),
+        (
+            Kind::Soldier,
+            editor(Kind::Soldier),
+            sorted(
+                soldiers
+                    .map(|i| (i.class().name.into(), cell(i.coord)))
+                    .collect(),
+            ),
+        ),
+        (
+            Kind::Building,
+            editor(Kind::Building),
+            sorted(
+                buildings
+                    .map(|b| (b.class().name.into(), cell(b.coord)))
+                    .collect(),
+            ),
+        ),
+        (
+            Kind::Terrain,
+            editor(Kind::Terrain),
+            sorted(
+                trees
+                    .map(|t| (t.class().name.into(), i32::from(t.cell())))
+                    .collect(),
+            ),
+        ),
+    ]
 }
 
 /// Every scenario with a map in the archives (a `.BIN`), sorted.

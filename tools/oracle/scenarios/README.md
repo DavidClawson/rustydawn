@@ -76,6 +76,7 @@ tools/oracle/compare.py --ticks 3000 tools/oracle/scenarios/*.INI
 | `CAPTURE.INI` | Engineers capturing, from `CAPTURE.CMD`: the player's two engineers, each sent by a click into a computer building beside it, walk in and take a power plant and a hand of Nod (power, concrete and the barracks' factory change hands; "Nod building captured", then "new construction options" for the hand of Nod). |
 | `CAPHUNT.INI` | A computer engineer hunting: it picks one of the player's buildings to capture (`Greatest_Threat` with `THREAT_CAPTURE`), walks in and takes it ("GDI building captured"). |
 | `CAPPAD.INI` | From `CAPPAD.CMD`: the player's engineer, beside a computer helipad with its helicopter on it, is sent into the pad (by clicking the pad's other cell, clear of the helicopter). It walks past the helicopter and takes the pad. The helicopter isn't captured with it, and is told to leave. |
+| `EDITOR.INI` | A map made whole by the map editor, from `tools/clips/EDITOR-BASES.TXT` (`td-headless map edit EDITOR.INI --script ...`; its `.BIN`, all clear ground, is left out): two bases with walls, Tiberium and harvesters, a village between them, and Nod's hunters attacking. |
 
 A map can have a command log beside it with the same name ending `.CMD`
 (the format is in `td_sim::command`); `compare.py` plays it in both engines.

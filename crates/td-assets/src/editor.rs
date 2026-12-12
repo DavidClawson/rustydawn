@@ -21,9 +21,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail, ensure};
 use td_data::{TEMPLATE_CLEAR1, TEMPLATE_NONE, TemplateType, Theater};
 use td_formats::{IniDoc, Profile};
+use td_sim::house::House;
 use td_sim::map::{MAP_CELL_H, MAP_CELL_W, MapBounds, TemplateArt, theater_from_ini};
+use td_sim::mission::Mission;
 use td_sim::world::World;
 
+use crate::editor_objects::{Kind, Settings};
 use crate::game_data::GameData;
 
 /// A cell of the ground, as the `.BIN` has it: a template and which of its
@@ -56,6 +59,44 @@ const UNDO_STEPS: usize = 200;
 pub struct Stroke {
     start: (i32, i32),
     at: (i32, i32),
+}
+
+impl Stroke {
+    /// Takes a stroke on to a cell, or starts one there, and returns where
+    /// to paint on the way: pieces of `w × h` cells, side by side with the
+    /// first.
+    pub fn go_on(
+        stroke: &mut Option<Stroke>,
+        (w, h): (i32, i32),
+        (x, y): (i32, i32),
+    ) -> Vec<(i32, i32)> {
+        let Some(Stroke { start, at }) = *stroke else {
+            *stroke = Some(Stroke {
+                start: (x, y),
+                at: (x, y),
+            });
+            return vec![(x, y)];
+        };
+        let snap = |(x, y): (i32, i32)| {
+            (
+                start.0 + (x - start.0).div_euclid(w) * w,
+                start.1 + (y - start.1).div_euclid(h) * h,
+            )
+        };
+        let (dx, dy) = (x - at.0, y - at.1);
+        let steps = dx.abs().max(dy.abs());
+        let mut last = snap(at);
+        let mut cells = Vec::new();
+        for i in 1..=steps {
+            let cell = snap((at.0 + dx * i / steps, at.1 + dy * i / steps));
+            if cell != last {
+                cells.push(cell);
+                last = cell;
+            }
+        }
+        *stroke = Some(Stroke { start, at: (x, y) });
+        cells
+    }
 }
 
 /// A scenario being edited.
@@ -174,8 +215,14 @@ impl MapDoc {
 
     /// Makes the changes in a script file. Returns how many did something.
     pub fn run_script(&mut self, art: &impl TemplateArt, script: &Path) -> Result<usize> {
-        let edits = self.read_script(script)?;
-        Ok(edits.iter().filter(|edit| self.apply(art, edit)).count())
+        let mut count = 0;
+        for edit in self.read_script(script)? {
+            let changed = self
+                .apply(art, &edit)
+                .with_context(|| script.display().to_string())?;
+            count += usize::from(changed);
+        }
+        Ok(count)
     }
 
     /// Opens an `.INI` file, with the `.BIN` beside it if there is one.
@@ -270,6 +317,11 @@ impl MapDoc {
         }
         self.redo.clear();
         true
+    }
+
+    /// Changes the INI, as [`MapDoc::change`] does.
+    pub(crate) fn change_ini(&mut self, change: impl FnOnce(&mut IniDoc)) -> bool {
+        self.change(|now| change(&mut now.ini))
     }
 
     /// Takes back the last step. Returns whether there was one.
@@ -380,32 +432,13 @@ impl MapDoc {
             Some(_) => (1, 1),
             None => (i32::from(template.width), i32::from(template.height)),
         };
-        let Some(Stroke { start, at }) = *stroke else {
+        if stroke.is_none() {
             self.begin_step();
-            *stroke = Some(Stroke {
-                start: (x, y),
-                at: (x, y),
-            });
-            return self.stamp(art, template, icon, x, y);
-        };
-        let snap = |(x, y): (i32, i32)| {
-            (
-                start.0 + (x - start.0).div_euclid(w) * w,
-                start.1 + (y - start.1).div_euclid(h) * h,
-            )
-        };
-        let (dx, dy) = (x - at.0, y - at.1);
-        let steps = dx.abs().max(dy.abs());
-        let mut last = snap(at);
-        let mut changed = false;
-        for i in 1..=steps {
-            let cell = snap((at.0 + dx * i / steps, at.1 + dy * i / steps));
-            if cell != last {
-                changed |= self.stamp(art, template, icon, cell.0, cell.1);
-                last = cell;
-            }
         }
-        *stroke = Some(Stroke { start, at: (x, y) });
+        let mut changed = false;
+        for (x, y) in Stroke::go_on(stroke, (w, h), (x, y)) {
+            changed |= self.stamp(art, template, icon, x, y);
+        }
         changed
     }
 
@@ -468,6 +501,20 @@ impl MapDoc {
 ///   icon after it (`stamp SH01 12 30 4`), only that cell of it, there;
 /// - `erase 12 30`, or `erase 12 30 4 5` for 4×5 cells: clear ground;
 /// - `bounds 1 1 62 62`: the playable area, X, Y, width and height;
+/// - `building BadGuy NUKE 20 10`: a house's building, with its top-left at
+///   a cell; after that, if not as usual, the way it faces (0 to 255, a gun
+///   turret's 64 is east) and its strength out of 256;
+/// - `vehicle GoodGuy MTNK 20 10 64 256 Area Guard`: the same, and its
+///   orders;
+/// - `soldier GoodGuy E1 20 10.3 64 256 Hunt`: the same; after the dot,
+///   which of the cell's five places it stands in;
+/// - `tree T01 20 10`, `smudge SC1 20 10`;
+/// - `overlay BRIK 20 10`, or `overlay TI 20 10 5 4` for 5×4 cells (`TI` is
+///   Tiberium of mixed looks);
+/// - `waypoint 26 20 10`;
+/// - `remove building 20 10`, or any of the kinds above: the one at a cell;
+/// - `move vehicle 20 10 25 12`;
+/// - `set Basic Player BadGuy`: a value in the INI;
 /// - `undo`, `redo`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Edit {
@@ -485,6 +532,32 @@ pub enum Edit {
         height: i32,
     },
     Bounds(MapBounds),
+    Place {
+        kind: Kind,
+        name: String,
+        at: (i32, i32),
+        spot: u8,
+        settings: Settings,
+        /// How many cells across and down, of what's painted.
+        size: (i32, i32),
+    },
+    Remove {
+        kind: Kind,
+        at: (i32, i32),
+        spot: u8,
+    },
+    Move {
+        kind: Kind,
+        from: (i32, i32),
+        from_spot: u8,
+        to: (i32, i32),
+        to_spot: u8,
+    },
+    Set {
+        section: String,
+        key: String,
+        value: String,
+    },
     Undo,
     Redo,
 }
@@ -503,6 +576,17 @@ impl Edit {
                 .map(|w| w.parse().with_context(|| format!("{w} in \"{line}\"")))
                 .collect()
         };
+        // A cell, with a soldier's place in it after a dot.
+        let place = |x: &str, y: &str| -> Result<((i32, i32), u8)> {
+            let (y, spot) = y.split_once('.').unwrap_or((y, "0"));
+            let n = numbers(&[x, y, spot])?;
+            ensure!(
+                (0..5).contains(&n[2]),
+                "a cell has places 0 to 4: \"{line}\""
+            );
+            Ok(((n[0], n[1]), n[2] as u8))
+        };
+        let kind = |word: &str| Kind::from_word(word).with_context(|| format!("no kind {word}"));
         Ok(Some(match words[0] {
             "step" if words.len() == 1 => Edit::Step,
             "undo" if words.len() == 1 => Edit::Undo,
@@ -549,6 +633,81 @@ impl Edit {
                     height: n[3],
                 })
             }
+            "set" if words.len() >= 4 => Edit::Set {
+                section: words[1].to_string(),
+                key: words[2].to_string(),
+                value: words[3..].join(" "),
+            },
+            "remove" if words.len() == 4 => {
+                let (at, spot) = place(words[2], words[3])?;
+                Edit::Remove {
+                    kind: kind(words[1])?,
+                    at,
+                    spot,
+                }
+            }
+            "move" if words.len() == 6 => {
+                let (from, from_spot) = place(words[2], words[3])?;
+                let (to, to_spot) = place(words[4], words[5])?;
+                Edit::Move {
+                    kind: kind(words[1])?,
+                    from,
+                    from_spot,
+                    to,
+                    to_spot,
+                }
+            }
+            word if words.len() >= 4 && Kind::from_word(word).is_some() => {
+                let kind = kind(word)?;
+                let mut settings = Settings::default();
+                let mut size = (1, 1);
+                let rest = if kind.is_owned() {
+                    ensure!(words.len() >= 5, "not an edit: \"{line}\"");
+                    settings.house = House::from_name(words[1])
+                        .with_context(|| format!("no house {}", words[1]))?;
+                    &words[2..]
+                } else {
+                    &words[1..]
+                };
+                let name = match kind {
+                    Kind::Waypoint => rest[0].to_string(),
+                    _ => kind
+                        .type_name(rest[0])
+                        .with_context(|| format!("no {word} {}", rest[0]))?
+                        .to_string(),
+                };
+                let (at, spot) = place(rest[1], rest[2])?;
+                let more = &rest[3..];
+                if kind.is_owned() {
+                    let n = numbers(&more[..more.len().min(2)])?;
+                    if let Some(&dir) = n.first() {
+                        settings.dir = u8::try_from(dir).with_context(|| line.to_string())?;
+                    }
+                    if let Some(&strength) = n.get(1) {
+                        ensure!((1..=256).contains(&strength), "strength in \"{line}\"");
+                        settings.strength = strength as u16;
+                    }
+                    if more.len() > 2 {
+                        ensure!(kind != Kind::Building, "not an edit: \"{line}\"");
+                        let orders = more[2..].join(" ");
+                        settings.mission = Mission::from_name(&orders)
+                            .with_context(|| format!("no orders {orders}"))?;
+                    }
+                } else if kind.is_painted() && more.len() == 2 {
+                    let n = numbers(more)?;
+                    size = (n[0], n[1]);
+                } else {
+                    ensure!(more.is_empty(), "not an edit: \"{line}\"");
+                }
+                Edit::Place {
+                    kind,
+                    name,
+                    at,
+                    spot,
+                    settings,
+                    size,
+                }
+            }
             _ => bail!("not an edit: \"{line}\""),
         }))
     }
@@ -567,29 +726,82 @@ impl Edit {
 }
 
 impl MapDoc {
-    /// Makes a script's change. Returns whether anything changed.
-    pub fn apply(&mut self, art: &impl TemplateArt, edit: &Edit) -> bool {
-        match *edit {
-            Edit::Step => {
-                self.begin_step();
-                false
-            }
+    /// Makes a script's change. Returns whether anything changed, or why it
+    /// can't be done.
+    pub fn apply(&mut self, art: &impl TemplateArt, edit: &Edit) -> Result<bool> {
+        let before = self.now.clone();
+        match edit {
+            Edit::Step => self.begin_step(),
             Edit::Stamp {
                 template,
                 icon,
                 x,
                 y,
-            } => TemplateType::get(template).is_some_and(|t| self.stamp(art, t, icon, x, y)),
+            } => {
+                let template = TemplateType::get(*template).context("no such template")?;
+                self.stamp(art, template, *icon, *x, *y);
+            }
             Edit::Erase {
                 x,
                 y,
                 width,
                 height,
-            } => self.erase(x, y, width, height),
-            Edit::Bounds(bounds) => self.set_bounds(bounds),
-            Edit::Undo => self.undo(),
-            Edit::Redo => self.redo(),
+            } => {
+                self.erase(*x, *y, *width, *height);
+            }
+            Edit::Bounds(bounds) => {
+                self.set_bounds(*bounds);
+            }
+            Edit::Place {
+                kind,
+                name,
+                at: (x, y),
+                spot,
+                settings,
+                size: (w, h),
+            } => {
+                for y in *y..y + h {
+                    for x in *x..x + w {
+                        self.place(*kind, name, (x, y), *spot, settings)
+                            .with_context(|| format!("{} {name} at {x},{y}", kind.word()))?;
+                    }
+                }
+            }
+            Edit::Remove { kind, at, spot } => {
+                let thing = self
+                    .thing_at(*kind, at.0, at.1, *spot)
+                    .with_context(|| format!("no {} at {},{}", kind.word(), at.0, at.1))?;
+                self.remove(*kind, &thing.key);
+            }
+            Edit::Move {
+                kind,
+                from,
+                from_spot,
+                to,
+                to_spot,
+            } => {
+                let what = || format!("{} at {},{}", kind.word(), from.0, from.1);
+                let thing = self
+                    .thing_at(*kind, from.0, from.1, *from_spot)
+                    .with_context(|| format!("no {}", what()))?;
+                self.move_to(*kind, &thing.key, *to, *to_spot)
+                    .with_context(what)?;
+            }
+            Edit::Set {
+                section,
+                key,
+                value,
+            } => {
+                self.change_ini(|ini| ini.set(section, key, value));
+            }
+            Edit::Undo => {
+                self.undo();
+            }
+            Edit::Redo => {
+                self.redo();
+            }
         }
+        Ok(self.now != before)
     }
 }
 
@@ -747,12 +959,49 @@ mod tests {
     }
 
     #[test]
+    fn scripts_place_things() {
+        let script = "building BadGuy GUN 20 10 64\nvehicle GoodGuy MTNK 24 10 64 128 Area Guard\n\
+                      soldier GoodGuy E1 26 10.3\noverlay TI 5 5 4 3\ntree T01 30 20\n\
+                      waypoint 26 22 22\nmove soldier 26 10.3 27 11.2\nremove tree 30 21\n\
+                      set Basic Player BadGuy\n";
+        let mut doc = new();
+        for edit in Edit::parse_script(script).unwrap() {
+            assert!(doc.apply(&Art, &edit).unwrap(), "{edit:?}");
+        }
+        assert_eq!(
+            doc.ini().get("UNITS", "000"),
+            Some("GoodGuy,MTNK,128,664,64,Area Guard,None")
+        );
+        assert_eq!(
+            doc.ini().get("INFANTRY", "000"),
+            Some("GoodGuy,E1,256,731,2,Guard,0,None")
+        );
+        assert_eq!(doc.ini().entries("OVERLAY").len(), 12);
+        assert!(doc.ini().entries("TERRAIN").is_empty());
+        assert_eq!(doc.ini().get("Basic", "Player"), Some("BadGuy"));
+        for bad in [
+            "vehicle GoodGuy NOPE 1 1",
+            "vehicle Nobody MTNK 1 1",
+            "vehicle GoodGuy MTNK 1",
+            "vehicle GoodGuy MTNK 1 1 0 256 Dance",
+            "soldier GoodGuy E1 1 1.5",
+            "tree T01 1 1 2 2",
+            "remove house 1 1",
+        ] {
+            assert!(Edit::parse(bad).is_err(), "{bad}");
+        }
+        // What can't be done is an error, too.
+        let edit = Edit::parse("vehicle GoodGuy MTNK 24 10").unwrap().unwrap();
+        assert!(doc.apply(&Art, &edit).is_err());
+    }
+
+    #[test]
     fn scripts_make_the_same_changes() {
         let script = "# a pond\nstep\nstamp W2 10 20\n\nstep\nerase 10 20 2 1\nundo\n\
                       stamp w2 30 30 1\nbounds 5 5 70 10\n";
         let mut doc = new();
         for edit in Edit::parse_script(script).unwrap() {
-            doc.apply(&Art, &edit);
+            doc.apply(&Art, &edit).unwrap();
         }
         let w2 = TemplateType::from_name("W2").unwrap().id;
         assert_eq!(doc.ground(10, 20), Some([w2, 0]));

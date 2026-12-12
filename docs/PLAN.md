@@ -2332,10 +2332,27 @@ are parked in `docs/IDEAS.md` until one is taken up.
     for byte (`td-headless map check`); an edited SCG01EA and new
     temperate and winter maps, with units added by hand, play the same in
     the real game for 1,600 ticks.
-  - Next: placing units, buildings, trees, Tiberium, walls and waypoints;
-    then triggers and teams; then a first mission. The ground is 64×64
-    cells, as in the original; the document keeps its own size for when
-    bigger maps come.
+  - The ground is 64×64 cells, as in the original; the document keeps its
+    own size for when bigger maps come.
+- **The map editor, what's on the map (2026-12-11):** buildings, vehicles,
+  soldiers, trees, overlays (Tiberium, walls, crates, fields), craters and
+  waypoints (td-assets `editor_objects`).
+  - Each is a line of the INI, changed field by field, so a trigger on it
+    stays; new lines go after the section's last, so what was there keeps
+    its place in the game's lists.
+  - The game puts scenario things on top of each other, and silently leaves
+    out what can't be (buildings outside the playable area, say). The
+    editor refuses both, with the reason, for what it puts down or moves;
+    what a map already has is left alone.
+  - The panel's lists and the picture under the mouse are drawn by putting
+    the things on an empty map and drawing that as the game does.
+  - Checked: the units, soldiers, buildings and trees the editor sees in the
+    game data's 98 maps are those the game loads, 10,692 of them, but for
+    the two the original changes by name (`map check`). `EDITOR.INI`, two
+    bases and a village made by the editor from a script, plays the same in
+    the real game for 3,000 ticks.
+  - Next: triggers and teams, and the house's and mission's own settings
+    (credits, who the player is, what can be built); then a first mission.
 - **Missions start at their home waypoint (2026-12-11):** td-game started
   each one looking at the middle of the map. The original puts its view's
   top-left corner at waypoint 26 (DISPLAY.CPP Read_INI), kept on the map;

@@ -1,12 +1,15 @@
 //! The map editor (`--edit FILE.INI`): the map drawn as the game draws it,
-//! with a panel of terrain pieces beside it (see
+//! with a panel of what there is to put on it beside it (see
 //! [`td_assets::editor_panel`]). The game's clock never runs; after each
 //! change the scenario is loaded again from the editor's document (see
 //! [`td_assets::editor`]) and drawn.
 //!
-//! The left button paints (hold it to go on painting), `E` takes the
-//! eraser, `I` takes what's under the mouse as the brush, `B` and a drag
-//! sets the playable area. The view moves and zooms as in the game.
+//! The left button paints terrain, Tiberium and walls (hold it to go on
+//! painting), and puts down everything else one by one; pressed on a thing
+//! of the kind shown in the panel, it selects it, and drags it. `R` turns
+//! what's selected, Delete takes it off the map. `E` takes the eraser, `I`
+//! takes what's under the mouse as the brush, `B` and a drag sets the
+//! playable area. The view moves and zooms as in the game.
 
 use std::path::{Path, PathBuf};
 
@@ -21,7 +24,11 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{PrimaryWindow, WindowCloseRequested};
 use td_assets::GameData;
 use td_assets::editor::{Edit, MapDoc, Stroke};
-use td_assets::editor_panel::{self, Action, Brush, ERASER, Panel, brush_rgba};
+use td_assets::editor_objects::{Kind, Settings, spot_at};
+use td_assets::editor_panel::{
+    self, Action, Brush, ERASER, Panel, Preview, brush_cells, brush_of, label_rgba, preview,
+    thing_cells, waypoint_name,
+};
 use td_assets::scenario_map::{CELL_PIXELS, TheaterArt};
 use td_assets::ui::{Canvas, UiArt};
 use td_data::{TEMPLATE_NONE, Theater};
@@ -54,6 +61,9 @@ pub struct Options {
     pub look: Option<(i32, i32)>,
 }
 
+/// A cell, and which of the five places in it soldiers stand in.
+type Spot = ((i32, i32), u8);
+
 /// The map being edited and the editor's state.
 #[derive(Resource)]
 pub struct Editor {
@@ -62,8 +72,11 @@ pub struct Editor {
     ui: UiArt,
     path: PathBuf,
     data: Option<PathBuf>,
-    /// The cell under the mouse.
-    hover: Option<(i32, i32)>,
+    /// The cell under the mouse, and which of its five places.
+    hover: Option<Spot>,
+    /// What's being dragged: the cell the mouse has it by, from the thing's
+    /// own, and where the mouse last was.
+    grab: Option<((i32, i32), Spot)>,
     /// The stroke being painted, while the button is held.
     stroke: Option<Stroke>,
     /// Setting the playable area: the corner the drag started at.
@@ -114,7 +127,7 @@ impl Editor {
         };
         if frames.is_none() {
             for edit in edits.drain(..) {
-                doc.apply(&art, &edit);
+                doc.apply(&art, &edit)?;
             }
         }
         let recording = frames.map(|dir| Recording {
@@ -152,6 +165,7 @@ impl Editor {
             path: file,
             data: data_dir,
             hover: None,
+            grab: None,
             stroke: None,
             corner: None,
             stale: false,
@@ -181,29 +195,150 @@ impl Editor {
         self.redraw = true;
     }
 
-    /// Paints at a cell, starting a stroke or going on with one.
-    fn paint(&mut self, art: &TheaterArt, cell: (i32, i32)) {
+    /// The left button pressed on the map (`first`), or the mouse moved
+    /// with it held.
+    fn brush(&mut self, art: &TheaterArt, (cell, spot): Spot, first: bool) {
         let brush = self.panel.brush;
-        if let Some(template) = td_data::TemplateType::get(brush.template) {
-            let changed = self
-                .doc
-                .paint(art, template, brush.icon, &mut self.stroke, cell);
+        let kind = self.panel.group.kind();
+        if first && let Some(kind) = kind.filter(|k| !k.is_painted()) {
+            // On a thing of this kind: select it, and hold on to it.
+            let there = self.doc.thing_at(kind, cell.0, cell.1, spot);
+            match there.filter(|_| !matches!(brush, Brush::Remove(_))) {
+                Some(thing) => {
+                    self.doc.begin_step();
+                    self.panel.select(art, &thing);
+                    let by = (cell.0 - thing.x, cell.1 - thing.y);
+                    self.grab = Some((by, (cell, spot)));
+                    self.panel.message.clear();
+                    self.redraw = true;
+                    return;
+                }
+                None => self.panel.selected = None,
+            }
+        }
+        if first {
+            self.stroke = None;
+            self.doc.begin_step();
+        } else if self.stroke.is_none() {
+            return;
+        }
+        match brush {
+            Brush::Terrain { template, icon } => {
+                if let Some(template) = td_data::TemplateType::get(template) {
+                    let changed = self.doc.paint(art, template, icon, &mut self.stroke, cell);
+                    self.changed(changed);
+                }
+            }
+            Brush::Remove(kind) => {
+                for (x, y) in Stroke::go_on(&mut self.stroke, (1, 1), cell) {
+                    if let Some(thing) = self.doc.thing_at(kind, x, y, spot) {
+                        let changed = self.doc.remove(kind, &thing.key);
+                        self.changed(changed);
+                    }
+                }
+            }
+            Brush::Thing(kind, name) if kind.is_painted() => {
+                for at in Stroke::go_on(&mut self.stroke, (1, 1), cell) {
+                    let settings = self.panel.settings;
+                    match self.doc.place(kind, name, at, 0, &settings) {
+                        Ok(_) => self.changed(true),
+                        Err(e) => self.say(format!("{e:#}")),
+                    }
+                }
+            }
+            // The rest one at a time: pressed, not dragged.
+            Brush::Thing(..) | Brush::Waypoint(_) => {
+                let (kind, name) = match brush {
+                    Brush::Thing(kind, name) => (kind, name.to_string()),
+                    Brush::Waypoint(n) => (Kind::Waypoint, n.to_string()),
+                    _ => return,
+                };
+                let settings = self.panel.settings;
+                match self.doc.place(kind, &name, cell, spot, &settings) {
+                    Ok(key) => {
+                        self.changed(true);
+                        // It can be dragged, turned and so on at once.
+                        self.panel.selected = Some((kind, key));
+                        self.grab = Some(((0, 0), (cell, spot)));
+                    }
+                    Err(e) => self.say(format!("{e:#}")),
+                }
+            }
+        }
+    }
+
+    /// Drags what's held on to to where the mouse is.
+    fn drag(&mut self, (cell, spot): Spot) {
+        let Some((by, last)) = self.grab else {
+            return;
+        };
+        if last == (cell, spot) {
+            return;
+        }
+        self.grab = Some((by, (cell, spot)));
+        let Some((kind, key)) = self.panel.selected.clone() else {
+            return;
+        };
+        // Only a soldier moves within a cell.
+        if last.0 == cell && kind != Kind::Soldier {
+            return;
+        }
+        let to = (cell.0 - by.0, cell.1 - by.1);
+        match self.doc.move_to(kind, &key, to, spot) {
+            Ok(key) => {
+                self.panel.selected = Some((kind, key));
+                self.changed(true);
+            }
+            Err(e) => self.say(format!("{e:#}")),
+        }
+    }
+
+    /// Takes what's under the mouse as the brush: the thing on top, or that
+    /// one cell of the ground.
+    fn pick(&mut self, art: &TheaterArt, ((x, y), spot): Spot) {
+        let thing = Kind::ALL
+            .into_iter()
+            .filter(|&k| k != Kind::Waypoint)
+            .find_map(|k| self.doc.thing_at(k, x, y, spot));
+        let brush = match (thing, self.doc.ground(x, y)) {
+            (Some(thing), _) => {
+                let Some(brush) = brush_of(&thing) else {
+                    return;
+                };
+                if thing.kind.is_owned() {
+                    self.panel.settings = thing.settings;
+                }
+                brush
+            }
+            (None, Some([ttype, icon])) if ttype != TEMPLATE_NONE => Brush::Terrain {
+                template: ttype,
+                icon: Some(icon),
+            },
+            (None, Some(_)) => ERASER,
+            (None, None) => return,
+        };
+        self.panel.pick(art, brush);
+        self.redraw = true;
+    }
+
+    /// Takes what's selected off the map.
+    fn remove_selected(&mut self) {
+        if let Some((kind, key)) = self.panel.selected.take() {
+            self.doc.begin_step();
+            let changed = self.doc.remove(kind, &key);
             self.changed(changed);
         }
     }
 
-    /// Takes the ground at a cell as the brush: that one cell of its piece.
-    fn pick(&mut self, art: &TheaterArt, (x, y): (i32, i32)) {
-        let brush = match self.doc.ground(x, y) {
-            Some([ttype, icon]) if ttype != TEMPLATE_NONE => Brush {
-                template: ttype,
-                icon: Some(icon),
-            },
-            Some(_) => ERASER,
-            None => return,
-        };
-        self.panel.pick(art, brush);
-        self.redraw = true;
+    /// After an undo or redo: what was selected may be gone, or changed.
+    fn look_again(&mut self) {
+        if let Some((kind, key)) = &self.panel.selected {
+            match self.doc.thing_with(*kind, key) {
+                Some(thing) if kind.is_owned() => self.panel.settings = thing.settings,
+                Some(_) => {}
+                None => self.panel.selected = None,
+            }
+        }
     }
 
     /// The playable area between the corner a drag started at and a cell.
@@ -222,10 +357,21 @@ impl Editor {
             Action::Undo => {
                 let done = self.doc.undo();
                 self.changed(done);
+                self.look_again();
             }
             Action::Redo => {
                 let done = self.doc.redo();
                 self.changed(done);
+                self.look_again();
+            }
+            Action::Settings => {
+                if let Some((kind, key)) = self.panel.selected.clone() {
+                    self.doc.begin_step();
+                    let settings = self.panel.settings;
+                    let changed = self.doc.set_settings(kind, &key, &settings);
+                    self.changed(changed);
+                }
+                self.redraw = true;
             }
             Action::Save => match self.doc.save(&self.path) {
                 Ok(()) => {
@@ -293,6 +439,7 @@ impl Plugin for EditorPlugin {
                     reload,
                     crate::render::draw,
                     outlines,
+                    labels,
                     ghost,
                     draw_panel,
                     close,
@@ -310,6 +457,10 @@ struct PanelSprite;
 /// The brush under the mouse.
 #[derive(Component)]
 struct Ghost;
+
+/// A waypoint's label.
+#[derive(Component)]
+struct Label;
 
 /// One of the four shades over the ground outside the playable area.
 #[derive(Component)]
@@ -440,13 +591,25 @@ fn keys(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut editor: ResMut<Edi
         return;
     }
     if keys.just_pressed(KeyCode::KeyE) {
-        editor.panel.brush = ERASER;
+        editor.panel.erase();
+        editor.redraw = true;
+    }
+    if keys.just_pressed(KeyCode::KeyR) && editor.panel.group.kind().is_some_and(Kind::is_owned) {
+        let back = held([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+        editor.panel.turn(if back { -1 } else { 1 });
+        editor.act(Action::Settings, &game.world);
+    }
+    if keys.any_just_pressed([KeyCode::Delete, KeyCode::Backspace]) {
+        editor.remove_selected();
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        editor.panel.selected = None;
         editor.redraw = true;
     }
     if keys.just_pressed(KeyCode::KeyI)
-        && let Some(cell) = editor.hover
+        && let Some(at) = editor.hover
     {
-        editor.pick(&game.art, cell);
+        editor.pick(&game.art, at);
     }
 }
 
@@ -464,16 +627,21 @@ fn mouse(
 ) {
     let editor = &mut *editor;
     let over_map = map_view.over(&window);
-    let cell = cursor_world(&window, camera.0, camera.1)
+    let at = cursor_world(&window, camera.0, camera.1)
         .filter(|_| over_map)
         .and_then(|world| map_pixel(world, map_size.0))
-        .map(|p| (p.x as i32 / 24, p.y as i32 / 24));
-    if cell != editor.hover {
-        editor.hover = cell;
+        .map(|p| {
+            let (x, y) = (p.x as i32, p.y as i32);
+            ((x / 24, y / 24), spot_at(x % 24, y % 24))
+        });
+    let cell = at.map(|(cell, _)| cell);
+    if at != editor.hover {
+        editor.hover = at;
         editor.redraw = true;
     }
     if !buttons.pressed(MouseButton::Left) {
         editor.stroke = None;
+        editor.grab = None;
         // The drag over the playable area ends where the mouse is now; let
         // go off the map, it's given up.
         if let Some(area) = cell.and_then(|to| editor.area(to)) {
@@ -493,9 +661,7 @@ fn mouse(
         let one_cell = buttons.just_pressed(MouseButton::Right);
         if one_cell || buttons.just_pressed(MouseButton::Left) {
             editor.redraw = true;
-            if let Some(action) = editor.panel.press(&game.art, x, y, one_cell)
-                && !one_cell
-            {
+            if let Some(action) = editor.panel.press(&game.art, x, y, one_cell) {
                 editor.act(action, &game.world);
             }
         }
@@ -509,17 +675,21 @@ fn mouse(
         }
         return;
     }
-    let Some(cell) = cell else {
+    let Some(at) = at else {
         return;
     };
     if buttons.just_pressed(MouseButton::Left) {
         if keys.pressed(KeyCode::KeyB) {
-            editor.corner = Some(cell);
+            editor.corner = cell;
         } else {
-            editor.paint(&game.art, cell);
+            editor.brush(&game.art, at, true);
         }
-    } else if buttons.pressed(MouseButton::Left) && editor.stroke.is_some() {
-        editor.paint(&game.art, cell);
+    } else if buttons.pressed(MouseButton::Left) {
+        if editor.grab.is_some() {
+            editor.drag(at);
+        } else {
+            editor.brush(&game.art, at, false);
+        }
     }
 }
 
@@ -566,24 +736,51 @@ fn record(
     recording.saved += 1;
     recording.waiting = Some(path);
     recording.frames_left = 2;
-    match edit {
-        Edit::Stamp {
+    let mut after = None;
+    editor.hover = None;
+    match &edit {
+        &Edit::Stamp {
             template,
             icon,
             x,
             y,
         } => {
-            editor.panel.pick(&game.art, Brush { template, icon });
-            editor.hover = Some((x, y));
+            editor
+                .panel
+                .pick(&game.art, Brush::Terrain { template, icon });
+            editor.hover = Some(((x, y), 0));
         }
-        Edit::Erase { x, y, .. } => {
-            editor.panel.brush = ERASER;
-            editor.hover = Some((x, y));
+        &Edit::Erase { x, y, .. } => {
+            editor.panel.pick(&game.art, ERASER);
+            editor.hover = Some(((x, y), 0));
         }
-        _ => editor.hover = None,
+        Edit::Place { kind, at, spot, .. } => after = Some((*kind, *at, *spot)),
+        Edit::Move {
+            kind, to, to_spot, ..
+        } => after = Some((*kind, *to, *to_spot)),
+        _ => editor.panel.selected = None,
     }
-    let changed = editor.doc.apply(&game.art, &edit);
-    editor.changed(changed);
+    match editor.doc.apply(&game.art, &edit) {
+        Ok(changed) => editor.changed(changed),
+        Err(e) => {
+            error!("{e:#}");
+            exit.write(AppExit::error());
+        }
+    }
+    // What was put down is selected, as it is with the mouse.
+    if let Some((kind, (x, y), spot)) = after {
+        editor.hover = Some(((x, y), spot));
+        let there = editor.doc.things(kind).into_iter().rev();
+        if let Some(thing) = there
+            .filter(|t| (t.x, t.y, t.spot) == (x, y, spot))
+            .find(|t| t.kind == kind)
+        {
+            editor.panel.select(&game.art, &thing);
+            if kind.is_painted() {
+                editor.panel.selected = None;
+            }
+        }
+    }
 }
 
 /// Loads the map again from the document after it changes.
@@ -604,8 +801,8 @@ fn reload(mut editor: ResMut<Editor>, mut game: ResMut<Game>) {
     }
 }
 
-/// The playable area outlined, the ground outside it shaded; and an outline
-/// around what the brush would cover.
+/// The playable area outlined, and what's selected; the ground outside the
+/// playable area shaded.
 fn outlines(
     editor: Res<Editor>,
     game: Res<Game>,
@@ -618,7 +815,7 @@ fn outlines(
     let whole = &game.world.bounds;
     let b = editor
         .hover
-        .and_then(|to| editor.area(to))
+        .and_then(|(to, _)| editor.area(to))
         .unwrap_or_else(|| editor.doc.bounds());
     let lo = Vec2::new(b.x as f32, b.y as f32) * cell;
     let hi = lo + Vec2::new(b.width as f32, b.height as f32) * cell;
@@ -628,6 +825,18 @@ fn outlines(
         hi - lo,
         Color::srgb(1.0, 0.85, 0.2),
     );
+    if let Some((kind, key)) = &editor.panel.selected
+        && let Some(thing) = editor.doc.thing_with(*kind, key)
+    {
+        let ((dx, dy), (w, h)) = thing_cells(*kind, &thing.name);
+        let lo = Vec2::new((thing.x + dx) as f32, (thing.y + dy) as f32) * cell;
+        let across = Vec2::new(w as f32, h as f32) * cell;
+        gizmos.rect_2d(
+            Isometry2d::from_translation(world_at(lo + across / 2.0, whole, size)),
+            across,
+            Color::srgb(0.4, 1.0, 0.4),
+        );
+    }
     // Above, below, left and right of it.
     let sides = [
         (Vec2::ZERO, Vec2::new(size.x, lo.y)),
@@ -644,52 +853,122 @@ fn outlines(
     }
 }
 
-/// Shows the brush under the mouse, where it would go.
+/// Labels the waypoints, at their cells' top-left corners.
+fn labels(
+    mut commands: Commands,
+    editor: Res<Editor>,
+    game: Res<Game>,
+    map_size: Res<MapSize>,
+    mut images: ResMut<Assets<Image>>,
+    old: Query<Entity, With<Label>>,
+    mut shown: Local<Vec<(String, i32, i32)>>,
+) {
+    let now: Vec<(String, i32, i32)> = editor
+        .doc
+        .things(Kind::Waypoint)
+        .into_iter()
+        .map(|t| (t.name, t.x, t.y))
+        .collect();
+    if *shown == now {
+        return;
+    }
+    for label in &old {
+        commands.entity(label).despawn();
+    }
+    for (i, (name, x, y)) in now.iter().enumerate() {
+        let name = name.parse().map(waypoint_name).unwrap_or_default();
+        let (w, h, rgba) = label_rgba(&editor.ui, &game.art, &name);
+        let mut image = blank(w, h);
+        image.data = Some(rgba);
+        // Two at the same cell go one under the other.
+        let above = now[..i].iter().filter(|t| (t.1, t.2) == (*x, *y)).count();
+        let corner = Vec2::new(*x as f32, *y as f32) * CELL_PIXELS as f32
+            + Vec2::new(0.0, above as f32 * h as f32);
+        let at = world_at(corner, &game.world.bounds, map_size.0);
+        commands.spawn((
+            Sprite::from_image(images.add(image)),
+            bevy::sprite::Anchor::TOP_LEFT,
+            Transform::from_xyz(at.x, at.y, 7.5),
+            Label,
+        ));
+    }
+    *shown = now;
+}
+
+/// What the picture under the mouse was made for, and where it goes from
+/// the cell's corner.
+type Shown = Option<((Brush, u8, Settings), Vec2)>;
+
+/// Shows the brush under the mouse, where it would go, with an outline
+/// around the cells it would cover.
+#[allow(clippy::too_many_arguments)]
 fn ghost(
     editor: Res<Editor>,
     game: Res<Game>,
     map_size: Res<MapSize>,
     mut images: ResMut<Assets<Image>>,
     ghost: Single<(&mut Sprite, &mut Transform, &mut Visibility), With<Ghost>>,
-    mut shown: Local<Option<(Brush, Vec2)>>,
+    mut shown: Local<Shown>,
     mut gizmos: Gizmos,
 ) {
     let (mut sprite, mut transform, mut visibility) = ghost.into_inner();
-    let brush = editor.panel.brush;
-    let Some((x, y)) = editor.hover.filter(|_| editor.corner.is_none()) else {
-        *visibility = Visibility::Hidden;
+    *visibility = Visibility::Hidden;
+    let Some(((x, y), spot)) = editor.hover else {
         return;
     };
-    if shown.is_none_or(|(b, _)| b != brush)
-        && let Some((w, h, rgba)) = brush_rgba(&game.art, brush)
-    {
-        let mut image = blank(w, h);
-        image.data = Some(rgba);
-        sprite.image = images.add(image);
-        sprite.color = Color::srgba(1.0, 1.0, 1.0, 0.75);
-        *shown = Some((brush, Vec2::new(w as f32, h as f32)));
+    if editor.corner.is_some() || editor.grab.is_some() {
+        return;
     }
-    let Some((_, size)) = *shown else {
-        return;
-    };
+    let brush = editor.panel.brush;
+    // Over a thing of the same kind, a press would select it instead.
+    let there = editor
+        .panel
+        .group
+        .kind()
+        .filter(|k| !k.is_painted() && !matches!(brush, Brush::Remove(_)))
+        .and_then(|k| editor.doc.thing_at(k, x, y, spot));
     let corner = Vec2::new(x as f32, y as f32) * CELL_PIXELS as f32;
-    let at = world_at(corner, &game.world.bounds, map_size.0);
-    transform.translation.x = at.x;
-    transform.translation.y = at.y;
-    *visibility = if brush == ERASER {
-        Visibility::Hidden
-    } else {
-        Visibility::Visible
+    let (from, across) = match &there {
+        Some(t) => {
+            let ((dx, dy), size) = thing_cells(t.kind, &t.name);
+            ((t.x + dx - x, t.y + dy - y), size)
+        }
+        None => brush_cells(brush),
     };
+    let size = Vec2::new(across.0 as f32, across.1 as f32) * CELL_PIXELS as f32;
+    let lo = corner + Vec2::new(from.0 as f32, from.1 as f32) * CELL_PIXELS as f32;
+    let whole = &game.world.bounds;
     gizmos.rect_2d(
-        Isometry2d::from_translation(world_at(
-            corner + size / 2.0,
-            &game.world.bounds,
-            map_size.0,
-        )),
+        Isometry2d::from_translation(world_at(lo + size / 2.0, whole, map_size.0)),
         size,
         Color::WHITE,
     );
+    if there.is_some() || brush == ERASER {
+        return;
+    }
+    let is_soldier = matches!(brush, Brush::Thing(Kind::Soldier, _));
+    let wanted = (
+        brush,
+        if is_soldier { spot } else { 0 },
+        editor.panel.settings,
+    );
+    if shown.is_none_or(|(now, _)| now != wanted) {
+        let Some(Preview { at, size, rgba }) = preview(&game.art, brush, spot, &wanted.2) else {
+            return;
+        };
+        let mut image = blank(size.0, size.1);
+        image.data = Some(rgba);
+        sprite.image = images.add(image);
+        sprite.color = Color::srgba(1.0, 1.0, 1.0, 0.75);
+        *shown = Some((wanted, Vec2::new(at.0 as f32, at.1 as f32)));
+    }
+    let Some((_, offset)) = *shown else {
+        return;
+    };
+    let at = world_at(corner + offset, whole, map_size.0);
+    transform.translation.x = at.x;
+    transform.translation.y = at.y;
+    *visibility = Visibility::Visible;
 }
 
 fn draw_panel(mut editor: ResMut<Editor>, game: Res<Game>, mut images: ResMut<Assets<Image>>) {
@@ -697,6 +976,7 @@ fn draw_panel(mut editor: ResMut<Editor>, game: Res<Game>, mut images: ResMut<As
         return;
     }
     editor.redraw = false;
+    let editor = &mut *editor;
     let mut canvas = Canvas::new(editor_panel::WIDTH, editor.height, (0, 0));
     editor.panel.draw(
         &mut canvas,

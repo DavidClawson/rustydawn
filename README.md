@@ -81,11 +81,16 @@ Extras. The choices are kept for next time.
 `--art remastered` draws the map in the Remastered Collection's HD art, read
 from your install (so it needs the Remaster, not only its classic files);
 anything it has no HD art for yet is drawn in the classic art.
-`--edit MYMAP.INI` opens the map editor instead (the terrain so far): the
-left button paints with the piece chosen in the panel (its right button takes
-one cell of a piece), `E` erases, `I` picks up what's under the mouse, `B` and
-a drag sets the playable area, Ctrl+Z, Ctrl+Y and Ctrl+S undo, redo and save,
-and Play tries the map out. A file that isn't there starts as a new map
+`--edit MYMAP.INI` opens the map editor instead. The panel's groups (click
+the group's name for all of them) have terrain, trees, Tiberium and walls,
+buildings, vehicles, soldiers and waypoints. The left button paints terrain,
+Tiberium and walls, and puts the rest down one by one; pressed on a thing of
+the group shown, it selects it, and drags it. The panel's buttons set whose
+a thing is, the way it faces (`R` turns it), its health and its orders;
+Delete takes it off. `E` erases, `I` picks up what's under the mouse (the
+right button in the panel takes one cell of a terrain piece), `B` and a drag
+sets the playable area, Ctrl+Z, Ctrl+Y and Ctrl+S undo, redo and save, and
+Play tries the map out. A file that isn't there starts as a new map
 (`--theater` TEMPERATE, WINTER or DESERT), or as a copy of a mission with
 `--from SCG01EA`. Maps are saved in the original's format.
 Games are saved from the Options menu into `rustydawn/saves` in your user data

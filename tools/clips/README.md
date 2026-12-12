@@ -23,5 +23,9 @@ and put together with ffmpeg.
 | [2026-12-11: Fog of war](../../docs/devlog/2026-12-11-fog.gif) | [`SCG01EA-FOG.CMD`](SCG01EA-FOG.CMD) (its `rules fog` line turns the fog on) | `td-game SCG01EA --no-briefing --commands SCG01EA-FOG.CMD --speed 0 --lighting night --frames DIR --frames-from 1738 --frames-to 1801 --frames-look 49,46`, cropped to 560×480 at (370, 60), 64 colours. Since night rules, a flare shows only what units' daylight sight reaches, so a replay now shows less. |
 | [2026-12-11: The Remastered art](../../docs/devlog/2026-12-11-remastered.gif) | [`SCG01EA.CMD`](../oracle/playthroughs/SCG01EA.CMD) | Recorded twice, `td-game SCG01EA --no-briefing --commands SCG01EA.CMD --speed 0 --frames DIR --frames-from 880 --frames-to 1000 --frames-look 46,54`, once as it is and once with `--art remastered`; the ticks both recorded (111), cropped to 760×330 at (250, 330), the Remastered frame pasted over the classic left of a divider that sweeps across from the 13th frame to the 72nd, one 256-colour palette, 70 ms a frame |
 
+[`EDITOR-BASES.TXT`](EDITOR-BASES.TXT) is another script for the editor: two
+bases and a village, which made the test map
+[`../oracle/scenarios/EDITOR.INI`](../oracle/scenarios/EDITOR.INI).
+
 GIF holds 256 colours at most, so the smooth light is reduced to a palette
 picked for each clip.

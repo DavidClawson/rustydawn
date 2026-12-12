@@ -4,6 +4,7 @@
 pub mod audio;
 pub mod controls;
 pub mod editor;
+pub mod editor_objects;
 pub mod editor_panel;
 pub mod finale;
 pub mod front;

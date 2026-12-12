@@ -1,0 +1,60 @@
+# Two bases and a village between them, for `td-game --edit` and `td-headless map
+# edit` (see README.md). It made the test map
+# ../oracle/scenarios/EDITOR.INI.
+bounds 8 8 40 34
+set Basic Name Two bases
+set GoodGuy Credits 30
+set BadGuy Credits 30
+waypoint 26 12 12
+waypoint 0 22 20
+waypoint 1 34 30
+# Trees and rocks between them.
+tree T01 24 14
+tree TC01 26 24
+tree T05 21 30
+tree T16 30 12
+tree TC04 18 24
+# Tiberium, and walls around the bases.
+overlay TI 20 16 5 4
+overlay TI 32 24 4 4
+overlay SBAG 9 19 9 1
+overlay SBAG 18 14 1 6
+overlay CYCL 38 22 1 8
+overlay CYCL 38 33 9 1
+overlay WCRATE 28 20
+smudge SC2 27 18
+smudge CR1 29 22
+# GDI's base, and its soldiers.
+building GoodGuy FACT 10 10
+building GoodGuy NUKE 14 10
+building GoodGuy PROC 9 14
+building GoodGuy PYLE 14 14
+building GoodGuy GTWR 18 20
+vehicle GoodGuy MTNK 20 11 64 256 Area Guard
+vehicle GoodGuy MTNK 20 13 64 128 Area Guard
+vehicle GoodGuy JEEP 20 22 128
+vehicle GoodGuy HARV 14 18 64 256 Harvest
+soldier GoodGuy E1 19 21.1 96
+soldier GoodGuy E1 19 21.2 96
+soldier GoodGuy E2 19 21.4 96 256 Area Guard
+soldier GoodGuy E3 20 24
+# Nod's.
+building BadGuy FACT 41 30
+building BadGuy NUKE 45 30
+building BadGuy PROC 41 24
+building BadGuy HAND 45 25
+building BadGuy GUN 37 26 192
+building BadGuy GUN 37 31 224 128
+vehicle BadGuy LTNK 36 28 192 256 Hunt
+vehicle BadGuy BGGY 36 30 192 256 Hunt
+vehicle BadGuy LTNK 35 33 224
+vehicle BadGuy HARV 40 28 192 256 Harvest
+soldier BadGuy E1 36 27.1 160 256 Hunt
+soldier BadGuy E1 36 27.2 160 256 Hunt
+soldier BadGuy E1 36 27.3 160 256 Area Guard
+soldier BadGuy E3 36 27.4 160
+# Farmers in the middle.
+building Neutral V01 28 30
+building Neutral V05 31 31
+soldier Neutral C1 29 32 128
+soldier Neutral C2 30 33.2 128
