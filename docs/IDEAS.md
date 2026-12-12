@@ -145,3 +145,34 @@ over it, or a building with a label ("DRONE" on a weapons factory).
 
 Already listed under Phase 7 in `PLAN.md`: rally points, waypoint queues,
 patrols, better pathfinding, AI fixes.
+
+## Multiplayer (2026-12-12, after the first release)
+
+- Players' computers all run the same game and exchange only orders, as in
+  1995. A small server passes the orders on, needs no game files, and could run
+  on a player's computer, a Raspberry Pi or a cloud machine.
+- The larger part is in the simulation, which has one human player: a
+  selection, sidebar and view for each, and the multiplayer rules. First two
+  windows on one computer, then a home network, then the internet.
+
+## Orders and brains (2026-12-12)
+
+- **Orders,** each an extra: attack-move (go there, and fight what's met on the
+  way), guard that looks for enemies and calls on friends close by, patrol,
+  rally points for factories, and veterancy. The simulation has the original's
+  area guard, but td-game has no key for it. `A` pans the map now, `P` pauses
+  and `G` is the bomber drone, so the keys need a plan.
+- **What the player's units do by themselves:** what a sensible soldier would,
+  and never overrule an order: pick targets, shoot back, warn friends. No
+  leaving a post, spending money or using up a drone unasked.
+- **Brains for the computer** that can be swapped: what it knows (only what its
+  side has seen), what it wants, and the orders it gives, the same as a
+  player's. So two brains can play each other, and one could take a
+  player's place in multiplayer.
+  - Rules written by hand first: tanks don't go into the dark without soldiers
+    or a drone; pin, then flank; pull back what's badly hurt.
+  - A tournament to judge them, from the benchmark battles: over many maps,
+    sides swapped, some kept back for the final test.
+  - Then learning: tuning the rules' numbers by playing thousands of games,
+    before anything like a neural network.
+- The original's computer stays the default.
