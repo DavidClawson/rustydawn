@@ -27,14 +27,14 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-11: Night Watch, a first mission](docs/DEVLOG.md#2026-12-11-night-watch-a-first-mission)**
+**[2026-12-11: Thermal sights](docs/DEVLOG.md#2026-12-11-thermal-sights)**
 
-[![By night, a Humvee's flare lights a river ford as Nod's soldiers and vehicles cross into GDI's riflemen; then at the village crossroads, under a second flare, two Abrams and their soldiers meet Nod's light tanks and a buggy](docs/devlog/2026-12-11-night-watch.gif)](docs/DEVLOG.md#2026-12-11-night-watch-a-first-mission)
+[![By night, Nod's soldiers come over a river towards two Abrams, glowing white in the dim green of a thermal sight; then a flare goes up, the colours come back, and the tanks open fire](docs/devlog/2026-12-11-thermal.gif)](docs/DEVLOG.md#2026-12-11-thermal-sights)
 
-The first mission of rustydawn's own (`td-game missions/NIGHTWATCH.INI`),
-made with its map editor, and the first unit the original never had: the
-Abrams.
-Earlier the same day:  a tank battle made in the editor, its terrain,
+Long Sight, an option that lets both sides see much further, a thermal sight
+for the Abrams, and a livelier Night Watch.
+Earlier the same day: Night Watch, a first mission of rustydawn's own, and
+the Abrams, the first unit the original never had; a tank battle made in the editor, its terrain,
 boarding transports and Orcas of your own, the Remastered art (`--art
 remastered`), a bigger screen, the hovercraft's passengers, suppression,
 force fire and what glows, Extras in the Options menu, shadows from flares,
@@ -64,6 +64,12 @@ zooms the map from 0.5× to 4×, and the arrow keys, a right-button drag or the
 screen's edge move around it. The first time, the window opens maximized;
 after that it opens as you left it, at the zoom you left it.
 
+`--video FILE.mp4` records a film of a game played from a command log
+(`--commands`), 1920×1080 at 60 pictures a second with the game's sounds and no
+music; `--video-path` moves the camera, zooms and cuts (`--help` says how). It
+needs ffmpeg. The film shows EA's art, so their rules for videos of their
+games apply to it.
+
 Units glide between the game's steps; `--stepped` makes them step as they did
 in 1995, and `--classic-drawing` draws the map exactly as the original did.
 `--lighting night` (or `L` while playing) shows the map at night, lit by the
@@ -77,6 +83,9 @@ them flat, and they fire slower and wilder. Ctrl and a click fires at the
 ground (or at anything), as in the original.
 `--aircraft-sight` lets your aircraft see 3 cells around them as they fly;
 in the original they see nothing.
+`--long-sight` lets both sides see about three times as far. In fog or at
+night it also gives the Abrams a thermal sight where its turret points, and the
+computer fires only at what it can see.
 `--new-units` adds units the original never had, with art and sounds of their
 own (in [`expansion/`](expansion/README.md)): so far the Abrams, which GDI can
 build from mission 9, with a machine gun beside its main gun for soldiers. The

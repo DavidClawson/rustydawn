@@ -11,6 +11,44 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-11: Thermal sights
+
+![By night, Nod's soldiers come over a river towards two Abrams, glowing white in the dim green of a thermal sight; then a flare goes up, the colours come back, and the tanks open fire](devlog/2026-12-11-thermal.gif)
+
+In 1995 a rifleman saw one cell around him and a tank three or four. On a
+640×400 screen that was enough. On today's, two tanks can pass a few lengths
+apart and never know. So there's a new option, Long Sight: everything on the
+ground sees three times as far, or a little past the reach of its gun,
+whichever is further. Nod gets the same.
+
+At night that's halved, except where an Abrams is looking. Its gunner has a
+thermal sight: a narrow beam, 14 cells long, wherever the turret points. The
+ground in it is a dim grey-green, and the enemy's soldiers and engines glow
+white. Light to see by overrules it, so under a flare everything has its own
+colours again. With nothing to shoot at, the turret sweeps from side to
+side, and when it finds someone it stays on them. From the flank, an Abrams
+at night is as blind as anyone.
+
+It's fair, too. The original's computer sees the whole map. With Long Sight,
+in the dark, it can only fire at what its own side can see: it has to come
+close, or wait for a flare, or for the flash of a gun.
+
+Night Watch now always has Long Sight, and it has changed in other ways. The
+village is by the river, where the fighting is, and its windows are lit. Nod's
+scouts are at the ford within seconds. The Abrams come sooner, with a
+stronger gun, and the .50 beside it now stops a squad. And the villagers are
+on GDI's side: they carry pistols, and in the first version they had been
+quietly opening fire on the Humvee.
+
+Tanks that are badly hurt trail smoke again. They always had, but the smoke was
+drawn in a corner of the map.
+
+On a tall window the sidebar's metal now goes on under the power bar, where
+there was a black strip.
+
+Last, `--video` records a film of a game, with sound, from a script of
+orders and camera moves.
+
 ## 2026-12-11: Night Watch, a first mission
 
 ![By night, a Humvee's flare lights a river ford as Nod's soldiers and vehicles cross into GDI's riflemen; then at the village crossroads, under a second flare, two Abrams and their soldiers meet Nod's light tanks and a buggy](devlog/2026-12-11-night-watch.gif)
@@ -56,6 +94,9 @@ original's own idea.
 
 Still to come: at night the Abrams sees no further than any other tank, and
 misses much of what it fires at. Thermal sights are next.
+
+(The clip is of the first version. The mission has changed since; see the
+entry above.)
 
 ## 2026-12-11: A tank battle, made in the editor
 

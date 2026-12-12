@@ -2421,6 +2421,28 @@ are parked in `docs/IDEAS.md` until one is taken up.
     (`--frames`, `--screenshot`) take no mouse or keys.
   - Checked: a crude scripted player who sends everyone at Nod's base in
     the first two minutes loses; with the Abrams there, it wins.
+- **Long Sight and thermal sights (2026-12-11):** `--long-sight`, the
+  Extras dialog, or a map's `Rules=long-sight` (td-sim `fog`).
+  - Sight by day, for both sides: three times the original's, or the main
+    weapon's reach (up to 5) and 4 more, at most 10 cells. Half by night.
+  - In fog or at night the computer's side has a sight of its own
+    (`World::foe_sight`), and fires only at what's in it or gave itself away
+    by firing; otherwise it closes in. Without Long Sight it sees everything,
+    as in the original.
+  - The Abrams's beam: 14 cells, 10 degrees to each side of the turret,
+    by cells (`beam_around`). Idle, the turret follows the nearest enemy in
+    sight in reach, or sweeps 45 degrees to each side (`scan`).
+  - Drawn by td-game `thermal`: the lighting shader tints the ground in a
+    beam, and others' soldiers and vehicles are brightened before it.
+  - The Abrams's gun does 60 damage (was 45), and its .50 splashes like the
+    guard tower's.
+  - Checked: with the option off, 13 games play out as before. Night Watch is
+    won in 7 of 7 runs by a crude scripted player.
+  - Next: guns that reach further, and hit better close up. An Abrams sees
+    14 cells and fires 5.
+- **Videos (2026-12-11):** `--video` (td-game `video`) drives the game's
+  clock itself, a sixtieth of a second for each picture, so a slow computer
+  makes the same film.
 - **Jams at a ford (2026-12-11),** found by giving random orders on
   `FORDS.INI` in both games. Twelve such logs now have the same objects for
   7,000 ticks; one is kept as `FORDS.CMD`.

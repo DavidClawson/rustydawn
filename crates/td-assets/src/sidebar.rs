@@ -53,6 +53,8 @@ const TOP_HEIGHT: i32 = 9 * 2 + 4 * 2;
 /// The power bar down the sidebar's left (`PowerClass::One_Time`).
 const POW_Y: i32 = RAD_Y + RAD_HEIGHT + 26;
 const POW_WIDTH: i32 = 16;
+/// Where the metal beside the power bar starts.
+const METAL_X: i32 = 20;
 const POW_HEIGHT: i32 = SCREEN_H - POW_Y;
 /// A strip (`StripClass`): pictures 64×48, four showing, 70 wide.
 const OBJECT_WIDTH: i32 = 64;
@@ -607,6 +609,17 @@ impl SidebarView {
             canvas.fill(x0, 157, w - 1, 157, 0);
             canvas.shape(&art.side1, 0, (x0, 158), all, None);
             canvas.shape(&art.side2, 0, (x0, 158 + 118), all, None);
+            // Not in the original, whose screen ended with the power bar: on
+            // a taller one the metal goes on under the bar too, mirrored
+            // from beside it.
+            for y in (POW_Y + POW_HEIGHT)..h {
+                for x in 0..METAL_X {
+                    let at = |x: i32| (y * w + x0 + x) as usize;
+                    if matches!(canvas.pixels[at(x)], 0 | BLACK) {
+                        canvas.pixels[at(x)] = canvas.pixels[at(2 * METAL_X - x)];
+                    }
+                }
+            }
             for (column, strip) in self.strips.iter().enumerate() {
                 self.draw_strip(art, world, canvas, column, strip, dx);
             }

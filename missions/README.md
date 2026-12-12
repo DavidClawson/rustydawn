@@ -6,7 +6,7 @@ the game like everything else.
 
 | Mission | Play it | What |
 |---|---|---|
-| Night Watch | `td-game missions/NIGHTWATCH.INI` | GDI holds a village by a river at night, with a few soldiers, a Humvee and its flares. Nod comes over both fords. Two Abrams are on the way |
+| Night Watch | `td-game missions/NIGHTWATCH.INI` | GDI holds a village by a river at night, with a few soldiers, a Humvee and its flares. Nod comes over both fords. Two Abrams, with thermal sights, are on the way |
 
 To see how one works, or change it, open it in the editor: `td-game --edit
 missions/NIGHTWATCH.INI`.
