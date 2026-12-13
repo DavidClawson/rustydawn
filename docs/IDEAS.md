@@ -180,7 +180,7 @@ patrols, better pathfinding, AI fixes.
   `td-game --battle` (see `PLAN.md`). Points in a hundred on open ground, 32
   battles of each, both sides with the same force, give or take 1 to 2:
   - Going in formation wins under every set of rules: 66 by the 1995 rules,
-    64 with Long Guns, 61 at night with suppression.
+    65 with Long Guns, 61 at night with suppression.
   - The original computer's order, everyone hunting alone, is last by the
     1995 rules (35).
   - Long Guns and night: letting them come (58) and drawing back the badly

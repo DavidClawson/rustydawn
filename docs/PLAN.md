@@ -2834,3 +2834,9 @@ are parked in `docs/IDEAS.md` until one is taken up.
     1.3 times the time. At first it was 1.6: those in front stopped in passes.
   - A brain that does only this, "Formation", leads the league under every set
     of rules.
+  - Against the same force standing where it is (each on guard, 32 battles of
+    each of 16 forces), Formation wins 65 in 100 by the 1995 rules, 56 with
+    Long Guns and 54 at night: the best of them all, or within the margin.
+    Ten riflemen and two rocket soldiers on guard win 80 to 84 in 100 by day
+    against the same, whoever leads. Not waiting for the rest once anyone is
+    in contact made no difference.

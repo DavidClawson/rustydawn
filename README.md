@@ -27,13 +27,14 @@ divergences.
 
 ## Latest from the dev log
 
-**[2026-12-12: Drones](docs/DEVLOG.md#2026-12-12-drones)**
+**[2026-12-12: Brains, and going in formation](docs/DEVLOG.md#2026-12-12-brains-and-going-in-formation)**
 
-[![By night, two soldiers send up a small drone; in the round patch it sees, Nod's tanks and soldiers glow white. A second drone drops grenades on the riflemen, and a third flies into a tank, which starts to smoke](docs/devlog/2026-12-12-drones.gif)](docs/DEVLOG.md#2026-12-12-drones)
+[![The same attack twice, one above the other. Above, the Humvees and the troop carrier race ahead of the tanks and are shot up before the rest arrive. Below, tanks, Humvees and carrier drive up in one line with the soldiers behind, and lose one Humvee](docs/devlog/2026-12-12-formation.gif)](docs/DEVLOG.md#2026-12-12-brains-and-going-in-formation)
 
-Two soldiers with a small drone: one kind looks, one flies into tanks, and one
-drops grenades.
-The same day: [the Remastered sidebar, and seven hours of
+Two new orders, commanders for the computer, and a tournament to find out
+which of them fights best.
+The same day: [drones](docs/DEVLOG.md#2026-12-12-drones); [the Remastered
+sidebar, and seven hours of
 music](docs/DEVLOG.md#2026-12-12-the-remastered-sidebar-and-seven-hours-of-music);
 [two armoured trucks, and mission
 kills](docs/DEVLOG.md#2026-12-12-two-armoured-trucks-and-mission-kills); and

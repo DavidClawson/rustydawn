@@ -11,6 +11,63 @@ of what was ported and how it was checked is in [`PLAN.md`](PLAN.md).
 > are trademarks of Electronic Arts Inc. The repository contains no game
 > files.
 
+## 2026-12-12: Brains, and going in formation
+
+![The same attack twice, one above the other. Above, the Humvees and the troop carrier race ahead of the tanks and are shot up before the rest arrive. Below, tanks, Humvees and carrier drive up in one line with the soldiers behind, and lose one Humvee](devlog/2026-12-12-formation.gif)
+
+In 1995 every unit drives at its own speed. Send a mixed group anywhere and
+the Humvees are there long before the tanks, and dead before them too. There
+are now two orders that the original didn't have. Press `Q` and click, and the
+selected units fight their way there, each at its own pace. Press `E`, and
+they go in formation, at the pace of the slowest: tanks in front, soldiers
+behind them, artillery at the back. Small squares show where each will stand.
+
+The clip is the same attack both ways, by the 1995 rules: 13 units against
+four light tanks that hold their ground. With `Q`, seven are left. With `E`,
+twelve. In 24 attacks of that kind, about six were left on average with `Q`,
+and about ten with `E`.
+
+The orders came from somewhere else: commanders for the computer, called
+brains for now. Each has its own idea of how to fight. One hunts, as the
+original's computer does, one waits in ambush, one goes round the side, one
+pulls back whoever is badly hurt. A tournament gives both sides the same army
+and plays thousands of battles. With a hundred points for winning them all,
+the eight came out like this:
+
+| | 1995 rules | Long Guns | Long Guns, night and suppression |
+| --- | --- | --- | --- |
+| In formation | **66** | **65** | **61** |
+| In ambush | 50 | 55 | 58 |
+| Together, by short bounds | 54 | 49 | 49 |
+| Careful, the hurt pull back | 48 | 50 | 54 |
+| Each at its own pace | 50 | 46 | 40 |
+| Fast ones ahead as scouts | 51 | 45 | 42 |
+| Some round the side | 45 | 42 | 41 |
+| The original's hunt | 35 | 50 | 56* |
+
+<sub>* Not quite fair: in the dark, the computer's hunters know where the
+enemy is.</sub>
+
+Formation isn't the answer to everything. Riflemen and rocket soldiers who
+stay where they are beat the same number sent at them, whoever leads the
+attack.
+
+Going round the side ought to work better than that, so there's a new option,
+`--side-armour`: shells and rockets do half as much again to a tank from the
+side, and twice as much from behind. It made next to no difference: tanks
+that stand and fight turn to face their enemy, and few shots land on a side.
+
+With Long Guns, units also choose how near to fight by whom they're after.
+Tanks shoot it out from afar but close in on a Humvee, and a rifleman runs up
+to a rocket soldier. The first version won more battles and looked like a
+success, until a different test showed riflemen beating most tanks at the same
+price. They had learned to stop just out of reach of the tracks.
+
+`td-game --battle Armour --brains Formation,Hunt` shows two brains fighting,
+with lines to where each is sending its units, and `--brains me,Formation`
+puts the player in command of one side. The brains don't play the campaign
+yet, or build anything.
+
 ## 2026-12-12: Drones
 
 ![By night, two soldiers send up a small drone; in the round patch it sees, Nod's tanks and soldiers glow white. A second drone drops grenades on the riflemen, and a third flies into a tank, which starts to smoke](devlog/2026-12-12-drones.gif)
