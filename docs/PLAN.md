@@ -2851,3 +2851,17 @@ are parked in `docs/IDEAS.md` until one is taken up.
   - The brain "Ambush" uses it, and now leads the league by day: 73 to
     Formation's 64 by the 1995 rules, 68 to 64 with Long Guns. At night they
     are level at 61.
+- **Flanking that works (2026-12-12):** the brain "Pincer". Half of each kind
+  lines up 12 cells in front of the enemy and half 12 cells to its side, each
+  half in formation; once both are there, or anyone meets the enemy, both go
+  in. "Trap" stands on guard for a minute and a half first.
+  - `td-headless brains --dug-in`: each brain attacks the same force on guard.
+    Attacks won in 100 (128 of each force; a draw isn't a win), by the 1995
+    rules, with Long Guns and side armour, and at night with Long Guns and
+    suppression: Pincer 46, 48, 51; Formation 35, 40, 43; March 23, 27, 23.
+  - What didn't help: only lining up in front first (36, 36, 40), keeping the
+    halves level with each other on the way in, and sending only the fastest
+    that pierce armour round, as "Flank" does (about the same as Formation).
+  - The league, under the same three sets of rules: Trap 71, 66, 61; Pincer
+    66, 59, 61; Ambush 66, 62, 56; Formation 60, 59, 59; nobody else over 53.
+    (Each brain added changes everyone's points.)

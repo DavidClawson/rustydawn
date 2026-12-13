@@ -140,7 +140,8 @@ computer against itself, and prints which units are worth their price (with
 every other, with the same forces, and it prints who wins. `td-game --battle
 Armour --brains Together,Flank` shows such a battle, with lines to where each
 commander sends its units (`B` hides them); with `--brains me,Flank` you lead
-GDI's side.
+GDI's side. `--brains "me,Dug in"` has the enemy wait for you on guard, and
+`td-headless brains --dug-in` prints who is best at attacking one that does.
 [`missions/`](missions/README.md) has new missions: `td-game
 missions/NIGHTWATCH.INI`, and `missions/PROVING.INI` to try things out on.
 These and the night look can also be switched in the game: Options, then

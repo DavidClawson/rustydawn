@@ -273,6 +273,9 @@ enum Command {
         /// Fight with suppression.
         #[arg(long)]
         suppression: bool,
+        /// Not against each other: each attacks the same force on guard.
+        #[arg(long, conflicts_with = "csv")]
+        dug_in: bool,
         /// Save every pairing's figures here too, as a table (CSV).
         #[arg(long)]
         csv: Option<PathBuf>,
@@ -605,6 +608,7 @@ fn main() -> Result<()> {
             long_guns,
             side_armour,
             suppression,
+            dug_in,
             csv,
         } => {
             let mut data = open_data(cli.data)?;
@@ -621,6 +625,7 @@ fn main() -> Result<()> {
                         suppression,
                         ..Default::default()
                     },
+                    dug_in,
                     csv: csv.as_deref(),
                 },
             )

@@ -209,18 +209,41 @@ impl World {
         goal: CellNumber,
         together: bool,
     ) {
+        self.send_group(house, group, goal, together.then_some(self.frame));
+    }
+
+    fn send_group(
+        &mut self,
+        house: crate::house::House,
+        group: &[ObjectRef],
+        goal: CellNumber,
+        number: Option<u32>,
+    ) {
         let group: Vec<ObjectRef> = group
             .iter()
             .copied()
             .filter(|&o| self.can_march(o) && self.owner_of(o) == Some(house))
             .collect();
-        let formation = (together && group.len() > 1).then_some(self.frame);
+        let formation = number.filter(|_| group.len() > 1);
         for (whom, cell) in self.places(&group, goal) {
             self.queue_event(crate::command::Event::March {
                 whom,
                 cell,
                 formation,
             });
+        }
+    }
+
+    /// Sends several groups off at once, each in a formation of its own.
+    pub fn send_groups(
+        &mut self,
+        house: crate::house::House,
+        groups: &[(CellNumber, Vec<ObjectRef>)],
+    ) {
+        for (n, (goal, group)) in groups.iter().enumerate() {
+            // (A number no other order's group has.)
+            let number = self.frame.wrapping_sub((n as u32) << 28);
+            self.send_group(house, group, *goal, Some(number));
         }
     }
 

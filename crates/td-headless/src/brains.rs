@@ -31,6 +31,8 @@ pub struct Options<'a> {
     pub apart: i32,
     pub rules: Rules,
     pub csv: Option<&'a Path>,
+    /// Not against each other, but each against the same force dug in.
+    pub dug_in: bool,
 }
 
 /// Give or take how many points, 19 times in 20, going by how much they
@@ -44,6 +46,46 @@ fn luck(points: &[Vec<f64>]) -> f64 {
         spread / n
     };
     1.96 * points.iter().map(error).sum::<f64>().sqrt() / points.len().max(1) as f64
+}
+
+/// Each brain sends every force against the same one on guard.
+fn against_dug_in(
+    forces: &[&td_brains::battle::Force],
+    brains: &[Doctrine],
+    times: usize,
+    options: &Options,
+    art: &TheaterArt,
+) -> Result<()> {
+    let mut battles = Vec::new();
+    for brain in brains {
+        for force in forces {
+            battles.push(Battle {
+                name: brain.name.to_string(),
+                forces: [(*force).clone(), (*force).clone()],
+                orders: [Order::Hold; 2],
+                brains: [Some(*brain), Some(td_brains::DUG_IN)],
+                apart: options.apart,
+            });
+        }
+    }
+    let results = fight_all(&battles, times, options.rules, art)?;
+    println!(
+        "# rules: {}; {times} battles of each\n\nAttacks won in a hundred on the same force \
+         on guard (a draw isn't one), with each force (GDI's and Nod's of each pair):\n",
+        options.rules.words().join(" ")
+    );
+    let mut board: Vec<_> = brains.iter().zip(results.chunks(forces.len())).collect();
+    let won = |o: &[Outcome]| 100.0 * mean(o.iter().map(|o| f64::from(o.winner == Some(0))));
+    let total = |r: &[Vec<Outcome>]| mean(r.iter().map(|o| won(o)));
+    board.sort_by(|a, b| total(b.1).total_cmp(&total(a.1)));
+    for (brain, results) in board {
+        print!("{:9} {:5.1}  ", brain.name, total(results));
+        for outcomes in results {
+            print!("{:4.0}", won(outcomes));
+        }
+        println!();
+    }
+    Ok(())
 }
 
 pub fn run(data: &mut GameData, options: &Options) -> Result<()> {
@@ -86,6 +128,9 @@ pub fn run(data: &mut GameData, options: &Options) -> Result<()> {
                 battles.push(battle(name, forces, &brains[a], &brains[b]));
             }
         }
+    }
+    if options.dug_in {
+        return against_dug_in(&alike, &brains, times, options, &art);
     }
     let mirrors = battles.len();
     for (name, forces) in &forces {

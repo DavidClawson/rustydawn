@@ -58,10 +58,13 @@ pub struct Doctrine {
     /// reach. 0: right up to it.
     pub standoff: i32,
     /// How many in a hundred go round the side, by cost: vehicles that pierce
-    /// armour, the fastest first.
+    /// armour, the fastest first; or if they line up, some of each kind.
     pub flankers: i32,
     /// How far to the side they go.
     pub wide: i32,
+    /// In formation: those who go round the side and the rest first line up
+    /// this far from the enemy, and then go in together. 0: they don't.
+    pub lines_up: i32,
     /// How long it stands and lets the enemy come.
     pub waits: u32,
     /// Those weaker than this (in percent) draw back behind the rest.
@@ -79,12 +82,13 @@ const PLAIN: Doctrine = Doctrine {
     standoff: 0,
     flankers: 0,
     wide: 0,
+    lines_up: 0,
     waits: 0,
     withdraws: 0,
 };
 
 /// Every doctrine there is.
-pub const ALL: [Doctrine; 8] = [
+pub const ALL: [Doctrine; 10] = [
     Doctrine {
         name: "Hunt",
         about: "the original computer's order: everyone after the enemy by themselves",
@@ -138,11 +142,51 @@ pub const ALL: [Doctrine; 8] = [
         forms: true,
         ..PLAIN
     },
+    Doctrine {
+        name: "Pincer",
+        about: "two formations, half of each kind in front and half at the side, at once",
+        forms: true,
+        flankers: 50,
+        wide: 12,
+        lines_up: 12,
+        ..PLAIN
+    },
+    Doctrine {
+        name: "Trap",
+        about: "stands for a minute and a half and lets them come, then goes as Pincer",
+        forms: true,
+        flankers: 50,
+        wide: 12,
+        lines_up: 12,
+        waits: 90,
+        ..PLAIN
+    },
 ];
+
+/// Stands on guard for the whole battle: someone to attack.
+pub const DUG_IN: Doctrine = Doctrine {
+    name: "Dug in",
+    about: "stays on guard where it is",
+    waits: u32::MAX / THINKS,
+    ..PLAIN
+};
+
+/// They line up for no longer than this, in ticks: a minute and a half.
+const LINES_UP: u32 = 90 * 15;
+
+/// How far a group in formation has got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    /// Going to where they line up, since then, for an enemy there.
+    LiningUp { since: u32, goal: (i32, i32) },
+    /// Going in.
+    In,
+}
 
 /// The doctrine of that name.
 pub fn named(name: &str) -> Option<Doctrine> {
-    ALL.into_iter().find(|d| d.name.eq_ignore_ascii_case(name))
+    let mut all = ALL.into_iter().chain([DUG_IN]);
+    all.find(|d| d.name.eq_ignore_ascii_case(name))
 }
 
 /// An enemy it has seen.
@@ -180,6 +224,7 @@ pub struct Brain {
     /// Which corner of the map it looks in next, having found nobody.
     looked: usize,
     is_searching: bool,
+    stage: Option<Stage>,
 }
 
 impl Brain {
@@ -193,6 +238,7 @@ impl Brain {
             told: Vec::new(),
             looked: 0,
             is_searching: false,
+            stage: None,
         }
     }
 
@@ -210,20 +256,25 @@ impl Brain {
         if !world.frame.is_multiple_of(THINKS) {
             return;
         }
+        // Those who go to the same place are a group, but whoever comes in
+        // from the side is one apart.
+        let mut sides: Vec<bool> = Vec::new();
         let mut together: Vec<(CellNumber, Vec<ObjectRef>)> = Vec::new();
         for (object, order) in self.think(&world.report(house)) {
             if let Order::Form(cell) = order {
-                match together.iter_mut().find(|t| t.0 == cell) {
-                    Some((_, group)) => group.push(object),
-                    None => together.push((cell, vec![object])),
+                let side = self.places.iter().any(|p| p.object == object && p.flanks);
+                let group = (0..sides.len()).find(|&i| together[i].0 == cell && sides[i] == side);
+                if let Some(i) = group {
+                    together[i].1.push(object);
+                } else {
+                    sides.push(side);
+                    together.push((cell, vec![object]));
                 }
             } else {
                 world.give(house, object, order);
             }
         }
-        for (cell, group) in together {
-            world.send_fighting(house, &group, cell, true);
-        }
+        world.send_groups(house, &together);
     }
 
     /// Its orders, given what its side knows: only those that are new.
@@ -247,6 +298,11 @@ impl Brain {
             return all.filter_map(|(o, order)| self.tell(o, order)).collect();
         }
         let goal = enemy.unwrap_or_else(|| self.search(report, middle));
+        if self.doctrine.lines_up > 0
+            && let Some(orders) = self.pincer(report, middle, goal)
+        {
+            return orders;
+        }
         if self.doctrine.forms {
             // All again if the place has changed, so that they stay a group.
             let cell = cell_in(report, goal);
@@ -281,6 +337,73 @@ impl Brain {
             orders.extend(self.tell(own.entry.object, order));
         }
         orders
+    }
+
+    /// Lines up in front of the enemy and at its side, and then goes in from
+    /// both. `None` once it's just a formation: in contact, or with nobody to
+    /// go round.
+    fn pincer(
+        &mut self,
+        report: &Report,
+        middle: (i32, i32),
+        goal: (i32, i32),
+    ) -> Option<Vec<(ObjectRef, Order)>> {
+        let d = self.doctrine;
+        if self.places.is_empty() {
+            self.places = places(&d, report, &Way::new(middle, goal));
+        }
+        let flanks = |o: &Own| {
+            let place = self.places.iter().find(|p| p.object == o.entry.object);
+            place.filter(|p| p.flanks).map(|p| p.side)
+        };
+        let side = report.own.iter().find_map(flanks)?;
+        let (round, front): (Vec<&Own>, Vec<&Own>) =
+            report.own.iter().partition(|o| flanks(o).is_some());
+        if front.is_empty() {
+            return None;
+        }
+        let at = |group: &[&Own]| self::middle(group.iter().map(|o| o.entry));
+        let (front_at, round_at) = (at(&front), at(&round));
+        let (since, was) = match self.stage {
+            Some(Stage::In) => return None,
+            Some(Stage::LiningUp { since, goal }) => (since, goal),
+            None => (report.time, goal),
+        };
+        let ahead = Way::new(front_at, was);
+        let wide = if side < 0 { -d.wide } else { d.wide };
+        let lines = [
+            (ahead.from(was, -d.lines_up, 0), &front, front_at),
+            (ahead.from(was, 0, wide), &round, round_at),
+        ];
+        let met = report.own.iter().any(|o| o.is_fighting)
+            || apart(front_at, goal).min(apart(round_at, goal)) < d.lines_up - 3;
+        let ready = lines.iter().all(|(to, _, at)| apart(*to, *at) <= 4);
+        if met || ready || report.time - since > LINES_UP {
+            self.stage = Some(Stage::In);
+            self.told.clear();
+            return None;
+        }
+        let is_new = self.stage.is_none() || apart(was, goal) > FORMS_ANEW;
+        if !is_new {
+            return Some(Vec::new());
+        }
+        let ahead = Way::new(front_at, goal);
+        let orders = [
+            (ahead.from(goal, -d.lines_up, 0), front),
+            (ahead.from(goal, 0, wide), round),
+        ];
+        self.stage = Some(Stage::LiningUp { since, goal });
+        self.told.clear();
+        let mut out = Vec::new();
+        for (to, group) in orders {
+            let order = Order::Form(cell_in(report, to));
+            out.extend(group.into_iter().map(|o| (o.entry.object, order)));
+        }
+        Some(
+            out.into_iter()
+                .filter_map(|(o, order)| self.tell(o, order))
+                .collect(),
+        )
     }
 
     /// Where one of its own should be, and whether it fights on the way.
@@ -435,21 +558,36 @@ fn places(doctrine: &Doctrine, report: &Report, ahead: &Way) -> Vec<Place> {
         })
         .collect();
     let all: i32 = report.own.iter().map(|o| o.entry.cost).sum();
-    let fit = |e: &Entry| e.pierces && !e.is_soldier();
-    let mut fastest: Vec<usize> = (0..places.len())
-        .filter(|&i| fit(&report.own[i].entry))
-        .collect();
-    fastest.sort_by_key(|&i| (-report.own[i].entry.speed, i));
-    let mut left = all * doctrine.flankers / 100;
-    // All round the same side, which is the one most of them are on.
+    let cost = |i: usize| report.own[i].entry.cost;
     let mut chosen = Vec::new();
-    for i in fastest {
-        let cost = report.own[i].entry.cost;
-        if cost <= left {
-            left -= cost;
-            chosen.push(i);
+    if doctrine.lines_up > 0 {
+        // Some of each kind, so that each group can fight alone: the dearest
+        // first, each to whichever is short of its share.
+        let mut order: Vec<usize> = (0..places.len()).collect();
+        order.sort_by_key(|&i| (-cost(i), report.own[i].entry.name, i));
+        let (mut sent, mut so_far) = (0, 0);
+        for i in order {
+            so_far += cost(i);
+            if (sent + cost(i)) * 100 <= so_far * doctrine.flankers {
+                sent += cost(i);
+                chosen.push(i);
+            }
+        }
+    } else {
+        let fit = |e: &Entry| e.pierces && !e.is_soldier();
+        let mut fastest: Vec<usize> = (0..places.len())
+            .filter(|&i| fit(&report.own[i].entry))
+            .collect();
+        fastest.sort_by_key(|&i| (-report.own[i].entry.speed, i));
+        let mut left = all * doctrine.flankers / 100;
+        for i in fastest {
+            if cost(i) <= left {
+                left -= cost(i);
+                chosen.push(i);
+            }
         }
     }
+    // All round the same side, which is the one most of them are on.
     let sum: i32 = chosen.iter().map(|&i| places[i].side).sum();
     for i in chosen {
         let side = places[i].side.abs().max(1);
@@ -627,6 +765,46 @@ mod tests {
                 doctrine.name
             );
         }
+    }
+
+    #[test]
+    fn a_pincer_lines_up_in_front_and_at_the_side_and_then_goes_in() {
+        let foe = [entry(9, "LTNK", 50, 30)];
+        let mut brain = Brain::new(named("Pincer").unwrap(), (50, 30));
+        let kinds = ["MTNK", "MTNK", "JEEP", "JEEP"];
+        let own = |at: [(i32, i32); 4]| {
+            let one = |(i, (x, y)): (usize, (i32, i32))| entry(i, kinds[i], x, y);
+            at.into_iter().enumerate().map(one).collect::<Vec<_>>()
+        };
+        let start = own([(10, 29), (10, 31), (10, 30), (10, 32)]);
+        let orders = brain.think(&report(&start, &foe, 0));
+        let to = |object| {
+            let order = orders.iter().find(|o| o.0 == object);
+            match order.expect("an order for each").1 {
+                Order::Form(c) => (i32::from(c % 64), i32::from(c / 64)),
+                other => panic!("{other:?}"),
+            }
+        };
+        let to = [0, 1, 2, 3].map(|i| to(ObjectRef::Unit(i)));
+        // One tank and one Humvee each way.
+        let in_front = |p: &(i32, i32)| (p.0 - 38).abs() <= 1 && (p.1 - 30).abs() <= 1;
+        let at_side = |p: &(i32, i32)| (p.0 - 50).abs() <= 1 && (p.1 - 30).abs() >= 11;
+        for pair in to.chunks(2) {
+            assert_eq!(pair.iter().filter(|p| in_front(p)).count(), 1, "{to:?}");
+            assert_eq!(pair.iter().filter(|p| at_side(p)).count(), 1, "{to:?}");
+        }
+        // Not before both halves are there.
+        let mut half = to;
+        half[if in_front(&to[0]) { 1 } else { 0 }] = (10, 30);
+        half[if in_front(&to[2]) { 3 } else { 2 }] = (10, 30);
+        assert!(brain.think(&report(&own(half), &foe, 15)).is_empty());
+        let orders = brain.think(&report(&own(to), &foe, 30));
+        assert_eq!(orders.len(), 4);
+        assert!(
+            orders
+                .iter()
+                .all(|o| matches!(o.1, Order::Form(c) if c == 30 * 64 + 50))
+        );
     }
 
     #[test]
