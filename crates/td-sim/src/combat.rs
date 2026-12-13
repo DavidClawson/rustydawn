@@ -1802,6 +1802,13 @@ impl World {
         if result == DamageResult::Destroyed {
             return result;
         }
+        // Not in the original.
+        if matches!(object, ObjectRef::Infantry(_) | ObjectRef::Unit(_))
+            && let Some(shooter) = source
+            && self.foot(object).standing.is_some()
+        {
+            self.note_shooter(object, shooter);
+        }
         let house = self.owner_of(object).expect("technos have owners");
         let tar_com = self.tar_com_of(object);
         let weap = match tar_com {

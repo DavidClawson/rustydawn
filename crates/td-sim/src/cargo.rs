@@ -464,6 +464,7 @@ impl World {
                                 self.units[u].is_a_loaner = false;
                                 self.units[u].foot.is_locked = true;
                                 self.scatter(cargo, 0, true, false);
+                                self.rally(airstrip, cargo);
                             }
                             self.scenario_init -= 1;
                             self.transmit(object, Radio::OverOut, None);

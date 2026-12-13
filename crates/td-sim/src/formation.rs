@@ -172,7 +172,7 @@ impl World {
 
     /// The ground round `goal` that can be walked to from there, by the
     /// group's vehicles if it has any, nearest first.
-    fn ground_round(&self, group: &[ObjectRef], goal: CellNumber) -> Vec<CellNumber> {
+    pub(crate) fn ground_round(&self, group: &[ObjectRef], goal: CellNumber) -> Vec<CellNumber> {
         let walker = group
             .iter()
             .find(|o| matches!(o, ObjectRef::Unit(_)))

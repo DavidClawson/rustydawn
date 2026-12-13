@@ -20,7 +20,11 @@
 //! So are two orders the original hadn't, for any soldiers and vehicles:
 //! `Q` sends them to fight their way to the cell (see td-sim's `march`), and
 //! `E` sends them in formation (see td-sim's `formation`), with small marks
-//! where each would stand.
+//! where each would stand. `T` sends them to and fro between here and there,
+//! and with a factory selected, `Q` aims where what it makes goes. `G` (guard
+//! here), `X` (scatter) and `Z` (stop) are orders at once. What the selected
+//! have been told to do until told otherwise (see td-sim's `standing`) is
+//! drawn faintly: their posts, a patrol's way, a factory's rally point.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
@@ -34,6 +38,7 @@ use td_sim::drone::DroneKind;
 use td_sim::flare::{FLARE_APEX, FLARE_HANG, FLARE_RANGE, FLARE_RELOAD, FLARE_RISE, Flare};
 use td_sim::layer::ObjectRef;
 use td_sim::map::CellNumber;
+use td_sim::standing::Standing;
 use td_sim::world::World;
 
 use crate::ending::Ending;
@@ -54,6 +59,10 @@ pub enum Aimed {
     /// Where to fight their way to, each at its own pace or in formation.
     March,
     Form,
+    /// The far end of a patrol.
+    Patrol,
+    /// Where a factory's units go.
+    Rally,
 }
 
 /// Aiming a flare, a drone, or where to watch.
@@ -72,7 +81,10 @@ impl FlareAim {
             Aimed::Drone(kind) => world.drone_sender(kind, cell).is_some(),
             Aimed::Flare => world.flare_launcher(cell).is_some(),
             Aimed::Watch => world.bounds.contains(i32::from(cell)),
-            Aimed::March | Aimed::Form => world.marchers().iter().any(|&o| world.may_go(o, cell)),
+            Aimed::Rally => world.bounds.contains(i32::from(cell)),
+            Aimed::March | Aimed::Form | Aimed::Patrol => {
+                world.marchers().iter().any(|&o| world.may_go(o, cell))
+            }
         }
     }
 
@@ -84,12 +96,18 @@ impl FlareAim {
             Aimed::Watch => Command::Watch(cell),
             Aimed::March => Command::March(cell),
             Aimed::Form => Command::Form(cell),
+            Aimed::Patrol => Command::Patrol(cell),
+            Aimed::Rally => Command::Rally(cell),
         }
     }
 
     /// Sending soldiers and vehicles off: the radar takes the click too.
     pub fn sends_off(&self) -> bool {
-        self.active && matches!(self.what, Aimed::March | Aimed::Form)
+        let sends = matches!(
+            self.what,
+            Aimed::March | Aimed::Form | Aimed::Patrol | Aimed::Rally
+        );
+        self.active && sends
     }
 }
 
@@ -102,7 +120,7 @@ impl Plugin for FlaresPlugin {
             .add_systems(Startup, (make_glow, light_rings))
             .add_systems(
                 Update,
-                (aim, draw_reach, draw_batteries, draw_flares)
+                (aim, draw_reach, draw_standing, draw_batteries, draw_flares)
                     .chain()
                     .after(LiveSet),
             );
@@ -272,7 +290,22 @@ fn aim(
         can.push(Aimed::Watch);
     }
     let movers = playing && !game.world.marchers().is_empty();
-    if can.is_empty() && !movers {
+    let factories = playing && !movers && !game.world.rallying().is_empty();
+    if movers {
+        // (`G` is the bomber's with a drone team selected.)
+        for (key, order) in [
+            (KeyCode::KeyG, Command::Post),
+            (KeyCode::KeyX, Command::Scatter),
+            (KeyCode::KeyZ, Command::Stop),
+        ] {
+            if keys.just_pressed(key) && !(drones && key == KeyCode::KeyG) {
+                aim.active = false;
+                game.pending.push(order);
+                return;
+            }
+        }
+    }
+    if can.is_empty() && !movers && !factories {
         aim.active = false;
         if playing && keys.just_pressed(KeyCode::KeyF) && !night {
             info!("flares are for the night: press L first");
@@ -285,6 +318,8 @@ fn aim(
         (KeyCode::KeyG, Aimed::Drone(DroneKind::Bomber), drones),
         (KeyCode::KeyQ, Aimed::March, movers),
         (KeyCode::KeyE, Aimed::Form, movers),
+        (KeyCode::KeyT, Aimed::Patrol, movers),
+        (KeyCode::KeyQ, Aimed::Rally, factories),
     ] {
         if may && keys.just_pressed(key) {
             aim.active = !(aim.active && aim.what == what);
@@ -461,6 +496,62 @@ fn draw_reach(aim: Res<FlareAim>, game: Res<Game>, map_size: Res<MapSize>, mut g
             gizmos
                 .arc_2d(arc, angle, ring, Color::srgba(1.0, 1.0, 1.0, 0.9))
                 .resolution(32);
+        }
+    }
+}
+
+/// What the selected were told to do until told otherwise: a small square at
+/// each post, a line along a patrol's way, and a line from a factory to where
+/// its units go.
+fn draw_standing(
+    game: Res<Game>,
+    ending: Res<Ending>,
+    map_size: Res<MapSize>,
+    mut gizmos: Gizmos<Rings>,
+) {
+    if !ending.is_playing() {
+        return;
+    }
+    const COLOUR: Color = Color::srgba(1.0, 1.0, 1.0, 0.35);
+    let world = &game.world;
+    let place = |coord: Coordinate| {
+        let pixel = Vec2::new(
+            f32::from(coord_x(coord)) * PIXELS,
+            f32::from(coord_y(coord)) * PIXELS,
+        );
+        world_at(pixel, &world.bounds, map_size.0)
+    };
+    let cell = |c: CellNumber| place(td_sim::coord::cell_coord(c));
+    let square = |gizmos: &mut Gizmos<Rings>, at: Vec2| {
+        gizmos.rect_2d(Isometry2d::from_translation(at), Vec2::splat(8.0), COLOUR);
+    };
+    let player = Some(world.scenario.player);
+    // One line for each patrol, however many are in it.
+    let mut drawn = Vec::new();
+    for &o in world
+        .selection
+        .iter()
+        .filter(|&&o| world.owner_of(o) == player)
+    {
+        match world.standing_order(o) {
+            Some(Standing::Post { cell: post, .. }) => square(&mut gizmos, cell(post)),
+            Some(Standing::Patrol {
+                from, to, group, ..
+            }) => {
+                if !drawn.contains(&group) {
+                    drawn.push(group);
+                    gizmos.line_2d(cell(from), cell(to), COLOUR);
+                }
+                square(&mut gizmos, cell(to));
+            }
+            _ => {}
+        }
+    }
+    for b in world.rallying() {
+        if let Some(rally) = world.buildings[b].rally {
+            let from = place(world.center_coord_of(ObjectRef::Building(b)));
+            gizmos.line_2d(from, cell(rally), COLOUR);
+            square(&mut gizmos, cell(rally));
         }
     }
 }

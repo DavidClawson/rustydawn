@@ -46,6 +46,10 @@ pub struct Building {
     /// `PrimaryFacing`).
     pub facing: Facing,
     pub strength: i16,
+    /// Where what it makes is sent (not in the original: see
+    /// [`crate::standing`]).
+    #[serde(default)]
+    pub rally: Option<CellNumber>,
     /// The next object in the same cell (C++ `ObjectClass::Next`).
     pub next: Option<ObjectRef>,
     /// Which houses have discovered it, one bit per house (C++
@@ -139,6 +143,7 @@ impl Building {
             coord,
             facing: Facing::new(facing),
             strength: class.max_strength as i16,
+            rally: None,
             tar_com: None,
             arms: Arms::new(-1, class.is_two_shooter),
             last_strength: 0,

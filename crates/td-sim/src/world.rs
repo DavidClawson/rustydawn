@@ -524,6 +524,7 @@ impl World {
         self.blind_fire_ai();
         self.look_for_worse();
         self.march_ai();
+        self.standing_ai();
         self.first_update = false;
 
         // Queue_AI: the orders given before this tick.

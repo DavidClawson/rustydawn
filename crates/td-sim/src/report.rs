@@ -78,6 +78,8 @@ pub enum Order {
     Attack(ObjectRef),
     /// Stand here, and shoot at what comes in reach.
     Hold,
+    /// The same, and help those near by (see [`crate::standing`]).
+    Post,
     /// The original computer's order: go after the enemy, wherever it is.
     Hunt,
 }
@@ -121,7 +123,7 @@ impl World {
         }
     }
 
-    fn house_knows(&self, house: House, object: ObjectRef) -> bool {
+    pub(crate) fn house_knows(&self, house: House, object: ObjectRef) -> bool {
         if !self.rules.fog_of_war() {
             true
         } else if house == self.scenario.player {
@@ -208,6 +210,13 @@ impl World {
                 mission(Mission::Attack, Some(Target::Object(enemy)), None)
             }
             Order::Hold => mission(Mission::Guard, None, None),
+            Order::Post => Event::Stand {
+                whom: object,
+                standing: crate::standing::Standing::Post {
+                    cell: coord_cell(self.center_coord_of(object)),
+                    shot_by: None,
+                },
+            },
             Order::Hunt => mission(Mission::Hunt, None, None),
         };
         self.queue_event(event);

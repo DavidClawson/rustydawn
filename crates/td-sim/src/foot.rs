@@ -96,6 +96,9 @@ pub struct Foot {
     /// Going there as one of a group (see [`crate::formation`]).
     #[serde(default)]
     pub formation: Option<crate::formation::Formation>,
+    /// What it does until told otherwise (see [`crate::standing`]).
+    #[serde(default)]
+    pub standing: Option<crate::standing::Standing>,
 }
 
 impl Foot {
@@ -122,6 +125,7 @@ impl Foot {
             is_deploying: false,
             march: None,
             formation: None,
+            standing: None,
         }
     }
 }

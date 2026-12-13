@@ -108,6 +108,15 @@ pub enum Command {
     /// The same, keeping together, in formation (see [`crate::formation`]):
     /// `form CELL`.
     Form(CellNumber),
+    /// Not in the original: the selection guards where it stands, each
+    /// helping those near it (see [`crate::standing`]): `post`.
+    Post,
+    /// Not in the original: the selection patrols between here and there:
+    /// `patrol CELL`.
+    Patrol(CellNumber),
+    /// Not in the original: what the selected factories make goes there:
+    /// `rally CELL`.
+    Rally(CellNumber),
     /// Force fire (Ctrl and a left click) on a cell: `fire CELL`.
     Fire(CellNumber),
     /// Force fire on an object, anyone's: `fire KIND ID`.
@@ -136,6 +145,11 @@ pub enum Event {
         /// As one of this group (see [`crate::formation`]).
         #[serde(default)]
         formation: Option<u32>,
+    },
+    /// Do so until told otherwise (not in the original).
+    Stand {
+        whom: ObjectRef,
+        standing: crate::standing::Standing,
     },
     /// Stop and go idle (`IDLE`).
     Idle(ObjectRef),
@@ -174,6 +188,20 @@ impl World {
             Command::Watch(cell) => self.watch(cell),
             Command::March(cell) => self.march_selected(cell, false),
             Command::Form(cell) => self.march_selected(cell, true),
+            Command::Post => {
+                let group = self.marchers();
+                if let Some(&first) = group.first() {
+                    self.respond(first, Reply::Move, true);
+                    self.post(self.scenario.player, &group);
+                }
+            }
+            Command::Patrol(cell) => {
+                let group = self.marchers();
+                if self.answer_going(&group, cell, Reply::Move) {
+                    self.patrol(self.scenario.player, &group, cell);
+                }
+            }
+            Command::Rally(cell) => self.set_rally(cell),
             Command::Rules(rules) => self.set_rules(rules),
             Command::ClearSelection => {
                 // Unselected, each spills less: its overlap is marked again.
@@ -255,17 +283,24 @@ impl World {
     /// Sends them there, with the answer and the flash of a move.
     fn march_selected(&mut self, cell: CellNumber, together: bool) {
         let group = self.marchers();
+        if self.answer_going(&group, cell, Reply::Attack) {
+            self.send_fighting(self.scenario.player, &group, cell, together);
+        }
+    }
+
+    /// One of them answers, and there's a flash where they're going. False
+    /// if there's nobody.
+    fn answer_going(&mut self, group: &[ObjectRef], cell: CellNumber, reply: Reply) -> bool {
         let Some(&first) = group.first() else {
-            return;
+            return false;
         };
-        let player = self.scenario.player;
-        self.respond(first, Reply::Attack, true);
+        self.respond(first, reply, true);
         self.queue_event(Event::Animation {
             anim: ANIM_MOVE_FLASH,
-            owner: player,
+            owner: self.scenario.player,
             coord: cell_coord(cell),
         });
-        self.send_fighting(player, &group, cell, together);
+        true
     }
 
     /// Which kind of object this is, for asking each kind once.
@@ -555,7 +590,7 @@ impl World {
                 {
                     self.infantry[i].rocketeer.watch = None;
                 }
-                self.end_march(whom);
+                self.stand_down(whom);
                 self.assign_mission(whom, mission);
                 // What it is ordered to: the target, or else the destination.
                 let refinery = match target.or(destination) {
@@ -598,13 +633,22 @@ impl World {
                 if let ObjectRef::Infantry(i) = whom {
                     self.infantry[i].rocketeer.watch = None;
                 }
+                self.stand_down(whom);
                 self.start_march(whom, cell, formation);
+            }
+            Event::Stand { whom, standing } => {
+                if !self.can_march(whom) || self.is_tethered(whom) {
+                    return;
+                }
+                self.transmit(whom, crate::harvest::Radio::OverOut, None);
+                self.leave_team(whom);
+                self.start_standing(whom, standing);
             }
             Event::Idle(whom) => {
                 if !self.exists(whom) || self.in_limbo(whom) || self.is_tethered(whom) {
                     return;
                 }
-                self.end_march(whom);
+                self.stand_down(whom);
                 self.assign_destination(whom, None);
                 self.assign_target(whom, None);
                 if let ObjectRef::Infantry(i) = whom {
@@ -925,9 +969,11 @@ impl CommandLog {
                 }
                 "clear" => Command::ClearSelection,
                 "guard" => Command::Guard,
+                "post" => Command::Post,
                 "stop" => Command::Stop,
                 "scatter" => Command::Scatter,
-                "move" | "flare" | "drone" | "strike" | "bomb" | "watch" | "march" | "form" => {
+                "move" | "flare" | "drone" | "strike" | "bomb" | "watch" | "march" | "form"
+                | "patrol" | "rally" => {
                     let cell = words
                         .next()
                         .and_then(|w| w.parse::<CellNumber>().ok())
@@ -947,6 +993,10 @@ impl CommandLog {
                         Command::March(cell)
                     } else if verb == "form" {
                         Command::Form(cell)
+                    } else if verb == "patrol" {
+                        Command::Patrol(cell)
+                    } else if verb == "rally" {
+                        Command::Rally(cell)
                     } else {
                         Command::Move(cell)
                     }
@@ -1003,6 +1053,9 @@ impl fmt::Display for Command {
             Command::Watch(cell) => write!(f, "watch {cell}"),
             Command::March(cell) => write!(f, "march {cell}"),
             Command::Form(cell) => write!(f, "form {cell}"),
+            Command::Post => f.write_str("post"),
+            Command::Patrol(cell) => write!(f, "patrol {cell}"),
+            Command::Rally(cell) => write!(f, "rally {cell}"),
             Command::Fire(cell) => write!(f, "fire {cell}"),
             Command::Rules(rules) => {
                 let words = rules.words();
@@ -1286,6 +1339,13 @@ mod tests {
         assert_eq!(log.at(90)[1], Command::Move(1428));
         assert_eq!(log.at(30)[1], Command::Select(ObjectRef::Infantry(4)));
         assert_eq!(CommandLog::parse(&log.to_string()).unwrap(), log);
+    }
+
+    #[test]
+    fn order_logs_round_trip() {
+        let text = "1 march 1300\n2 form 1301\n3 post\n4 patrol 1302\n5 rally 1303\n";
+        let log = CommandLog::parse(text).unwrap();
+        assert_eq!(log.to_string(), text);
     }
 
     #[test]

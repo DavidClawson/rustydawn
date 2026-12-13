@@ -160,8 +160,8 @@ patrols, better pathfinding, AI fixes.
 - **Orders,** each an extra: attack-move (go there, and fight what's met on the
   way), guard that looks for enemies and calls on friends close by, patrol,
   rally points for factories, and veterancy. The simulation has the original's
-  area guard, but td-game has no key for it. `A` pans the map now, `P` pauses
-  and `G` is the bomber drone, so the keys need a plan.
+  area guard, but td-game has no key for it. All but veterancy are done: see
+  `PLAN.md`.
 - **What the player's units do by themselves:** what a sensible soldier would,
   and never overrule an order: pick targets, shoot back, warn friends. No
   leaving a post, spending money or using up a drone unasked.

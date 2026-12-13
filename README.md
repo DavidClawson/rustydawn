@@ -76,6 +76,12 @@ soldiers and vehicles go there, fighting whoever they meet on the way; press
 in front and artillery behind. Small squares show where each will stand. Both
 work on the radar too.
 
+`T` and a click has them patrol between here and there. `G` has them guard
+where they are: if one of them is fired on, those near it deal with whoever
+did it, and go back. `X` scatters them and `Z` stops them. With a factory or
+barracks selected, `Q` and a click sets where its new units go (on the
+building itself, nowhere).
+
 `--video FILE.mp4` records a film of a game played from a command log
 (`--commands`), 1920×1080 at 60 pictures a second with the game's sounds and no
 music; `--video-path` moves the camera, zooms and cuts (`--help` says how). It

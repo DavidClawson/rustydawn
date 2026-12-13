@@ -835,6 +835,7 @@ impl World {
                     if self.transmit(building, Radio::Hello, Some(object)) == Radio::Roger {
                         self.transmit(building, Radio::Unload, None);
                     }
+                    self.rally(id, object);
                 }
                 self.scenario_init -= 1;
                 if placed { 2 } else { 0 }
@@ -880,6 +881,7 @@ impl World {
                     self.transmit(building, Radio::Hello, Some(object));
                     self.transmit(building, Radio::Tether, None);
                     self.assign_mission(building, Mission::Unload);
+                    self.rally(id, object);
                 }
                 self.scenario_init -= 1;
                 if placed { 2 } else { 0 }

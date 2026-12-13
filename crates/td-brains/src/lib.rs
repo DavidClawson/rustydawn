@@ -241,8 +241,9 @@ impl Brain {
         let middle = middle(report.own.iter().map(|o| o.entry));
         let enemy = self.nearest_group(middle);
         if report.time < self.doctrine.waits * 15 {
-            // Let them come: everyone on guard, where they are.
-            let all = report.own.iter().map(|o| (o.entry.object, Order::Hold));
+            // Let them come: everyone on guard, where they are, and helping
+            // each other.
+            let all = report.own.iter().map(|o| (o.entry.object, Order::Post));
             return all.filter_map(|(o, order)| self.tell(o, order)).collect();
         }
         let goal = enemy.unwrap_or_else(|| self.search(report, middle));
@@ -632,7 +633,7 @@ mod tests {
     fn an_ambush_waits_and_then_goes() {
         let own = [entry(0, "MTNK", 10, 30)];
         let mut brain = Brain::new(named("Ambush").unwrap(), (50, 30));
-        assert_eq!(brain.think(&report(&own, &[], 0))[0].1, Order::Hold);
+        assert_eq!(brain.think(&report(&own, &[], 0))[0].1, Order::Post);
         assert!(column(brain.think(&report(&own, &[], 90 * 15))[0].1) > 10);
     }
 

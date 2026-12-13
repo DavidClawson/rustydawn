@@ -2840,3 +2840,14 @@ are parked in `docs/IDEAS.md` until one is taken up.
     Ten riflemen and two rocket soldiers on guard win 80 to 84 in 100 by day
     against the same, whoever leads. Not waiting for the rest once anyone is
     in contact made no difference.
+- **Guard, patrol and rally points (2026-12-12):** `G`, `T`, and `Q` with a
+  factory selected (commands `post`, `patrol`, `rally`; td-sim `standing`);
+  also keys for scatter (`X`) and stop (`Z`). Nothing runs unless it's ordered.
+  - On guard, whoever is within 10 cells of one that's fighting or was shot at
+    comes to help, up to 13 cells from its own post, and then goes back.
+  - Attackers against the same force on guard, wins in 100 with the plain
+    guard and with this one: Formation 65 and 36 by the 1995 rules, 56 and 41
+    with Long Guns, 54 and 45 at night. March and Hunt fall further.
+  - The brain "Ambush" uses it, and now leads the league by day: 73 to
+    Formation's 64 by the 1995 rules, 68 to 64 with Long Guns. At night they
+    are level at 61.
