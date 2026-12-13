@@ -164,7 +164,8 @@ patrols, better pathfinding, AI fixes.
   `PLAN.md`.
 - **What the player's units do by themselves:** what a sensible soldier would,
   and never overrule an order: pick targets, shoot back, warn friends. No
-  leaving a post, spending money or using up a drone unasked.
+  leaving a post, spending money or using up a drone unasked. The rule is in
+  `PLAN.md` ("Who decides what").
 - **Brains for the computer** that can be swapped: what it knows (only what its
   side has seen), what it wants, and the orders it gives, the same as a
   player's. So two brains can play each other, and one could take a
@@ -188,8 +189,8 @@ patrols, better pathfinding, AI fixes.
     fair: the computer's hunters know where the enemy is.
   - Going round the side loses everywhere, with side armour too (43): tanks
     keep turning to whoever they fight, and few hits come from the side.
-    Arriving at the same moment as a formation in front is the next thing to
-    try.
+    Lining up in front and at the side first, half of each kind in each, does
+    work: the brain "Pincer" (see `PLAN.md`).
   - An Abrams beats nearly everything at its price, whoever commands.
 - **Formation and drawing back:** nobody does both yet.
 - **Realistic tank gunnery,** tried by changing one number in Long Guns: with

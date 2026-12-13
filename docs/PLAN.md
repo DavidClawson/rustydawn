@@ -116,6 +116,19 @@ fixes, veterancy, ...). The rules for features:
   per-feature toggle list, with a one-line description of each and a badge
   that says whether it's presentation-only or changes gameplay.
 
+**Who decides what: the rule for new orders (decided 2026-12-12).** Units
+decide how to carry out an order; the commander decides where, when and with
+whom.
+- A unit reacts to what's near it: it shoots back, takes cover, and goes back
+  to its post after a chase. It never overrules an order.
+- An order is one clear intent, carried out sensibly: attack-move, formation,
+  guard, patrol.
+- The plan is the commander's, a player or a brain: splitting the army,
+  choosing the side, picking the moment. So there's no key for a pincer: the
+  brains do it with orders a player has too, and a player can learn it.
+- Between the two, such as the badly hurt drawing back: an order switched on
+  for chosen units, never something they do unasked.
+
 ## The big new idea: differential testing against the original
 
 The Remaster's own `TiberianDawn.dll` exports a headless API
